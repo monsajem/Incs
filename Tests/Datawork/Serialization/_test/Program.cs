@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Monsajem_Incs.Serialization;
 using Monsajem_Incs.TimeingTester;
-using static System.Runtime.Serialization.FormatterServices;
 using System.Buffers;
 
 namespace _test
@@ -25,10 +24,11 @@ namespace _test
         public int q3;
     }
 
-    class Program
+    class Program   
     {
         static void Main(string[] args)
         {
+
             var UC = new Monsajem_Incs.Collection.UnsafeCollector<byte>();
 
             UC.WriteByte(1);

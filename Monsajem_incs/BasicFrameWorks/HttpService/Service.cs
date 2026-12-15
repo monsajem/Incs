@@ -73,7 +73,7 @@ namespace Monsajem_Incs.HttpService
             this(Prefixe, null, Service)
         { }
 
-        public void Start()
+        public void Start(bool DebugConsole=false)
         {
             MyService.Start();
             trd_Service = new System.Threading.Thread(() =>
@@ -92,7 +92,18 @@ namespace Monsajem_Incs.HttpService
                         {}
 #if !DEBUG
                         catch(Exception ex)
-                        {}
+                        {
+                            if (DebugConsole)
+                            {
+                                Console.WriteLine("");
+                                while(ex!=null)
+                                {
+                                    Console.WriteLine(ex.Message);
+                                    Console.WriteLine(ex.StackTrace);
+                                    ex = ex.InnerException;
+                                }
+                            }                        
+                        }
 #endif
                     }).Start();
                 }

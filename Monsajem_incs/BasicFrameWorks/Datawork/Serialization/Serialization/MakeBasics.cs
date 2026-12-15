@@ -12,8 +12,8 @@ namespace Monsajem_Incs.Serialization
             Serializere = this;
             _ = SerializeInfo<object>.InsertSerializer(
             (Data, obj) => { },
-            (Data) => new object(), false);
-
+            (Data) => new object(),"","", false);
+            
             _ = SerializeInfo<DateTime>.InsertSerializer(
             (Data, obj) =>
             {
@@ -23,7 +23,10 @@ namespace Monsajem_Incs.Serialization
             {
                 int Position = Data.From; Data.From += 8;
                 return DateTime.FromBinary(BitConverter.ToInt64(Data.Data, Position));
-            }, true);
+            },
+            @"Data.Data.Write(BitConverter.GetBytes(((DateTime)obj).Ticks), 0, 8);",
+            @"int Position = Data.From; Data.From += 8;
+                return DateTime.FromBinary(BitConverter.ToInt64(Data.Data, Position));", true);
 
             _ = SerializeInfo<string>.InsertSerializer(
             (Data, obj) =>
@@ -47,7 +50,23 @@ namespace Monsajem_Incs.Serialization
                 var Position = Data.From;
                 Data.From += StrSize;
                 return UTF8.GetString(Data.Data, Position, StrSize);
-            }, true);
+            },
+            @"if (obj == null)
+                {
+                    Data.Data.Write(BitConverter.GetBytes(-1), 0, 4);
+                    return;
+                }
+                var Str = UTF8.GetBytes((string)obj);
+                var Len = BitConverter.GetBytes(Str.Length);
+                Data.Data.Write(Len, 0, 4);
+                Data.Data.Write(Str, 0, Str.Length);",
+            @"var StrSize = BitConverter.ToInt32(Data.Data, Data.From);
+                Data.From += 4;
+                if (StrSize == -1)
+                    return null;
+                var Position = Data.From;
+                Data.From += StrSize;
+                return UTF8.GetString(Data.Data, Position, StrSize);", true);
 
             _ = SerializeInfo<Type>.InsertSerializer(
             (Data, obj) =>
@@ -58,7 +77,23 @@ namespace Monsajem_Incs.Serialization
             (Data) =>
             {
                 return Assembly.Assembly.GetType(Read(Data));
-            }, true);
+            },
+            @"if (obj == null)
+                {
+                    Data.Data.Write(BitConverter.GetBytes(-1), 0, 4);
+                    return;
+                }
+                var Str = UTF8.GetBytes((string)obj);
+                var Len = BitConverter.GetBytes(Str.Length);
+                Data.Data.Write(Len, 0, 4);
+                Data.Data.Write(Str, 0, Str.Length);",
+            @"var StrSize = BitConverter.ToInt32(Data.Data, Data.From);
+                Data.From += 4;
+                if (StrSize == -1)
+                    return null;
+                var Position = Data.From;
+                Data.From += StrSize;
+                return UTF8.GetString(Data.Data, Position, StrSize);", true);
 
             {
                 var SR = SerializeInfo<object>.GetSerialize();
@@ -71,7 +106,23 @@ namespace Monsajem_Incs.Serialization
                     (Data) =>
                     {
                         return System.Runtime.InteropServices.GCHandle.Alloc(SR.Deserializer(Data));
-                    }, true);
+                    },
+            @"if (obj == null)
+                {
+                    Data.Data.Write(BitConverter.GetBytes(-1), 0, 4);
+                    return;
+                }
+                var Str = UTF8.GetBytes((string)obj);
+                var Len = BitConverter.GetBytes(Str.Length);
+                Data.Data.Write(Len, 0, 4);
+                Data.Data.Write(Str, 0, Str.Length);",
+            @"var StrSize = BitConverter.ToInt32(Data.Data, Data.From);
+                Data.From += 4;
+                if (StrSize == -1)
+                    return null;
+                var Position = Data.From;
+                Data.From += StrSize;
+                return UTF8.GetString(Data.Data, Position, StrSize);", true);
             }
 
             _ = SerializeInfo<IEqualityComparer<string>>.InsertSerializer(
@@ -85,7 +136,23 @@ namespace Monsajem_Incs.Serialization
                 (Data) =>
                 {
                     return Data.Data[Data.From++] == 0 ? null : (object)EqualityComparer<string>.Default;
-                }, true);
+                },
+            @"if (obj == null)
+                {
+                    Data.Data.Write(BitConverter.GetBytes(-1), 0, 4);
+                    return;
+                }
+                var Str = UTF8.GetBytes((string)obj);
+                var Len = BitConverter.GetBytes(Str.Length);
+                Data.Data.Write(Len, 0, 4);
+                Data.Data.Write(Str, 0, Str.Length);",
+            @"var StrSize = BitConverter.ToInt32(Data.Data, Data.From);
+                Data.From += 4;
+                if (StrSize == -1)
+                    return null;
+                var Position = Data.From;
+                Data.From += StrSize;
+                return UTF8.GetString(Data.Data, Position, StrSize);", true);
         }
     }
 }

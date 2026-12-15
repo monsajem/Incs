@@ -12,6 +12,9 @@ namespace Monsajem_Incs.Serialization
             public static Func<DeserializeData, object> Default_Deserializer;
             public static Action<SerializeData, object> Default_Serializer;
 
+            public static string Default_Deserializer_Script;
+            public static string Default_Serializer_Script;
+
             public SerializeInfo()
             {
                 Type = typeof(t);

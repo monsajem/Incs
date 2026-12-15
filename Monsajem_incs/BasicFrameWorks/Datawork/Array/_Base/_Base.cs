@@ -50,6 +50,12 @@ namespace Monsajem_Incs.Collection.Array.Base
             DeleteFromTo(0, Length - 1);
         }
 
+        public IPointerArray<ArrayType> ToPointer() => new IPointerArray<ArrayType>()
+        {
+            GetValue = (pos) => this[pos],
+            GetLength = Length
+        };
+
         public virtual IEnumerator<ArrayType> GetEnumerator()
         {
             for (int i = 0; i < Length; i++)
@@ -132,8 +138,13 @@ namespace Monsajem_Incs.Collection.Array.Base
         public virtual void Insert(int From, IArray<ArrayType> sourceArray, int sourceIndex, int length)
         {
             var Len = sourceArray.Length;
-            for (int i = 0; i < Len; i++)
-                Insert(sourceArray[i]);
+            var To = sourceIndex + length;
+            var SourceFrom = From;
+            for (int i = sourceIndex; i < To; i++)
+            {
+                Insert(sourceArray[i], SourceFrom);
+                SourceFrom++;
+            }
         }
 
 
@@ -161,6 +172,10 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public virtual void Insert(int From, ArrayType[] Values, int Values_From, int ValuesLen) =>
             Insert(From, (IEnumerable<ArrayType>)Values, Values_From, ValuesLen);
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public virtual void Insert(int From, ArrayType[] Values) =>
+            Insert(From, (IEnumerable<ArrayType>)Values, 0, Values.Length);
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public abstract void Insert(ArrayType Value, int Position);
@@ -389,9 +404,22 @@ namespace Monsajem_Incs.Collection.Array.Base
         public IArray<ArrayType> FromTo(int from, int to)
         {
             var Result = _MakeSameNew();
+            var Length = (to - from)+1;
             Result.Insert(0, this, from, Length);
             return Result;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IArray<ArrayType> First(int Length) => FromTo(0, Length - 1);
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IArray<ArrayType> Last(int Length)
+        {
+            if (this.Length <= Length)
+                return Copy();
+            else
+                return this.FromTo(this.Length - Length, this.Length - 1);
+        }
+
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IArray<ArrayType> PopFrom(int From)

@@ -43,7 +43,12 @@ namespace Monsajem_Incs.Collection
 
         protected override StreamCollection<ValueType> MakeSameNew()
         {
-            throw new NotImplementedException();
+            return new StreamCollection<ValueType>(new System.IO.MemoryStream());
+        }
+
+        public override void Clear()
+        {
+            Collection.Clear();
         }
     }
 }

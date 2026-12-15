@@ -16,6 +16,20 @@ namespace Monsajem_Incs.Collection.Array
             return ref ar[ar.Length - 1];
         }
 
+        public static t[] first<t>(this t[] ar, int Length)
+        {
+            if (ar.Length <= Length)
+                return ar;
+            return ar.To(Length-1);
+        }
+
+        public static t[] Last<t>(this t[] ar, int Length)
+        {
+            if (ar.Length <= Length)
+                return ar;
+            return ar.From(ar.Length-Length);
+        }
+
         public static t[] From<t>(this t[] ar, int from)
         {
             var Result = new t[ar.Length - from];

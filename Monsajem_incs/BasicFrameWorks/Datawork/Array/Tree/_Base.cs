@@ -704,34 +704,44 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
         public override object MyOptions { get => null; set { } }
 
         public Node Find(
-            ValueType Value,
-            out Node Before,
-            out Node Next,
-            out int Position)
+         ValueType Value,
+         out Node Before,
+         out Node Next,
+         out int Position)
         {
             var CacheData = this.CacheData;
             var CacheUpdateCode = this.CacheUpdateCode;
+
             Before = default;
             Next = default;
             Position = 0;
+
             var Current = Root;
+
             while (Current != null)
             {
                 var cmp = Comparer.Compare(Current.Value, Value);
+
                 if (cmp == 0)
                 {
                     Position += Current.BeforeLen;
+
                     Current.UpdateCode = CacheUpdateCode;
                     Current.UpdatePosition = Position;
+
                     CacheData[Position] = Current;
+
                     return Current;
                 }
                 else if (cmp < 0)
                 {
                     Position += Current.BeforeLen + 1;
+
                     Current.UpdateCode = CacheUpdateCode;
-                    Current.UpdatePosition = Position;
-                    CacheData[Position] = Current;
+                    Current.UpdatePosition = Position - 1;
+
+                    CacheData[Position - 1] = Current;
+
                     Before = Current;
                     Current = Current.Next;
                 }
@@ -741,8 +751,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                     Current = Current.Before;
                 }
             }
-            //if (Next != null)
-            //    Position += Next.BeforeLen + Next.NextLen + 1;
+
             return null;
         }
 

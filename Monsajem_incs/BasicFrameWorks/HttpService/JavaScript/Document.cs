@@ -80,9 +80,13 @@ namespace Monsajem_Incs.HttpService.JavaScript
         {
             get
             {
+
+                var S = @"var s = document.createElement('script');s.src = src;s.onload = function () { console.log(globalName + ' fully loaded'); }; document.head.appendChild(s);";
                 var Name = js.DeclareGlobal();
                 js.SendJS("var " + Name + " = (function(Response){function GetScript(Element){while (Element != null)" +
-                    "{if(Element.tagName.toLowerCase()=='script'){Response+=Element.innerHTML;" +
+                    "{if(Element.tagName.toLowerCase()=='script'){"+
+                    "if(Element.src!=''){Response+= \"var s = document.createElement('script');s.src = '\"+Element.src+\"'; document.head.appendChild(s);\" }" +
+                    "else{Response+=Element.innerHTML;}" +
                     "}else if(Element.firstElementChild!=null){" +
                     "GetScript(Element.firstElementChild);}Element=Element.nextElementSibling;" +
                     "}}var Element = Response.firstElementChild;" +

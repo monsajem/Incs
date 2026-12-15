@@ -12,7 +12,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
         Base.IArray<ArrayType, Array<ArrayType>>
     {
 
-        private Func<Base.IArray<ArrayType>> MakeInner;
+        public Func<Array.Base.IArray<ArrayType>> MakeInner;
         protected override Array<ArrayType> MakeSameNew()
         {
             return new Array<ArrayType>(MinCount, Sub, MinSub);
@@ -22,7 +22,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
             IComparable<ArrayInstance>
         {
             public int FromPos;
-            public Base.IArray<ArrayType> ar;
+            public Array.Base.IArray<ArrayType> ar;
             public int CompareTo(ArrayInstance other)
             {
                 return FromPos - other.FromPos;
@@ -352,13 +352,15 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
             }
             if (ar.Length > 0)
                 From = ar[0].FromPos - From;
-
-            return ar[arPos].ar.GetArrayFrom(From, out Ar_From, out Ar_Len);
+            throw new NotSupportedException();
+            //return ar[arPos].ar.GetArrayFrom(From, out Ar_From, out Ar_Len);
         }
 
         internal override System.Array GetArrayPos(int Ar_Pos, out int Ar_From, out int Ar_Len)
         {
-            return ar[Ar_Pos].ar.GetArrayFrom(0, out Ar_From, out Ar_Len);
+
+            throw new NotSupportedException();
+            //return ar[Ar_Pos].ar.GetArrayFrom(0, out Ar_From, out Ar_Len);
         }
     }
 }

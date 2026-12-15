@@ -14,12 +14,13 @@ namespace Monsajem_Incs.Serialization
         {
             var ar = Unsafe.As<t[]>(Info.ar_Obj);
             byte[] bytes = new byte[ar.Length * Info.ElementSize];
-
-            fixed (t* ptr = ar)
+            if(bytes.Length>0)
             {
-                Marshal.Copy((IntPtr)ptr, bytes, 0, bytes.Length);
+                fixed (t* ptr = ar)
+                {
+                    Marshal.Copy((IntPtr)ptr, bytes, 0, bytes.Length);
+                }
             }
-
             return bytes;
         }
         static Func<(Array ar_Obj, int ElementSize), byte[]>
@@ -40,9 +41,12 @@ namespace Monsajem_Incs.Serialization
             var ar = Unsafe.As<t[]>(Info.ar_Obj);
             byte[] bytes = new byte[ar.Length * Info.ElementSize];
 
-            fixed (t* ptr = ar)
+            if(bytes.Length>0)
             {
-                Marshal.Copy(Info.BytesToWrite, Info.From, (IntPtr)ptr, Info.Len);
+                fixed (t* ptr = ar)
+                {
+                    Marshal.Copy(Info.BytesToWrite, Info.From, (IntPtr)ptr, Info.Len);
+                }
             }
         }
         static Action<(Array ar_Obj, byte[] BytesToWrite, int From, int Len, int ElementSize)>

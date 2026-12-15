@@ -51,6 +51,8 @@ namespace Monsajem_Incs.HttpService.JavaScript
         }
 
         public static Document Document { get => new Document() { HowGet = "document" }; }
+        public static Storage LocalStorage { get => new Storage() { HowGet= "localStorage" }; }
+        public static Storage SessionStorage { get => new Storage() { HowGet = "sessionStorage" }; }
 
         public static void Alert(String_js Value)
         {

@@ -47,18 +47,28 @@ namespace Monsajem_Incs.Collection
             Keys.Insert(key, Position);
             Values.Insert(value, Position);
         }
+        public bool AddIfNotExist(KeyType key, ValueType value)
+        {
+            var Position = Keys.BinarySearch(key).Index;
+            if (Position > -1)
+                return false;
+            Position = ~Position;
+            Keys.Insert(key, Position);
+            Values.Insert(value, Position);
+            return true;
+        }
         public virtual bool Remove(KeyType key)
         {
             var Position = Keys.BinaryDelete(key).Index;
             if (Position > -1)
             {
-                Keys.DeleteByPosition(Position);
+                Values.DeleteByPosition(Position);
                 return true;
             }
             return false;
         }
         public virtual int Count { get => Values.Length; }
-        public virtual bool ContainsKey(KeyType key) => Keys.BinarySearch(key).Index > 0;
+        public virtual bool ContainsKey(KeyType key) => Keys.BinarySearch(key).Index >= 0;
         public virtual ValueType this[KeyType key]
         {
             get
@@ -93,12 +103,29 @@ namespace Monsajem_Incs.Collection
             }
         }
 
+        public (int Index, ValueType Value) GetValue(KeyType key)
+        {
+            var KeyPos = Keys.BinarySearch(key).Index;
+            if (KeyPos < 0)
+                return (KeyPos, default);
+            else
+                return (KeyPos, Values[KeyPos]);
+        }
+
         public IEnumerator<KeyValuePair<KeyType, ValueType>> GetEnumerator()
+        {
+            for(int i=0; i<Values.Length; i++)
+            {
+                yield return new KeyValuePair<KeyType, ValueType>(Keys[i], Values[i]);
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator()
         {
             throw new NotImplementedException();
         }
 
-        IEnumerator IEnumerable.GetEnumerator()
+        internal void Clear()
         {
             throw new NotImplementedException();
         }

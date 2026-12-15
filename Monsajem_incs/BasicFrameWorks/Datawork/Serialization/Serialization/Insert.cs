@@ -10,14 +10,19 @@ namespace Monsajem_Incs.Serialization
 
             public static SerializeInfo<t> InsertSerializer(
                 Action<SerializeData, object> Serializer,
-                Func<DeserializeData, object> Deserializer, bool IsFixedType = false)
+                Func<DeserializeData, object> Deserializer, 
+                string SerializerScript,
+                string DeserializerScript,
+                bool IsFixedType = false)
             {
                 Default_Serializer = Serializer;
                 Default_Deserializer = Deserializer;
-                return InsertSerializer(() => (Serializer, Deserializer), IsFixedType);
+                Default_Deserializer_Script = SerializerScript;
+                Default_Deserializer_Script = DeserializerScript;
+                return InsertSerializer(() => (Serializer, Deserializer,SerializerScript,DeserializerScript), IsFixedType);
             }
             private static SerializeInfo<t> InsertSerializer(
-                Func<(Action<SerializeData, object> Sr, Func<DeserializeData, object> Dr)> Serializer,
+                Func<(Action<SerializeData, object> Sr, Func<DeserializeData, object> Dr, string SrScript, string DrScript)> Serializer,
                 bool IsFixedType = false)
             {
                 var MainType = typeof(t);

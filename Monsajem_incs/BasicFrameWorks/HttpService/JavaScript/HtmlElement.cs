@@ -25,13 +25,28 @@ namespace Monsajem_Incs.HttpService.JavaScript
             set => textContent.Set(value);
         }
 
+        public String_js Property(string Name)
+        {
+            return GetInner<String_js>(Name);
+        }
+
+        public Bool_js PropertyOfBool(string Name)
+        {
+            return GetInner<Bool_js>(Name);
+        }
+
+        public Number_js PropertyOfNumber(string Name)
+        {
+            return GetInner<Number_js>(Name);
+        }
+
         public String_js Attribute(String_js Name)
         {
             return new String_js()
             {
                 HowSet = (value) => js.SendJS(
                     this.HowGet + ".setAttribute(" + Name.HowGet + "," + value + ");"),
-                HowGet = this.HowGet + ".getAttribute(" + Name.HowGet +");"
+                HowGet = this.HowGet + ".getAttribute(" + Name.HowGet +")"
             };
         }
 
@@ -115,7 +130,7 @@ namespace Monsajem_Incs.HttpService.JavaScript
             Result.HowGet="(function(){var Data='';function GetElementData(Element){while (Element != null){if (Element.getAttribute('name') != null){if (Data.length > 0)Data = Data + '&';Data = Data + Element.getAttribute('name') + '=' + encodeURI(Element.value);}if (Element.firstElementChild != null)GetElementData(Element.firstElementChild);Element = Element.nextElementSibling;}}GetElementData(" + HowGet + ".firstElementChild);return Data;}).call()";
             return Result;
         }
-
+        public void RemoveAttribute(String_js name) => js.SendJS(HowGet + ".removeAttribute("+name.HowGet+");");
         public void Remove()=> js.SendJS(HowGet + ".remove();");
 
         public void Append(String_js Data)

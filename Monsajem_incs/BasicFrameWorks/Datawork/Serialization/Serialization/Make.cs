@@ -26,7 +26,7 @@ namespace Monsajem_Incs.Serialization
                     _ = InsertSerializer(() =>
                     {
                         var sr = MakeSerializer_Serializable();
-                        return (sr.Serializer, sr.Deserializer);
+                        return (sr.Serializer, sr.Deserializer,"","");
                     });
                 }
                 else if (Type == typeof(Delegate))
@@ -44,7 +44,7 @@ namespace Monsajem_Incs.Serialization
                         var Info = Serializere.VisitedInfoDeserialize(Data, () => Serializere.Read(Data));
 
                         return GetSerialize(Info).Deserializer(Data);
-                    });
+                    },"","");
                 }
                 else if (Type.GetInterfaces().Where((c) => c == typeof(Collection.Array.Base.IArray)).FirstOrDefault() != null)
                 {
@@ -52,7 +52,7 @@ namespace Monsajem_Incs.Serialization
                     _ = InsertSerializer(() =>
                     {
                         var sr = MakeSerializer_Monsajem_Array();
-                        return (sr.Serializer, sr.Deserializer);
+                        return (sr.Serializer, sr.Deserializer,"","");
                     });
                 }
                 else if (Type.IsInterface)
@@ -60,7 +60,7 @@ namespace Monsajem_Incs.Serialization
                     _ = InsertSerializer(() =>
                     {
                         var Sr = SerializeInfo<object>.GetSerialize();
-                        return (Sr.Serializer, Sr.Deserializer);
+                        return (Sr.Serializer, Sr.Deserializer,"","");
                     });
                 }
                 else if (Type.IsArray)
@@ -70,12 +70,12 @@ namespace Monsajem_Incs.Serialization
                         ? InsertSerializer(() =>
                         {
                             var sr = MakeSerializer_Array_Struct(size);
-                            return (sr.Serializer, sr.Deserializer);
+                            return (sr.Serializer, sr.Deserializer,"","");
                         })
                         : InsertSerializer(() =>
                         {
                             var sr = MakeSerializer_Array_Class();
-                            return (sr.Serializer, sr.Deserializer);
+                            return (sr.Serializer, sr.Deserializer,"","");
                         });
                 }
                 else if (Type == typeof(System.Array))
@@ -83,7 +83,7 @@ namespace Monsajem_Incs.Serialization
                     _ = InsertSerializer(() =>
                     {
                         var Sr = SerializeInfo<object>.GetSerialize();
-                        return (Sr.Serializer, Sr.Deserializer);
+                        return (Sr.Serializer, Sr.Deserializer,"","");
                     });
                 }
                 else if (Type == typeof(System.Array))
@@ -97,7 +97,7 @@ namespace Monsajem_Incs.Serialization
                         }, (Data) =>
                         {
                             return null;
-                        }
+                        },"",""
                         );
                     });
                 }
@@ -106,7 +106,7 @@ namespace Monsajem_Incs.Serialization
                     _ = InsertSerializer(() =>
                     {
                         var sr = MakeSerializer_Delegate();
-                        return (sr.Serializer, sr.Deserializer);
+                        return (sr.Serializer, sr.Deserializer,"","");
                     });
                 }
                 else if (Nullable.GetUnderlyingType(Type) != null)
@@ -114,7 +114,16 @@ namespace Monsajem_Incs.Serialization
                     _ = InsertSerializer(() =>
                     {
                         var sr = MakeSerializer_Nullable();
-                        return (sr.Serializer, sr.Deserializer);
+                        return (sr.Serializer, sr.Deserializer,"","");
+                    });
+                }
+                else if(Type.IsEnum)
+                {
+                   var NumberType = Enum.GetUnderlyingType(Type);
+                    _ = InsertSerializer(() =>
+                    {
+                        var sr = GetSerialize(NumberType);
+                        return (sr.Serializer, sr.Deserializer,"","");
                     });
                 }
                 else if (Type.IsValueType)
@@ -123,16 +132,16 @@ namespace Monsajem_Incs.Serialization
                         ? InsertSerializer(() =>
                         {
                             var sr = MakeSerializer_ValueType();
-                            return (sr.Serializer, sr.Deserializer);
+                            return (sr.Serializer, sr.Deserializer,"","");
                         })
-                        : InsertSerializer(() => (Default_Serializer, Default_Deserializer));
+                        : InsertSerializer(() => (Default_Serializer, Default_Deserializer,"",""));
                 }
                 else
                 {
                     _ = InsertSerializer(() =>
                     {
                         var sr = MakeSerializer_Else();
-                        return (sr.Serializer, sr.Deserializer);
+                        return (sr.Serializer, sr.Deserializer,"","");
                     });
                 }
             }
@@ -348,10 +357,12 @@ namespace Monsajem_Incs.Serialization
                         Len *= Ends[i];
                     }
                     Len *= size;
-
-                    ArrayWriter((ar, Data.Data, Data.From, Len, size));
-
-                    Data.From += Len;
+                    
+                    if(Len>0)
+                    {
+                        ArrayWriter((ar, Data.Data, Data.From, Len, size));
+                        Data.From += Len;
+                    }
                 }
                 return (Serializer, Deserializer);
             }

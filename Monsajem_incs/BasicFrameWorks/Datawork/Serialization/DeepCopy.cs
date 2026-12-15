@@ -48,16 +48,20 @@ namespace Monsajem_Incs.Serialization
                 type.IsEnum;
         }
 
+        private static object Locker_copy= new object();
         public static Object Copy(this Object originalObject, bool OrginalTargetForDelegates = false)
         {
-            ObjectExtensions.OrginalTargetForDelegates = OrginalTargetForDelegates;
-            var Pos = InternalCopy(originalObject.GetType());
-            visited = [];
-            var Result = InternalCopys[Pos]
-                (originalObject);
-            AtLast?.Invoke();
-            AtLast = null;
-            return Result;
+            lock(Locker_copy)
+            {
+                ObjectExtensions.OrginalTargetForDelegates = OrginalTargetForDelegates;
+                var Pos = InternalCopy(originalObject.GetType());
+                visited = [];
+                var Result = InternalCopys[Pos]
+                    (originalObject);
+                AtLast?.Invoke();
+                AtLast = null;
+                return Result;
+            }
         }
 
         public static T Copy<T>(this T original, bool OrginalTargetForDelegates = false)

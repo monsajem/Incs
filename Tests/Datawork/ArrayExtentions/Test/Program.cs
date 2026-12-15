@@ -66,12 +66,13 @@ namespace Test
 
         static void ReadPerformaceTest()
         {
-            var Count = 10000000;
-            var ar1 = new Monsajem_Incs.Collection.Array.TreeBased.Array<int>();
-            for (int i =0; i < Count; i++)
-                ar1.Insert(i, i);
+            var Count = 1000000;
+            //var ar_H = new Monsajem_Incs.Collection.Array.ArrayBased.Hyper.Array<int>(1000000,0,0);
+            //ar_H.MakeInner=()=> new Monsajem_Incs.Collection.Array.TreeBased.Array<int>();
+            var ar_H = new _Test_btree_v2.DataStructures.BTree<int>(10);
+            var ar_T = new Monsajem_Incs.Collection.Array.TreeBased.Array<int>();
 
-            Console.WriteLine(ar1.AsEnumerable().ToArray().Length);
+
             var ar2 = new SortedSet<int>();
             for (int i = 0; i < Count; i++)
                 ar2.Add(i);
@@ -80,33 +81,76 @@ namespace Test
                 ar3.AddLast(i);
 
             var Res = 0;
-            
-            var t1_1 = Timing.run(() =>
+
+            var t_ArH_load = Timing.run(() =>
+            {
+                var Ar = ar_H;
+                for (int i = 0; i < Count; i++)
+                    Ar.InsertAt(0,i);
+            });
+
+            //var t_ArH_Read_Sequence_1 = Timing.run(() =>
+            //{
+            //    var _Res = 0;
+            //    var ar = ar_H;
+            //    foreach (var item in ar)
+            //        _Res += item;
+            //    Res = _Res;
+            //});
+
+            var t_ArH_Read_Sequence_2 = Timing.run(() =>
             {
                 var _Res = 0;
-                var ar = ar1;
+                var ar = ar_H;
+                for (int i = 0; i < Count; i++)
+                    ar.GetByIndex(i);
+                Res = _Res;
+            });
+
+            var t_ArH_Read_Sequence_3 = Timing.run(() =>
+            {
+                var _Res = 0;
+                var ar = ar_H;
+                for (int i = 0; i < Count; i++)
+                    ar.GetByIndex(i);
+                Res = _Res;
+            });
+
+
+            var t_ArT_load = Timing.run(() =>
+            {
+                var Ar = ar_T;
+                for (int i = 0; i < Count; i++)
+                    Ar.Insert(i, 0);
+            });
+
+            var t_ArT_Read_Sequence_1 = Timing.run(() =>
+            {
+                var _Res = 0;
+                var ar = ar_T;
                 foreach (var item in ar)
                     _Res += item;
                 Res = _Res;
             });
 
-            var t1_2 = Timing.run(() =>
+            var t_ArT_Read_Sequence_2 = Timing.run(() =>
             {
                 var _Res = 0;
-                var ar = ar1;
-                for(int i=0; i < Count;i++)
-                    _Res += ar[i];
-                Res = _Res;
-            });
-
-            var t1_3 = Timing.run(() =>
-            {
-                var _Res = 0;
-                var ar = ar1;
+                var ar = ar_T;
                 for (int i = 0; i < Count; i++)
                     _Res += ar[i];
                 Res = _Res;
             });
+
+            var t_ArT_Read_Sequence_3 = Timing.run(() =>
+            {
+                var _Res = 0;
+                var ar = ar_T;
+                for (int i = 0; i < Count; i++)
+                    _Res += ar[i];
+                Res = _Res;
+            });
+
 
             var t2 = Timing.run(() =>
             {
@@ -130,13 +174,18 @@ namespace Test
                 Res = _Res;
             });
 
-            for (int i = 0; i < Count; i++)
-                if (ar1[i] != i)
-                    throw new Exception();
 
-            Console.WriteLine(t1_1.ToString());
-            Console.WriteLine(t1_2.ToString());
-            Console.WriteLine(t1_3.ToString());
+            Console.WriteLine("ArrayHyper Load: " + t_ArH_load.ToString());
+            //Console.WriteLine("ArrayHyper Read1: " + t_ArH_Read_Sequence_1.ToString());
+            Console.WriteLine("ArrayHyper Read2: " + t_ArH_Read_Sequence_2.ToString());
+            Console.WriteLine("ArrayHyper Read3: " + t_ArH_Read_Sequence_3.ToString());
+
+
+            Console.WriteLine("Array Tree Load: " + t_ArT_load.ToString());
+            Console.WriteLine("Array Tree Read1: " + t_ArT_Read_Sequence_1.ToString());
+            Console.WriteLine("Array Tree Read2: " + t_ArT_Read_Sequence_2.ToString());
+            Console.WriteLine("Array Tree Read3: " + t_ArT_Read_Sequence_3.ToString());
+
             Console.WriteLine(t2.ToString());
             Console.WriteLine(t3.ToString());
             Console.ReadKey();

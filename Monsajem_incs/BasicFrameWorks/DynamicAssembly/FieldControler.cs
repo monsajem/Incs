@@ -88,13 +88,17 @@ namespace Monsajem_Incs.DynamicAssembly
         private Func<ParentType, FieldType> GetValue;
         private Action<object, object> SetValue;
         public readonly FieldInfo Field;
-        public FieldControler(Expression<Func<ParentType, FieldType>> Field)
+
+        public FieldControler(FieldInfo Field)
         {
-            this.Field = typeof(ParentType).GetField(((MemberExpression)Field.Body).Member.Name);
+            this.Field = Field;
             RefValue = _GetValueRef(this.Field);
             GetValue = _GetValue(this.Field);
-            SetValue = TypeController.SetValue(typeof(ParentType).GetField(((MemberExpression)Field.Body).Member.Name));
+            SetValue = TypeController.SetValue(Field);
         }
+        public FieldControler(Expression<Func<ParentType, FieldType>> Field):
+            this(typeof(ParentType).GetField(((MemberExpression)Field.Body).Member.Name))
+        {}
 
         public ref FieldType Value(ref ParentType Parent)
         {
@@ -122,23 +126,15 @@ namespace Monsajem_Incs.DynamicAssembly
 
         private static RefReturn _GetValueRef(FieldInfo Field)
         {
-            var asmName = new AssemblyName("MN_DynamicAssembly." + Guid.NewGuid().ToString());
-            var asmBuilder = AssemblyBuilder.DefineDynamicAssembly(asmName, AssemblyBuilderAccess.Run);
-            var moduleBuilder = asmBuilder.DefineDynamicModule("<Module>");
-            var typeBuilder = moduleBuilder.DefineType("Helper");
-            var methodBuilder = typeBuilder.DefineMethod("GetValue_",
-                MethodAttributes.Static | MethodAttributes.Public,
-                typeof(FieldType).MakeByRefType(), new Type[] { typeof(ParentType).MakeByRefType() });
-            var ilGen = methodBuilder.GetILGenerator();
+            var methodName = "GetValue_";
+            var dynMethod = new DynamicMethod(methodName, typeof(FieldType).MakeByRefType(), new Type[] { typeof(ParentType).MakeByRefType() }, restrictedSkipVisibility: true);
+            var ilGen = dynMethod.GetILGenerator();
             ilGen.Emit(OpCodes.Ldarg_0);
             if (typeof(ParentType).IsClass)
                 ilGen.Emit(OpCodes.Ldind_Ref);
             ilGen.Emit(OpCodes.Ldflda, Field);
             ilGen.Emit(OpCodes.Ret);
-            var type = typeBuilder.CreateType();
-            var mi = type.GetMethod(methodBuilder.Name);
-            var del = (RefReturn)mi.CreateDelegate(typeof(RefReturn));
-            return del;
+            return (RefReturn)dynMethod.CreateDelegate(typeof(RefReturn));
         }
 
         private static Func<ParentType, FieldType> _GetValue(FieldInfo Field)

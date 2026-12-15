@@ -239,6 +239,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
             AddLength(Count);
             shiftEndFrom(From, Count);
             var i = From;
+            Count = Count + i;
             var Reader = Values.GetEnumerator();
             _ = Reader.MoveNext();
             while (i < Count)
