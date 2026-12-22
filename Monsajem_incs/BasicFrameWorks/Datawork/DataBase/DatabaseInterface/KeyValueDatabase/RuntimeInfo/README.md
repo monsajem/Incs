@@ -4,26 +4,24 @@
 
 RuntimeInfo contains TableFinder, a process-level registry for tables that have a TableName. It lets framework components locate a table by its stable name and access generic operations through a non-generic TableInfo abstraction.
 
-Table providers typically assign TableName during construction; the Table setter registers the table with TableFinder.
+Most table providers register themselves when they assign TableName during construction. Do not manually register the same table a second time.
 
-## Register and find a table
+## Create and find a named table
 
+    using Monsajem_Incs.Database;
     using Monsajem_Incs.Database.Base;
 
-    // Create the table using a storage provider that assigns a TableName.
     var products = new ArrayTable<Product, int>(
         product => product.Id,
         IsUpdateAble: true,
         Name: "Products");
-
-    TableFinder.AddTable(products);
 
     var info = TableFinder.FindTable<Product, int>("Products");
 
     string keyText = info.ConvertKeyToString(101);
     object key = info.ConvertStringToKey(keyText);
 
-ArrayTable's optional Name is assigned to TableName by its constructor. Providers that already register a table should not be added again: duplicate names cause TableFinder.AddTable to throw.
+ArrayTable's Name argument is assigned to TableName by its constructor. Providers that already register a table should not be added again: duplicate names cause TableFinder.AddTable to throw.
 
 ## Generic and non-generic access
 
