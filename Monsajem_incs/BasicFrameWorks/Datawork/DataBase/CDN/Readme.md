@@ -1,58 +1,91 @@
-# Network Protocol for CDN-Based Database
+# CDN-backed database distribution
 
-The CDN-based database is designed to efficiently manage distributed data files using a custom network protocol. This protocol handles file transfers, synchronization, and remote command execution using both TCP and WebSocket connections.
+## Purpose
 
----
+This folder contains the server-side CDN table integration. It connects a key-value table to a persistent update-code register and exposes the data structures used to publish record data for clients.
 
-## Key Components
+The main entry point is CDNTable<TValue,TKey> in the Monsajem_Incs.Database.CDN namespace. It derives from the common table implementation and stores its records and update metadata through DataRegister.
 
-- **Network Protocol Implementation:**  
-  Located under the KeyValueDatabase interface:  
-  [Network Protocol Source](https://github.com/monsajem/Incs/tree/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/DatabaseInterface/KeyValueDatabase/Network)  
-  This component manages file-based data synchronization and remote instructions. It is responsible for delivering only the updated files (or portions of them) based on the sequential update codes assigned to each record.
+## Configure the register
 
-- **CDN Main Class:**  
-  The entry point for CDN-based database operations is implemented in the CDN class:  
-  [CDN.cs](https://github.com/monsajem/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs)  
-  This class integrates the network protocol with the main database logic. It ensures that clients receive only the necessary updates (based on the update code) and manages file-level data distribution to improve load times and reduce bandwidth.
+The server must configure DataRegister.Register before constructing a CDN table. The register persists the CDN table data between application runs.
 
----
+    using Monsajem_Incs.Database.CDN;
+    using Monsajem_Incs.Database.Register;
+    using System;
+    using System.IO;
 
-## Key Features
+    public class Product
+    {
+        public int Id;
+        public string Name;
+        public decimal Price;
+    }
 
-- **Efficient Data Synchronization:**  
-  Transfers only the records or files with a higher update code than the client’s current state, thereby optimizing bandwidth and reducing unnecessary data transfer.
+    public static class Example
+    {
+        public static void Run()
+        {
+            string folder = @"C:\Data\Incs\Cdn";
+            Directory.CreateDirectory(folder);
 
-- **File-Based Distribution:**  
-  Data is distributed across multiple files based on relationships between records. Clients load only the required segments rather than the entire database.
+            DataRegister.Register =
+                new FileRegister<object>(
+                    Path.Combine(folder, "cdn-register.bin"));
 
-- **Dual Connection Support:**  
-  The protocol supports both TCP and WebSocket connections, providing flexibility for real-time and request-based synchronization.
+            var products = new CDNTable<Product, int>(
+                "products",
+                product => product.Id);
 
-- **Remote Command Execution:**  
-  The network layer allows remote execution of commands such as triggering updates, file integrity checks, and other administrative tasks.
+            products.Insert(new Product
+            {
+                Id = 101,
+                Name = "Keyboard",
+                Price = 49.90m
+            });
+        }
+    }
 
----
+The sample uses FileRegister<object> so the registration data can be loaded and saved as a serialized file. Ensure the parent directory exists before the first save.
 
-## How It Works
+## Table naming and keys
 
-1. **Update Code Mechanism:**  
-   Each record in the database carries a sequential update code. When a client connects, it uses this code to request only the newer records/files from the server.
+The first CDNTable constructor parameter is the table name. By default SubmitTableName is true, so the table records its name for use by synchronization code.
 
-2. **File-Level Synchronization:**  
-   The network protocol groups related records into files. When updates occur, only the affected files are transferred, making the synchronization process both fast and efficient.
+The key type must implement IComparable<TKey>. The GetKey function must return the same key that clients use when applying updates.
 
-3. **Integration with CDN.cs:**  
-   The `CDN.cs` class serves as the core controller for the CDN-based database, using the network protocol to fetch updates and manage the distributed data files.
+## Automatic saving
 
----
+DataRegister.AutoSave defaults to true. The register is saved when the CDN data structures are modified. For a controlled batch update, an application can temporarily disable AutoSave and explicitly call DataRegister.Register.Save() after the batch is complete:
 
-## Example Workflow
+    DataRegister.AutoSave = false;
+    try
+    {
+        products.Insert(new Product { Id = 102, Name = "Mouse", Price = 19.90m });
+        products.Insert(new Product { Id = 103, Name = "Monitor", Price = 199.00m });
+    }
+    finally
+    {
+        DataRegister.Register.Save();
+        DataRegister.AutoSave = true;
+    }
 
-1. A client initiates a connection via TCP or WebSocket.
-2. The client sends its current update code to the server.
-3. The network protocol checks for files with records that have a higher update code.
-4. Only the updated files are sent to the client.
-5. The client integrates the received updates into its local session-based or disk-based storage.
+Do not disable AutoSave and then exit without saving; the in-memory changes would not be persisted.
 
-This architecture ensures that clients always work with the latest data without needing to reload the entire database, significantly improving performance and reducing network overhead.
+## Relationship to client synchronization
+
+The server-side CDN table and the client-side GetUpdate extensions work together:
+
+- This folder maintains the server-side records and update metadata.
+- DatabaseInterface/KeyValueDatabase/CDN contains the client update logic.
+- DatabaseInterface/KeyValueDatabase/Network contains the underlying update-code exchange implementation.
+
+The server's table name, key function, and published CDN paths must agree with the client configuration.
+
+## Operational considerations
+
+- Use a stable table name and stable key function.
+- Persist the register in a durable location and include it in backups.
+- Publish only the files and endpoints expected by the client protocol.
+- Protect administrative write access; the CDN delivery endpoint should not expose an unauthenticated way to modify the source table.
+- Validate record data in the application after it has been synchronized.

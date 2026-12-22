@@ -1,119 +1,71 @@
-# DynamicSize Array Module Documentation
+# DynamicSize.Array<T>
 
-This document describes the `Array_.cs` file in the `Datawork/Array/Array/DynamicSize` folder of the Incs framework. It implements a dynamic-size array with automatic buffer resizing based on usage.
+## Purpose
 
-## 1. Overview
+Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize.Array<T> is a resizable, in-memory array implementation. It keeps a logical Length separate from the size of its backing array and grows or contracts the buffer when the configured capacity margin is crossed.
 
-The `Array` class extends a base array implementation to support dynamic resizing. Instead of a fixed capacity, the internal buffer grows or shrinks in configurable increments when elements are added or removed.
+Use it when you need normal indexed access and want the implementation to manage spare capacity for you.
 
-Key features:
+## Construction
 
-* **Configurable margin (`MinCount`)** to control resize thresholds.
-* **Automatic expansion** when the logical length exceeds the upper limit (`MaxLen`).
-* **Automatic contraction** when the logical length falls below the lower limit (`MinLen`).
-* **Implicit conversion** to a standard fixed-length array.
+    using Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize;
 
-## 2. Core Properties and Fields
+    var items = new Array<int>();       // default MinCount = 500
+    var compact = new Array<int>(64);   // custom resize margin
+    var seeded = new Array<int>(new[] { 4, 8, 12 }, MinCount: 64);
 
-| Property / Field | Type     | Description                                                              |
-| ---------------- | -------- | ------------------------------------------------------------------------ |
-| `MinCount`       | `int`    | Number of elements above/below `Length` to trigger resize (default 500). |
-| `MinLen`         | `int`    | `Length - MinCount`. Shrink when buffer length < `MinLen`.               |
-| `MaxLen`         | `int`    | `Length + MinCount`. Expand when buffer length > `MaxLen`.               |
-| `MyOptions`      | `object` | Overrides base options to configure `MinCount`.                          |
+The constructor parameter MinCount controls the margin around the logical length used to decide when to resize. A larger margin reduces how often the backing array is resized, at the cost of potentially keeping more spare slots.
 
-## 3. Resizing Mechanism
+## Add, insert, access, and remove
 
-### 3.1 Initialization
+    using Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize;
 
-* On setting `MyOptions`, if the internal array is uninitialized, it allocates a buffer of size `MaxLen = Length + MinCount`.
-* Otherwise, it updates `MinLen` and `MaxLen` relative to the current `Length`.
+    var scores = new Array<int>(32);
 
-### 3.2 Expansion (`AddLength`)
+    scores.Insert(10, 0);
+    scores.Insert(30, 1);
+    scores.Insert(20, 1);
 
-```csharp
-protected override void AddLength(int count)
-{
-    Length += count;
-    if (Length > MaxLen)
-    {
-        MaxLen = Length + MinCount;
-        MinLen = Length - MinCount;
-        Array.Resize(ref ar, MaxLen);
-    }
-}
-```
+    Console.WriteLine(scores.Length); // 3
+    Console.WriteLine(scores[1]);     // 20
 
-* Increases `Length` by `count`.
-* If `Length` exceeds `MaxLen`, recomputes `MaxLen` and `MinLen` and resizes the buffer.
+    scores[1] = 25;
+    scores.DeleteByPosition(0);
 
-### 3.3 Contraction (`DeleteFrom`)
+    foreach (var score in scores)
+        Console.WriteLine(score);
 
-```csharp
-protected override void DeleteFrom(int from)
-{
-    Length = from;
-    if (Length < MinLen)
-    {
-        MaxLen = Length + MinCount;
-        MinLen = Length - MinCount;
-        Array.Resize(ref ar, MaxLen);
-    }
-}
-```
+The API follows the base array conventions: Insert(value, position), an integer indexer, Length, and DeleteByPosition(position).
 
-* Sets `Length` to `from` (removing trailing elements).
-* If `Length` falls below `MinLen`, recomputes limits and shrinks the buffer.
+## How resizing works
 
-## 4. Enumeration and Filtering
+The implementation tracks:
 
-The class overrides `Browse` methods to filter or map elements while preserving dynamic-size behavior:
+- Length: the number of live items.
+- MinCount: the configured margin.
+- MaxLen: the upper capacity threshold.
+- MinLen: the lower threshold used when deleting a tail range.
 
-```csharp
-public new Array Browse(Func<T, bool> predicate)
-{
-    var result = new Array(MinCount);
-    foreach (var item in base.Browse(predicate))
-        result.Add(item);
-    return result;
-}
+When Length grows beyond MaxLen, the backing array is resized to Length + MinCount. When a tail deletion makes Length smaller than MinLen, the buffer is resized again. This avoids resizing on every single add or remove.
 
-public new Array Browse<R>(Func<T, R> selector)
-{
-    var result = new Array(MinCount);
-    foreach (var item in base.Browse(selector))
-        result.Add(item);
-    return result;
-}
-```
+## Filtering and conversion
 
-* Both create a new dynamic array with the same `MinCount`.
-* Insert matching items using the underlying `Add` logic.
+The implementation provides typed Browse overloads that produce another dynamic array and preserve the current MinCount setting:
 
-## 5. Implicit Conversion
+    var positive = scores.Browse(value => value > 0);
+    var labels = scores.Browse(value => "score:" + value);
 
-```csharp
-public static implicit operator T[](Array ar)
-{
-    var fixedArray = new T[ar.Length];
-    Array.Copy(ar.ar, fixedArray, ar.Length);
-    return fixedArray;
-}
-```
+It also defines an implicit conversion to T[]. To make that conversion explicit in code:
 
-* Converts the dynamic array to a standard fixed-size array of length `Length`.
+    int[] snapshot = scores;
 
-## 6. Factory Method (`MakeSameNew`)
+The resulting array contains only the logical elements, not the unused capacity.
 
-```csharp
-protected override Array MakeSameNew()
-{
-    return new Array(MinCount);
-}
-```
+## Complexity and trade-offs
 
-* Creates a new instance of `Array` preserving the current `MinCount` setting.
+- Index access and assignment use the backing array and are constant-time.
+- Appending is usually constant-time; a resize makes an individual append more expensive, but resizing is amortized across many appends.
+- Inserting or deleting in the middle requires shifting elements and is linear in the number of shifted elements.
+- The collection is not documented as thread-safe. Use external synchronization for concurrent mutation.
 
----
-
-*End of DynamicSize Array Module documentation.*
+Choose the tree-based implementation in the parent folder when middle insertions and deletions dominate your workload.
