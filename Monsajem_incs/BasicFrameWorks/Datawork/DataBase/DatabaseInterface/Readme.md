@@ -1,28 +1,91 @@
-# KeyValueDatabase Overview
+# KeyValueDatabase table interface
 
-1. **Base.cs**  
-   Defines core operations such as `Insert`, `Get`, `Set`, and `Delete` for the key-value database. It provides a structure using generics for different types of keys and values, enabling extensibility and custom implementations.
+## Purpose
 
-2. **DataPosition.cs**  
-   Manages the position of data in memory or on disk, abstracting the storage layer to ensure efficient retrieval and memory management.
+The DatabaseInterface module defines the framework's generic key-value table model. A table stores values of one type and identifies each value by a key extracted from that value. The key type must implement IComparable<TKey>, because keys are kept in an ordered index for lookup and range-oriented operations.
 
-3. **Delete.cs**  
-   Handles data removal, updating internal structures to free memory and manage the positions of keys.
+The main type is Table<TValue,TKey> in the Monsajem_Incs.Database.Base namespace. The base constructor is internal; applications normally create a table through a storage implementation such as DirectoryTable<TValue,TKey>, or through a database-specific provider.
 
-4. **Get.cs**  
-   Retrieves values based on keys, checking if the key exists and fetching the corresponding value.
+## Create and use a persistent table
 
-5. **Insert.cs**  
-   Manages data insertion. If the key already exists, it updates the value; otherwise, it inserts a new key-value pair.
+This example uses the DirectoryTable provider from the sibling FileDatabase folder:
 
-6. **Keys.cs**  
-   Manages key operations like counting, searching, and indexing keys for efficient retrieval.
+    using Monsajem_Incs.Database.DirectoryTable;
+    using System;
+    using System.IO;
 
-7. **Links.cs**  
-   Manages internal links and references between data items, improving data access and structure management.
+    public class Product
+    {
+        public int Id;
+        public string Name;
+        public decimal Price;
+    }
 
-8. **RunTimeInfo.cs**  
-   Stores runtime data for the database, such as performance metrics, current states, or configuration parameters.
+    public static class Example
+    {
+        public static void Run()
+        {
+            string storePath = @"C:\Data\Incs\Products";
+            Directory.CreateDirectory(storePath);
 
-9. **Set.cs**  
-   Responsible for updating the stored values, ensuring that changes are properly reflected within the database.
+            var products = new DirectoryTable<Product, int>(
+                storePath,
+                product => product.Id,
+                IsUpdateAble: true);
+
+            products.Insert(new Product
+            {
+                Id = 101,
+                Name = "Keyboard",
+                Price = 49.90m
+            });
+
+            Product loaded = products.GetItem(101).Value;
+            Console.WriteLine(loaded.Name);
+
+            products.Update(101, product =>
+            {
+                product.Price = 44.90m;
+            });
+
+            products.Delete(101);
+        }
+    }
+
+Create the directory before constructing DirectoryTable: the current provider opens its data file beneath that directory during construction. The implementation currently builds file paths using a backslash, so this sample uses a Windows path.
+
+## Core operations
+
+| Operation | Purpose |
+|---|---|
+| Insert(value) | Add a value and index it by the key returned by GetKey |
+| GetItem(key) | Retrieve a ValueInfo for a key |
+| table[key] | Retrieve the same ValueInfo through the key indexer |
+| GetPosition(key) | Find the position of a key in the ordered key index |
+| Update(key, action) | Modify an existing value |
+| Delete(key) | Remove a value by key |
+| GetItems(keys) | Create a PartOfTable view over selected keys |
+| GetElseItems(keys) | Create a PartOfTable view excluding selected keys |
+
+GetItem returns ValueInfo rather than the raw value. The stored object is available through the Value property, and metadata such as its update code and position is also available.
+
+## Events and extension points
+
+Table exposes Events and SecurityEvents collections for observing or validating operations. They allow application code to participate in insert, update, delete, save, and loading flows. AutoFillRelations can be used to populate related data before an operation.
+
+Use these hooks for validation, auditing, relation management, or application-level integration. Keep event handlers fast and avoid performing long-running network operations while a table operation is in progress.
+
+## Key rules
+
+- The key type must implement IComparable<TKey>.
+- GetKey must return a stable key for each stored value.
+- If an update changes a value's key, the table must be allowed to process the key change; the table implementation maintains the ordered key index through its update pipeline.
+- Use the table's public methods rather than editing BasicActions or KeysInfo directly.
+- Do not assume that a table instance is safe for unsynchronized concurrent mutation. The implementation locks individual operations, but application workflows spanning multiple operations may still need a higher-level lock or transaction strategy.
+
+## Where to look next
+
+- FileDatabase: persistent directory-backed storage.
+- KeyValueDB: additional table/storage backends.
+- Register: persistent register abstractions for metadata and supporting values.
+- CDN: update-code-based distribution and synchronization.
