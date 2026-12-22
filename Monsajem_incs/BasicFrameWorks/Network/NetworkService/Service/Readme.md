@@ -1,103 +1,79 @@
-# Async Operations Module Documentation
+# NetworkService operations
 
-This document describes the `Oprations_Async.cs` file in the `NetworkService/Service` folder of the Incs framework. It defines the asynchronous operations layer that powers RPC-style communication over the underlying socket transport.
+## Purpose
 
-## Overview
+The Service folder contains the typed operation protocol used over a connected ClientSocket. It provides asynchronous and synchronous operation interfaces, the concrete AsyncOprations<TAddress> implementation, and a client helper that connects, runs an operation callback, and disconnects.
 
-The `Oprations_Async.cs` file provides:
+The public operation interface is IAsyncOprations in the Monsajem_Incs.Net.Base.Service namespace. The implementation is AsyncOprations<TAddress>.
 
-* **Attributes**: Markers to designate remote-callable and synchronized members.
-* **`IAsyncOprations<T>` interface**: Defines all async network operations and RPC methods.
-* **`AsyncOprations<T>` class**: Implements the interface using the `ClientSocket`, handling send/receive, framing, parity checks, and dynamic remote invocation via reflection.
+## Common client pattern
 
-## 1. Attributes
+    using Monsajem_Incs.Net.Tcp;
+    using System;
+    using System.Net;
+    using System.Threading.Tasks;
 
-* **`[Remotable]`**: Applied to delegate fields to indicate they should be callable remotely.
-* **`[Syncable]`**: Marks fields whose invocations require parity synchronization between peers.
+    public static class Example
+    {
+        public static async Task Run()
+        {
+            var client = new Client();
 
-These attributes guide the dynamic setup of RPC handlers and synchronization logic.
+            await client.Connect(
+                new IPEndPoint(IPAddress.Loopback, 5050),
+                async operations =>
+                {
+                    await operations.SendData("lookup");
+                    string result = await operations.GetData<string>();
+                    Console.WriteLine(result);
+                });
+        }
+    }
 
-## 2. `IAsyncOprations<T>` Interface
+The client callback is the lifetime of the request session. When it returns, Client.Connect disposes the operation wrapper and disconnects the socket. Keep all required request/response operations inside the callback.
 
-```csharp
-public interface IAsyncOprations<T>
-{
-    Task<T> SendData(T data);
-    Task<T> GetData();
+## Sending and receiving data
 
-    Task SendArray(IEnumerable<T> datas, Action<T> onSent = null);
-    Task GetArray(Action<T> onReceived);
-    Task<T[]> GetArray();
+IAsyncOprations provides single-value and array methods:
 
-    Task RunOnOtherSide(Func<Task> action);
-    Task<TResult> RunOnOtherSide<TResult>(Func<Task<TResult>> func);
-    Task RunRecivedAction(Action<T> permission, DataType data);
+    await operations.SendData(42);
+    int received = await operations.GetData<int>();
 
-    Task Sync();
-    Task Sync(Action action);
-    Task Sync(Action<T> action);
+    await operations.SendArray(new[] { "red", "green", "blue" });
+    string[] colors = await operations.GetArray<string>();
 
-    Task Stop();
-}
-```
+The array API sends the element count first. Both peers must agree on the element type and operation order.
 
-* **Data Operations**: Send/receive single items, arrays, and callbacks.
-* **Remote Invocation**: `RunOnOtherSide` methods let you send and execute delegates on the peer.
-* **Synchronization**: `Sync` methods exchange parity signals to maintain ordering and detect mismatches.
-* **Lifecycle**: `Stop()` cleanly shuts down operations.
+## Synchronizing a result
 
-## 3. `AsyncOprations<T>` Implementation
+Sync can exchange whether the local action succeeded and propagate an error message to the other side:
 
-### 3.1 Core Fields
+    await operations.Sync(() =>
+    {
+        // Perform a short local action.
+    });
 
-* `ClientSocket Client`: Underlying socket for byte-level I/O.
-* `bool IsServer`: Indicates whether this side treats parity as server or client.
+    await operations.Sync();
 
-### 3.2 Sending and Receiving Data
+Call the matching Sync operation on the peer at the corresponding point in the protocol. It is not a general transaction manager and does not roll back application state.
 
-* **`SendData`**:
+## Remote actions
 
-  * Serializes `T` into bytes.
-  * Chooses packet framing if size unknown or length-prefix otherwise.
-  * In debug builds, performs parity checks before/after sending.
+The interface includes RunOnOtherSide overloads for executing a delegate on the peer. The receiving side dispatches pending work through RunRecivedAction and may provide a permission callback.
 
-* **`GetData`**:
+This facility serializes delegates and is intended for controlled trusted-peer scenarios. Do not expose it directly to arbitrary internet clients. Inspect/allow-list the delegate in the receiving permission callback, or use explicit message commands for untrusted clients.
 
-  * Reads next packet or raw bytes.
-  * Deserializes into `T`.
-  * On server side, raises a `Mistake` event upon deserialization errors.
+## Synchronous wrapper
 
-### 3.3 Array Operations
+SyncOprations<TAddress> implements ISyncOprations by waiting on the asynchronous methods. It can simplify legacy synchronous flows, but it blocks the calling thread. Prefer AsyncOprations<TAddress> and await in server, desktop, and web application code.
 
-* **`SendArray`** / **`GetArray`**: Iteratively send or receive multiple `T` items, invoking callbacks as items arrive.
+## Client lifecycle
 
-### 3.4 Remote Delegate Invocation
+Client<TAddress>.Connect performs the following steps:
 
-* **`Remote` Setup**:
+1. Connect the underlying ClientSocket<TAddress>.
+2. Construct an AsyncOprations<TAddress> or SyncOprations<TAddress> wrapper.
+3. Invoke the caller's callback.
+4. Dispose the wrapper and disconnect the socket.
 
-  * Reflects over `[Remotable]` and `[Syncable]` delegate fields.
-  * Wraps each delegate so that invoking it serializes its arguments, sends to peer, and awaits the response.
-
-* **`RunRecivedAction`**:
-
-  * Deserializes an incoming delegate invocation request.
-  * Executes the corresponding local delegate and sends back the result or error.
-
-### 3.5 Parity Synchronization (Debug Only)
-
-* **`ClientParity`** and **`ServerParity`** methods exchange small parity packets to ensure the sequence of send/get calls remains consistent. Mismatches lead to immediate shutdown and exceptions.
-
-### 3.6 Shutdown
-
-* **`Stop`**: Invokes `Client.Disconnect()` for a graceful close.
-
-## 4. Design Considerations
-
-1. **Protocol-Agnostic**: Relies solely on `ClientSocket` for transport, allowing any socket-like medium.
-2. **Reflection-Based RPC**: Automates delegate publishing and invocation without manual stub generation.
-3. **Built-In Parity Checks**: Helps catch out-of-order or dropped messages during development.
-4. **Comprehensive Async API**: Supports varied communication patterns (unary, callbacks, arrays, RPC) with a single interface.
-
----
-
-*End of Async Operations documentation.*
+If the callback throws, handle that exception at the call site. Do not assume the callback may keep using the operations object after it has returned.

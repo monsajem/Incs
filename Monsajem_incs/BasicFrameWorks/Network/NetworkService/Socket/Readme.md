@@ -1,92 +1,73 @@
-# Socket Layer Module Documentation
+# NetworkService socket layer
 
-This document explains the structure and functionality of the **Socket** subfolder within the `NetworkService` module of the Incs framework. The folder provides a fully modular, protocol-agnostic socket layer for network communication.
+## Purpose
 
-## 1. Exception Handling
+The Socket folder contains the transport-neutral socket contract and the common connection/framing implementation used by NetworkService.
 
-**Path:** `NetworkService/Socket/Exceptions/`
+The core types live in Monsajem_Incs.Net.Base.Socket:
 
-* **`SocketException`** and derived classes (`SocketClosedException`, `SocketClosingException`, `ConnectionFailedException`) represent common network errors such as sudden disconnections or connection failures.
-* In debug builds, these exceptions capture additional trace information for easier diagnostics.
+- IClientSocket: send, receive, packet framing, and disconnect operations.
+- ClientSocket<TAddress>: common connection state, buffered receive logic, packet framing, and lifecycle handling.
+- ServerSocket<TAddress>: server-side hooks for starting a listener, accepting a client, and disconnecting the listener.
+- SocketExeption and derived exception types: report connection and socket lifecycle failures. These class names retain the spelling used by the source.
 
-## 2. Interfaces
+## Raw bytes versus packets
 
-**File:** `IClientSocket.cs`
+Raw Send and Recive operate on the byte stream. A TCP stream does not preserve application message boundaries, so one receive call must not be assumed to return exactly one send call.
 
-Defines the core contract for a client socket:
+SendPacket and RecivePacket add a four-byte length prefix before the payload. Use them when both peers agree to the same packet framing.
 
-```csharp
-public interface IClientSocket {
-  void Send(byte[] data);
-  int Receive(byte[] buffer);
-  byte[] Receive(int size);
-  void SendPacket(byte[] data);
-  byte[] ReceivePacket();
-  void Disconnect();
-  event Action<Exception> OnError;
-}
-```
+## Direct TCP packet example
 
-* **Send/Receive Methods:** Support raw byte arrays and length-prefixed packet framing.
-* **Disconnect:** Ensures a graceful shutdown with a final handshake.
-* **OnError Event:** Notifies subscribers of runtime errors.
+    using Monsajem_Incs.Net.Tcp.Socket;
+    using System.Net;
+    using System.Text;
+    using System.Threading.Tasks;
 
-## 3. Base Client Implementation
+    public static async Task Run()
+    {
+        var socket = new TcpClientSocket();
 
-**File:** `ClientSocket.cs`
+        await socket.Connect(
+            new IPEndPoint(IPAddress.Loopback, 5051));
 
-The `ClientSocket` class centralizes common socket logic while remaining protocol-agnostic.
+        await socket.SendPacket(Encoding.UTF8.GetBytes("hello"));
+        byte[] response = await socket.RecivePacket();
 
-### 3.1 Connection Lifecycle
+        await socket.Disconncet();
+    }
 
-* **`Connect(AddressType address)`**: Validates state, invokes `Inner_Connect`, and sets `IsConnected`.
-* **`Close()`**: Calls `Inner_Disconnect`, resets state, and clears address.
-* **`Disconnect()`**: Waits for pending sends, performs a one-byte handshake, then closes.
+This example requires a server that accepts the connection and replies with a packet using the same framing.
 
-### 3.2 Data Transmission
+## Connection lifecycle
 
-* **`Send(byte[] data)`** / **`_Send(byte[] data)`**
+ClientSocket<TAddress> provides:
 
-  * Locks connection status and increments in-flight send count.
-  * Executes `Inner_Send(data)` alongside a connection-monitor task.
-  * Enforces timeouts in debug mode and decrements count on completion.
+- Connect(address): invoke the transport-specific connection hook and mark the socket connected.
+- Close(): close the transport and clear the connection state.
+- Disconncet(): wait for pending sends, attempt the final handshake, and close.
+- Send(data) and Recive(buffer): transfer raw bytes.
+- Recive(size): read until the requested number of bytes has been accumulated.
+- SendPacket(data) and RecivePacket(): transfer a length-prefixed packet.
+- OnError: event raised when a socket error is detected.
 
-* **`Receive(byte[] buffer)`** / **`Receive(int size)`**
+The source spells Recive and Disconncet this way; use those exact member names when calling this API.
 
-  * Accumulates incoming bytes in an internal buffer.
-  * Awaits buffer changes or disconnection, then copies data out.
-  * Throws if disconnected mid-receive.
+## Implementing another transport
 
-### 3.3 Packet Framing
+To add another transport, derive from ClientSocket<TAddress> and override the protected transport hooks:
 
-* **`SendPacket(byte[] data)`**: Sends a 4-byte length prefix followed by payload.
-* **`ReceivePacket()`**: Reads prefix to determine length, then reads exact payload size.
+- Inner_Connect(address)
+- Inner_Disconnect()
+- Inner_Send(data)
 
-### 3.4 Concurrency and State
+The base class handles shared buffering, packet framing, and the connection lifecycle. The transport adapter is responsible for moving bytes and for feeding received bytes into the base class's receive buffer.
 
-* **`Locker<bool> P_IsConnected`**: Thread-safe flag for connection status.
-* **`Locker<int> Sendings`**: Tracks active send operations to prevent premature disconnects.
-* **`byte[] ReceivedBuffer`**: Internal holding area for incoming data chunks.
+## Error handling and safety
 
-### 3.5 Debug and Extension Points
-
-* Debug builds include timeouts and trace logs for troubleshooting.
-* **Abstract Methods:**
-
-  * `protected abstract void Inner_Connect(AddressType address);`
-  * `protected abstract void Inner_Disconnect();`
-  * `protected abstract Task Inner_Send(byte[] data);`
-
-These must be overridden to implement concrete transport protocols (TCP, UDP, in-process channels, SSL/TLS, etc.).
-
-## 4. Protocol-Agnostic Infrastructure
-
-* The socket layer does not assume TCP; transports can use any socket-like medium.
-* Common logic (connection management, framing, concurrency) is implemented once in `ClientSocket` and reused across protocols.
-
-## 5. Key Design Principles
-
-1. **Modularity**: Protocol-specific details are confined to `Inner_*` overrides.
-2. **Thread-Safety**: Internal lockers prevent race conditions on connection state and send operations.
-3. **Graceful Shutdown**: Ensures data integrity via final handshake before closing.
-4. **Debug Support**: Enhanced trace and timeout behaviors in debug mode.
+- Subscribe to OnError and handle connection loss in the application.
+- Use packet framing or the typed NetworkService protocol instead of assuming byte-stream message boundaries.
+- Validate packet sizes and deserialize only expected message types.
+- Use TLS or another authenticated transport when data crosses an untrusted network.
+- The socket layer does not by itself provide application authentication or authorization.
+- Do not assume thread safety for multiple independent protocol conversations over one socket unless the application serializes their access.
