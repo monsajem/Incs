@@ -1,95 +1,57 @@
-# Hyper BaseArray Module Documentation
+# Huge / Hyper segmented array
 
-This document describes the `BaseArray.cs` file in the `Datawork/Array/Array/Hyper` folder of the Incs framework. It implements a segmented, hyper-dynamic array capable of handling very large sequences by splitting storage into multiple sub-arrays.
+## Purpose
 
-## 1. Class Hierarchy and Purpose
+This folder contains ArrayHuge<T> and the segmented implementation in the Monsajem_Incs.Collection.Array.ArrayBased.Hyper namespace.
 
-* **`ArrayHuge`**: A convenience subclass of `Array`, preconfigured with large default parameters (`MinCount=50000`, `Sub=100`, `MinSub=500`).
-* **`Array`**: The core segmented array implementation, built on dynamic-size inner arrays.
-* **`ArrayInstance`**: A helper class representing each segment, containing:
+The data structure presents one logical indexed sequence while storing the values in multiple inner arrays. A top-level dynamic array records each segment's starting logical position. Indexed access locates the segment by binary search and then indexes within that segment.
 
-  * `int FromPos`: the starting global index of this segment.
-  * `IArray<ArrayType> ar`: the underlying inner array segment.
+This is an in-memory segmented array. It is not a disk-backed database or a memory-mapped file abstraction.
 
-`Array` extends `Base.IArray<ArrayType>` and uses a `DynamicSize.Array` of `ArrayInstance` to manage segments.
+## Basic usage
 
-## 2. Configuration and Construction
+    using Monsajem_Incs.Collection.Array.ArrayBased.Hyper;
 
-### 2.1 Options (`MyOptions`)
+    var values = new ArrayHuge<int>();
 
-* Exposes and sets a tuple `(MinCount, Sub, MinSub)`:
+    values.Insert(10, 0);
+    values.Insert(30, 1);
+    values.Insert(20, 1);
 
-  * **`MinCount`**: base segment size.
-  * **`Sub`**: number of segments threshold to trigger deeper nesting.
-  * **`MinSub`**: minimum sub-segment size.
-* On setting, computes:
+    Console.WriteLine(values.Length); // 3
+    Console.WriteLine(values[1]);     // 20
 
-  * `SubMinCount = MinCount / Sub` (falling back to zero if `MinSub` exceeds this).
-  * Initializes `MakeInner` factory: either a fixed-size array or another hyper-filled `Array` for nested segmentation.
-  * Sets buffer thresholds: `MaxLen = MinCount-1`, `MaxLen_Div2 = MaxLen/2`.
-  * Lazily initializes the top-level `DynamicSize.Array`, inserting a single `ArrayInstance` beginning at `FromPos=0`.
+    values[1] = 25;
+    values.DeleteByPosition(0);
 
-### 2.2 Constructors
+    foreach (var value in values)
+        Console.WriteLine(value);
 
-* **Parameterless**: defaults to `(500,0,0)` which resets to proper values internally.
-* **Parameterized**: allows custom `(MinCount, Sub, MinSub)` and optionally an initial `ArrayType[]` to insert.
+ArrayHuge<T> is a convenience subclass with preconfigured segmentation values. When you need to tune the layout, construct the general Array<T> type:
 
-## 3. Indexer: `this[int Pos]`
+    using Monsajem_Incs.Collection.Array.ArrayBased.Hyper;
 
-Retrieves or sets an element at global index `Pos`:
+    // MinCount: target inner-segment size.
+    // Sub and MinSub: control whether deeper nested segments are used.
+    var tuned = new Array<int>(500, 20, 10);
 
-1. Perform a binary search on the `DynamicSize.Array` of `ArrayInstance`s to locate the segment.
-2. Calculate segment-local offset as `Pos - FromPos`.
-3. Forward to the underlying segment’s indexer.
+## Segmentation and maintenance
 
-All lookup code is marked `[AggressiveInlining|Optimization]` for performance.
+The implementation stores segment descriptors containing:
 
-## 4. Insertion and Deletion
+- FromPos: the first logical index covered by the segment.
+- ar: the inner array that stores that segment's values.
 
-### 4.1 `Insert(ArrayType Value, int Position)`
+The top-level index searches for the segment whose FromPos is at or immediately before the requested position. Inserting into a full segment can split it; deleting values can cause underfilled neighboring segments to merge or empty segments to be removed.
 
-* Finds the target segment via binary search.
-* If segment is at full capacity (`Length == MinCount`):
+The inner-array factory (MakeInner) selects either fixed-size arrays or nested segmented arrays based on the constructor options.
 
-  1. Splits the segment at `Position`:
+## When to use it
 
-     * Creates a new inner segment via `MakeInner()`.
-     * Distributes elements between old and new segments.
-  2. Inserts the new value in the appropriate segment.
-* Otherwise, directly inserts into the found segment.
-* Updates `FromPos` for all subsequent segments and increments global `Length`.
+Consider this implementation when a single large contiguous backing array is undesirable and the workload involves a very large number of indexed values. For smaller collections, a normal dynamic array is simpler. For frequent middle edits, benchmark it against the AVL tree implementation.
 
-### 4.2 `DeleteByPosition(int Position)`
+## Notes
 
-* Locates segment, deletes element at local offset.
-* Decrements `FromPos` of subsequent segments.
-* Calls `Optimization` on the affected segment index to merge or remove empty segments if needed.
-* Decrements global `Length`.
-
-## 5. Segment Optimization: `Optimization` Methods
-
-Periodically rebalances segments to maintain efficient sizes:
-
-* **Expansion**: Splits overly large segments by popping half of their elements into a new segment.
-* **Contraction**: Merges underfilled segments into neighboring segments when combined length falls below half of `MaxLen`.
-* **Removal**: Deletes empty segments entirely unless it’s the only one left.
-
-These methods ensure segments remain within defined size thresholds.
-
-## 6. Advanced Range Operations
-
-* **`DeleteFrom(int from)`**: Removes all elements from global index `from` onward, adjusting segment contents or removing segments.
-* **`AddFromTo(int From, Array Ar, int Ar_From, int Ar_Len)`**: Inserts a block of elements from another array at position `From`, handling segment splits and updating offsets.
-* **`GetArrayFrom(int From, out int Ar_From, out int Ar_Len)`**: Retrieves a raw `System.Array` slice starting at `From` within a segment.
-* **`GetArrayPos(int Ar_Pos, ...)`**: Retrieves entire segment `Ar_Pos` as a raw array slice.
-
-## 7. Segmentation Strategy
-
-* **Top-Level**: A dynamic-size array of `ArrayInstance` segments.
-* **Inner Segments**: Either fixed-size or recursively nested hyper `Array` for deeper scaling.
-
-This multi-level design allows the structure to efficiently manage extremely large collections by avoiding monolithic buffers.
-
----
-
-*End of Hyper BaseArray Module documentation.*
+- ArrayHuge<T> uses the library's default segmentation parameters; tune the general Array<T> only after benchmarking representative data.
+- The current implementation keeps segment data in inner array implementations; it does not automatically persist data to disk.
+- Use valid logical indices and synchronize shared instances externally if multiple threads may mutate them.

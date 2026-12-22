@@ -1,113 +1,67 @@
-# Tree-Based Array (`_Base.cs`) Documentation
+# Tree-based array
 
-This document explains the `_Base.cs` implementation of a tree-backed, indexable array using an AVL-balanced binary search tree in the Incs framework.
+## Purpose
 
-## 1. Overview
+The Monsajem_Incs.Collection.Array.TreeBased.Array<T> class implements an indexable sequence using an AVL-balanced binary search tree. The in-order traversal of the tree is the logical array order.
 
-The `Array` class implements `IArray<ValueType>` and maintains elements in an AVL tree where in-order traversal represents array order. It provides O(log n) performance for insertions, deletions, and random access by index.
+Unlike a conventional contiguous array, inserting or deleting an element does not require shifting every later item. Each node stores subtree lengths for index navigation and subtree depths for balancing.
 
-## 2. Node Structure
+## Basic usage
 
-```csharp
-public class Node {
-  public ValueType Value;        // Stored element
-  public Node Next, Before;      // Right and left child pointers
-  public Node Holder;            // Parent pointer
-  public bool IsNext;            // True if this node is the right child of its parent
-  public int NextLen, BeforeLen; // Sizes of right and left subtrees (for indexing)
-  public int NextDeep, BeforeDeep; // Depths of right and left subtrees (for balancing)
-  public int Balance => NextDeep - BeforeDeep; // AVL balance factor
-}
-```
+    using Monsajem_Incs.Collection.Array.TreeBased;
 
-* `NextLen`/`BeforeLen` track subtree sizes to map indices to nodes.
-* `NextDeep`/`BeforeDeep` and `Balance` enforce AVL height constraints.
+    var values = new Array<int>();
 
-## 3. Indexed Access
+    // Insert(value, position)
+    values.Insert(10, 0);
+    values.Insert(30, 1);
+    values.Insert(20, 1);
 
-```csharp
-public override ValueType this[int position] { get; set; }
-```
+    Console.WriteLine(values.Length); // 3
+    Console.WriteLine(values[0]);     // 10
+    Console.WriteLine(values[1]);     // 20
+    Console.WriteLine(values[2]);     // 30
 
-* Uses `GetItem(position, out before, out next)` to traverse the tree: subtracts `BeforeLen+1` from `position` when moving right.
-* Throws an exception if `position` is out of range.
+    values[1] = 21;
+    values.DeleteByPosition(0);
 
-## 4. Insertion
+    foreach (var value in values)
+        Console.WriteLine(value);
 
-```csharp
-public override void Insert(ValueType value, int position);
-public override int BinaryInsert(ValueType value);
-```
+You can also initialize the array from an existing sequence:
 
-* **Insert(value, position)**:
+    var ordered = new Array<int>(new[] { 2, 4, 6, 8 });
+    Console.WriteLine(ordered[2]); // 6
 
-  1. Locate predecessor (`before`) and successor (`next`) nodes via `GetItem`.
-  2. Create and link a new `Node` between them.
-  3. Update `NextLen`/`BeforeLen` and `NextDeep`/`BeforeDeep` up to the root.
-  4. Call `FixBalance` to rebalance using rotations.
-  5. Increment `Length` and invoke `ChangedNextSequence`.
+## How indexed access works
 
-* **BinaryInsert(value)**:
+Each node records the number of values in its left and right subtrees (BeforeLen and NextLen). To find an index, the implementation compares the requested position with the left subtree length and descends into the relevant child. This makes indexed lookup logarithmic while the tree remains balanced.
 
-  * Performs a binary search for the correct sorted position, then inserts.
+The public operations include:
 
-## 5. Deletion
+- this[int position]: get or set by logical index.
+- Insert(value, position): insert at a logical index.
+- DeleteByPosition(position): remove by logical index.
+- BinaryInsert(value): find the sorted insertion position using the configured comparer and insert.
+- BinaryDelete(value): find and remove a value by comparison.
+- Enumeration: traverse the values in sequence order.
 
-```csharp
-public override void DeleteByPosition(int position);
-public override (int Index, ValueType Value) BinaryDelete(ValueType value);
-```
+## AVL balancing
 
-* **DeleteByPosition(position)**:
+After an insertion or deletion, the implementation updates subtree lengths and depths on the path back to the root. When a node's balance factor is outside the AVL range, it performs the required single or double rotation.
 
-  1. Find the target node with `GetItem`.
-  2. Call `Drop(node)`:
+The source-level fields such as Holder, Next, Before, NextLen, BeforeLen, NextDeep, and BeforeDeep support parent/child navigation, index calculation, and balancing.
 
-     * If leaf: `DropFromHolder` unlinks it.
-     * If one child: replace node with its child.
-     * If two children: swap with in-order successor then drop.
-  3. Call `FixWay` to rebalance upwards.
-  4. Decrement `Length` and invoke `ChangedNextSequence`.
+## Complexity
 
-* **BinaryDelete(value)**:
+For a balanced tree, indexed access, insertion, and deletion are logarithmic in the number of elements. Enumeration is linear in the number of elements. This is especially useful when a collection is frequently edited in the middle.
 
-  * Locate a node by key, drop it, and return its original index and value.
+A dynamic contiguous array is usually a better choice when appends and indexed reads dominate and middle edits are rare.
 
-## 6. Balancing Logic
+## Practical guidance
 
-### FixBalance(Node node)
-
-Walks up from the insertion or deletion point to the root, recalculating depths and performing single or double rotations via `MoveToHolder` whenever `Balance` exceeds ±1.
-
-### MoveToHolder(Node node)
-
-Executes the actual rotation:
-
-* Re-links child and parent pointers.
-* Updates `NextLen`, `BeforeLen`, `NextDeep`, and `BeforeDeep` for the involved nodes.
-* Updates the tree root if necessary.
-
-## 7. Enumeration
-
-```csharp
-public override IEnumerator GetEnumerator() {
-  var node = GetItem(0, out _, out _);
-  while (node != null) {
-    yield return node.Value;
-    node = node.FindNextSequnce();
-  }
-}
-```
-
-* Starts at the leftmost node and uses `FindNextSequnce()` for in-order traversal.
-
-## 8. Debug Support (DEBUG builds only)
-
-* **`ItemsForDebug`**: Auxiliary flat array used to verify tree contents.
-* **`CheckBugs()`**: Recursively validates:
-
-  * Subtree sizes and depths.
-  * Parent/child pointer consistency.
-  * No lost or duplicated nodes.
-  * Match with `ItemsForDebug`.
-  
+- The constructor from an array preserves the supplied sequence order; it does not sort the values automatically.
+- Use BinaryInsert and BinaryDelete only when the sequence is maintained in comparer order.
+- Use Insert(value, position) for positional editing regardless of value ordering.
+- Do not assume thread safety for concurrent readers and writers; synchronize access externally.
+- Debug builds include internal consistency checks intended to help detect broken parent links, incorrect subtree sizes, and AVL-balance errors.
