@@ -1,40 +1,88 @@
-## CDN-Based Record Synchronization Mechanism
+# KeyValueDatabase CDN synchronization
 
-This CDN-powered database structure delivers each record as an individual HTTP/HTTPS-accessible file, enabling fine-grained control over record-level updates and caching.
+## Purpose
 
-### How It Works
+This module contains client-side synchronization helpers for a key-value Table<TValue,TKey>. It uses update codes to identify which records have changed and retrieves only the affected record data from a CDN-style HTTP endpoint.
 
-1. **Central Update Index**  
-   A centralized file (UpdateCode Index) holds the latest update codes of all records. This file is lightweight and is always loaded first by the client.
-   - [UpdateCode Index File](https://github.com/monsajem/Incs/tree/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/DatabaseInterface/KeyValueDatabase/CDN)
+The public convenience extension methods are defined in the Monsajem_Incs.Database.Base namespace. The implementation uses the same update protocol as the framework's network synchronization layer, but the record payloads are fetched using HTTP requests.
 
-2. **Change Detection**  
-   The client compares its local version of update codes with the CDN version to determine which records have been updated or changed.
-   - [Change Detection Logic](https://github.com/monsajem/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs)
+## Basic .NET client example
 
-3. **Parallel Record Fetching via HTTP/HTTPS**  
-   Once updated records are identified, the client instantly requests each required record file via standard CDN HTTP/HTTPS calls.  
-   Modern HTTP clients (e.g., HTTP/2 or HTTP/3) can:
-   - Open persistent connections with **Keep-Alive** enabled.
-   - Send multiple requests **in parallel** over a single or multiple connections.
-   - Stream responses efficiently with built-in CDN caching.
-   - [File Request Logic](https://github.com/monsajem/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs)
+The local table must be a table provider that supports update tracking. The table name is used to form the CDN path, so choose a local directory whose final name matches the published table name.
 
-4. **Speed and Efficiency**  
-   - Only changed records are fetched — there's no need to reload the entire database.
-   - CDN servers distribute and cache content globally for faster access.
-   - Concurrent downloads ensure minimal delay, even with a large number of updates.
+    using Monsajem_Incs.Database.Base;
+    using Monsajem_Incs.Database.DirectoryTable;
+    using System;
+    using System.IO;
+    using System.Threading.Tasks;
 
-### Benefits
+    public class Product
+    {
+        public int Id;
+        public string Name;
+        public decimal Price;
+    }
 
-- **Fast Initial Load**: Only a central index file is loaded initially.
-- **Minimized Bandwidth**: Clients fetch only what they need.
-- **Scalability**: Supports many simultaneous clients without stressing a central server.
-- **HTTP/HTTPS Standardization**: Works across browsers and devices without custom protocols.
+    public static class Example
+    {
+        public static async Task Run()
+        {
+            string localFolder = @"C:\Data\Incs\products";
+            Directory.CreateDirectory(localFolder);
 
-### Use Case Recommendation
+            var localProducts = new DirectoryTable<Product, int>(
+                localFolder,
+                product => product.Id,
+                IsUpdateAble: true);
 
-This approach is ideal for:
-- Web-based applications.
-- Distributed systems with low-latency requirements.
-- Scenarios where offline caching and partial updates are critical.
+            var cdn = new Uri("https://cdn.example.com");
+            bool result = await cdn.GetUpdate(
+                localProducts,
+                product => Console.WriteLine("Updated: " + product.Name));
+
+            Console.WriteLine("Synchronization completed: " + result);
+        }
+    }
+
+This example assumes the CDN serves the paths requested by the library for the table named products. The base URI should not include a trailing slash because the implementation appends path segments itself.
+
+## Browser client with IndexedDB cache
+
+For WebAssembly applications, the overload that accepts a tuple of database name and CDN URI uses IndexedDB to cache fetched byte payloads:
+
+    using Monsajem_Incs.Database.Base;
+    using System;
+
+    var cdn = (
+        DBName: "ProductCdnCache",
+        CDN: new Uri("https://cdn.example.com"));
+
+    await cdn.GetUpdate(localProducts);
+
+This overload requires the browser/WebAssembly IndexedDB APIs available to this project. It is not a general desktop .NET overload.
+
+## How synchronization works
+
+1. The client requests the table's update metadata.
+2. The protocol compares the local update codes with the server's update codes.
+3. It determines the update range and which records need to be fetched.
+4. The client downloads the required value payloads and applies the changes through the table update pipeline.
+5. Removed records are removed from the local table and their cached payloads can be invalidated.
+
+Only changed records need to be transferred, rather than downloading the whole table on every refresh.
+
+## Related server-side files
+
+- CDN.cs: server-side record registration and CDNTable<TValue,TKey>.
+- WebDB.cs: browser-specific IndexedDB-backed client overload.
+- Uri.cs: HTTP client overload using a Uri.
+- Network: the internal update-code exchange protocol.
+
+## Requirements and cautions
+
+- Use a table with update tracking enabled.
+- The table's GetKey function must be stable and consistent with the server.
+- The table name used on the client must match the published server table name.
+- Ensure the server publishes the endpoint/file layout expected by this module.
+- Treat downloaded bytes as untrusted network input. Use HTTPS, validate records after synchronization, and handle transport or deserialization failures in the calling application.
+- The Action<TValue> callback is a notification hook for records processed by the update operation; keep it short and avoid blocking network progress.
