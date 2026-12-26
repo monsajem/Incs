@@ -154,7 +154,7 @@ namespace Monsajem_Incs.HttpService.NewHttpService
             try
             {
                 var accepted = await context.AcceptWebSocketAsync(
-                    null, Options.KeepAliveInterval, 16 * 1024).ConfigureAwait(false);
+                    null, 16 * 1024, Options.KeepAliveInterval).ConfigureAwait(false);
 
                 var baseUri = context.Request.Url == null
                     ? null
