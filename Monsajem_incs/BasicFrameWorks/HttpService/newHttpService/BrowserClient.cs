@@ -190,7 +190,8 @@ namespace Monsajem_Incs.HttpService.NewHttpService
                         responseBody = new TextDecoder().decode(responseBody);
 
                     var responseError = new Error(
-                        message.error || responseBody || ("HTTP status " + message.status));
+                        "newHttpService request failed (HTTP " + message.status + "): " +
+                        (message.error || responseBody || "Request failed."));
                     responseError.status = message.status;
                     responseError.contentType = message.contentType;
                     responseError.body = responseBody || "";
