@@ -174,10 +174,6 @@ namespace Monsajem_Incs.HttpService.NewHttpService
                     return;
 
                 pending.delete(message.id);
-                if (message.status >= 400) {
-                    item.reject(new Error(message.error || message.body || ("HTTP status " + message.status)));
-                    return;
-                }
 
                 var body = message.body;
                 if (message.encoding === "base64") {
@@ -186,6 +182,20 @@ namespace Monsajem_Incs.HttpService.NewHttpService
                     for (var i = 0; i < binary.length; i++)
                         bytes[i] = binary.charCodeAt(i);
                     body = bytes;
+                }
+
+                if (message.status >= 400) {
+                    var responseBody = body;
+                    if (responseBody instanceof Uint8Array)
+                        responseBody = new TextDecoder().decode(responseBody);
+
+                    var responseError = new Error(
+                        message.error || responseBody || ("HTTP status " + message.status));
+                    responseError.status = message.status;
+                    responseError.contentType = message.contentType;
+                    responseError.body = responseBody || "";
+                    item.reject(responseError);
+                    return;
                 }
 
                 item.resolve({
