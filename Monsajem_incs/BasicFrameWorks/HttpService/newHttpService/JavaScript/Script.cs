@@ -36,7 +36,7 @@ namespace Monsajem_Incs.HttpService.NewHttpService.JavaScript
         internal static string DeclareGlobal()
         {
             Declared += 1;
-            js.SendJS("var s=document.createElement('script');s.innerHTML='var v"+Declared+"=null;';document.body.appendChild(s);");
+            js.SendJS("var s=document.createElement('script');s.innerHTML='var v"+Declared+"=null;';(document.head||document.documentElement).appendChild(s);");
             return "v" + Declared;
         }
 
