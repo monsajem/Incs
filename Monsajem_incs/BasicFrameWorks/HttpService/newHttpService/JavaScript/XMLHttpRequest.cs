@@ -18,6 +18,7 @@ namespace Monsajem_Incs.HttpService.NewHttpService.JavaScript
             _path = path ?? throw new ArgumentNullException(nameof(path));
             _method = "GET";
             _data = null;
+            EmitReadyStateChange(1);
         }
 
         public void Open_Post(String_js path, bool Async)
@@ -25,6 +26,7 @@ namespace Monsajem_Incs.HttpService.NewHttpService.JavaScript
             _path = path ?? throw new ArgumentNullException(nameof(path));
             _method = "POST";
             _data = null;
+            EmitReadyStateChange(1);
         }
 
         public void Send(Ref_js Data)
@@ -61,6 +63,7 @@ namespace Monsajem_Incs.HttpService.NewHttpService.JavaScript
                 return;
             }
 
+            EmitReadyStateChange(2);
             var data = _data?.HowGet ?? "null";
             js.SendJS(
                 "window.__newHttpService.call(" + path + "," + data + ",'" + method +
@@ -71,21 +74,35 @@ namespace Monsajem_Incs.HttpService.NewHttpService.JavaScript
                 "});");
         }
 
+        private void EmitReadyStateChange(int state)
+        {
+            js.SendJS(
+                HowGet + ".readyState=" + state + ";" +
+                "if(typeof " + HowGet + ".onreadystatechange==='function')" +
+                HowGet + ".onreadystatechange();");
+        }
+
         private static string CompleteResponse(string xhr, string response)
         {
-            return xhr + ".readyState=4;" +
-                xhr + ".status=" + response + ".status;" +
-                xhr + ".responseText=(typeof " + response + ".body==='string'?" +
+            var body = "(typeof " + response + ".body==='string'?" +
                 response + ".body:(" + response + ".body==null?'':" +
-                "new TextDecoder().decode(" + response + ".body)));" +
+                "new TextDecoder().decode(" + response + ".body)))";
+
+            return xhr + ".readyState=3;" +
+                xhr + ".status=" + response + ".status;" +
+                "if(typeof " + xhr + ".onreadystatechange==='function')" +
+                xhr + ".onreadystatechange();" +
+                xhr + ".responseText=" + body + ";" +
+                xhr + ".readyState=4;" +
                 "if(typeof " + xhr + ".onreadystatechange==='function')" +
                 xhr + ".onreadystatechange();";
         }
 
         private static string FailResponse(string xhr)
         {
-            return xhr + ".readyState=4;" + xhr + ".status=0;" +
-                xhr + ".responseText='';" +
+            return xhr + ".readyState=4;" +
+                xhr + ".status=__xhrError.status||0;" +
+                xhr + ".responseText=__xhrError.body||'';" +
                 "if(typeof " + xhr + ".onreadystatechange==='function')" +
                 xhr + ".onreadystatechange();" +
                 "console.error('newHttpService WebSocket request failed:',__xhrError);";
