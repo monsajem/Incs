@@ -5,7 +5,7 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Text;
-using Monsajem_Incs.HttpService.JavaScript;
+using Monsajem_Incs.HttpService.NewHttpService.JavaScript;
 
 namespace Monsajem_Incs.HttpService.NewHttpService
 {

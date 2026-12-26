@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Monsajem_Incs;
 using Monsajem_Incs.HttpService.NewHttpService;
-using Monsajem_Incs.HttpService.JavaScript;
+using Monsajem_Incs.HttpService.NewHttpService.JavaScript;
 using System.IO;
 using System.Reflection;
 using System.Diagnostics;
@@ -26,7 +26,6 @@ namespace TestOnIt
             var Service = new Monsajem_Incs.HttpService.NewHttpService.Service(Address,
             () =>
             {
-                Monsajem_Incs.HttpService.NewHttpService.Client.Call("/Files/HTMLPage.html");
                 js.Document.Append(js.Ajax.Get("/Files/HTMLPage.html"));
 
                 js.Document.GetElementById("Btn_Done").OnClick.Set(() =>
