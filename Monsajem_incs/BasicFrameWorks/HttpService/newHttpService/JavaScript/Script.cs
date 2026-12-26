@@ -209,38 +209,22 @@ namespace Monsajem_Incs.HttpService.NewHttpService.JavaScript
 
         public static void RunAtServer(Action Action)
         {
-            Document.Append(Ajax.Post("/Action", (Ref_js)new String_js()
-            { HowGet = "\"" + System.Convert.ToBase64String(Action.Serialize<Delegate>()) + "\"" }));
+            Monsajem_Incs.HttpService.NewHttpService.Client.RunAtServer(Action);
         }
+
         public static void RunAtServer(Action<string> Action, String_js Data)
         {
-            var ActionData = System.Convert.ToBase64String(Action.Serialize<Delegate>());
-            Document.Append(Ajax.Post("/ActionWithJSData",
-            (Ref_js)new String_js()
-            {
-                HowGet = "\"" + ActionData.Length + "," + ActionData + "\"+" + Data.HowGet
-            }));
+            Monsajem_Incs.HttpService.NewHttpService.Client.RunAtServer(Action, Data);
         }
+
         public static void RunAtServer(Action<WebData[]> Action, FromData_js Data)
         {
-            var ActionData = System.Convert.ToBase64String(Action.Serialize<Delegate>());
-            Document.Append(Ajax.Post("/ActionWithJDData",
-            (Ref_js)new String_js()
-            {
-                HowGet = "\"" + ActionData.Length + "," + ActionData + "\"+" + Data.HowGet
-            }));
+            Monsajem_Incs.HttpService.NewHttpService.Client.RunAtServer(Action, Data);
         }
 
         public static void RunAtServer(Action<MultyPartData[]> Action, MultyPartData_js Data)
         {
-            var ActionData = System.Convert.ToBase64String(Action.Serialize<Delegate>());
-            Document.Append(Ajax.Post("/ActionWithJMData?Length=" +
-                            EncodeURIComponent(ActionData.Length.ToString()) +
-                            "&Action=" + EncodeURIComponent(ActionData),
-                (Ref_js)new String_js()
-                {
-                    HowGet = Data.HowGet
-                }));
+            Monsajem_Incs.HttpService.NewHttpService.Client.RunAtServer(Action, Data);
         }
 
         public static void DropState()
