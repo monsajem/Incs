@@ -187,21 +187,33 @@ Action, ActionWithJDData, ActionWithJMData and continuation routes automatically
 and allowed delegate execution without an authorization layer.
 
 The new implementation keeps compatible action routes, but remote delegate execution
-is disabled by default. It requires both EnableRemoteDelegates = true and an explicit
-authorization callback:
+is disabled by default. This restriction also applies to `js.RunAtServer(Action)` and
+the `NewHttp.Client.RunAtServer(...)` overloads. They require both
+`EnableRemoteDelegates = true` and an explicit authorization callback:
 
     var options = new NewHttp.ServiceOptions
     {
         EnableRemoteDelegates = true,
         AuthorizeRemoteDelegate = request =>
-            request.RemoteAddress == "127.0.0.1"
+            request.RemoteAddress is "127.0.0.1" or "::1"
     };
 
-The example is suitable only for a local-only listener (allow both 127.0.0.1 and ::1
-when the host can resolve localhost to IPv6). For a network service, require
+    var service = new NewHttp.Service(
+        "http://localhost:8080/",
+        () => NewHttp.Request.Response("ready"),
+        options);
+
+The sample is suitable only for a local-only listener. For a network service, require
 authentication, use HTTPS/WSS, validate request.IdentityName as well as the remote
-address in the authorization callback, and restrict network access. Do not deserialize or invoke delegates from
-untrusted clients. Prefer explicit command routes for public APIs.
+address in the authorization callback, and restrict network access. Do not deserialize
+or invoke delegates from untrusted clients. Prefer explicit command routes for public
+APIs.
+
+When authorization blocks a remote delegate, the WebSocket response has HTTP status
+403 and the browser console includes the status and the safe reason. Other server-side
+exceptions retain the generic browser message unless debug logging is enabled; you can
+subscribe to `service.Error` or call `service.Start(DebugConsole: true)` to inspect
+the server-side exception.
 
 ## Build and compatibility
 
