@@ -1,7 +1,7 @@
 using System;
 using System.Text;
 using System.Text.Json;
-using Monsajem_Incs.HttpService.JavaScript;
+using Monsajem_Incs.HttpService.NewHttpService.JavaScript;
 using Monsajem_Incs.Serialization;
 
 namespace Monsajem_Incs.HttpService.NewHttpService
@@ -13,14 +13,33 @@ namespace Monsajem_Incs.HttpService.NewHttpService
             var html = Encoding.UTF8.GetString(htmlBytes);
             var script = "<script>\n" + CreateScript(webSocketPath, ticket) + "\n</script>";
             var lower = html.ToLowerInvariant();
-            var insertion = lower.LastIndexOf("</body>", StringComparison.Ordinal);
+            var headStart = lower.IndexOf("<head", StringComparison.Ordinal);
+            var insertion = -1;
+
+            // Install the WebSocket client before page scripts can call js.Ajax.
+            // Calls made before the socket opens are queued by the browser client.
+            if (headStart >= 0)
+            {
+                var headEnd = lower.IndexOf('>', headStart);
+                if (headEnd >= 0)
+                    insertion = headEnd + 1;
+            }
+
             if (insertion < 0)
-                insertion = lower.LastIndexOf("</html>", StringComparison.Ordinal);
+            {
+                var bodyStart = lower.IndexOf("<body", StringComparison.Ordinal);
+                if (bodyStart >= 0)
+                {
+                    var bodyEnd = lower.IndexOf('>', bodyStart);
+                    if (bodyEnd >= 0)
+                        insertion = bodyEnd + 1;
+                }
+            }
 
             if (insertion >= 0)
                 html = html.Insert(insertion, script);
             else
-                html += script;
+                html = script + html;
 
             return Encoding.UTF8.GetBytes(html);
         }
@@ -155,10 +174,6 @@ namespace Monsajem_Incs.HttpService.NewHttpService
                     return;
 
                 pending.delete(message.id);
-                if (message.status >= 400) {
-                    item.reject(new Error(message.error || message.body || ("HTTP status " + message.status)));
-                    return;
-                }
 
                 var body = message.body;
                 if (message.encoding === "base64") {
@@ -167,6 +182,20 @@ namespace Monsajem_Incs.HttpService.NewHttpService
                     for (var i = 0; i < binary.length; i++)
                         bytes[i] = binary.charCodeAt(i);
                     body = bytes;
+                }
+
+                if (message.status >= 400) {
+                    var responseBody = body;
+                    if (responseBody instanceof Uint8Array)
+                        responseBody = new TextDecoder().decode(responseBody);
+
+                    var responseError = new Error(
+                        message.error || responseBody || ("HTTP status " + message.status));
+                    responseError.status = message.status;
+                    responseError.contentType = message.contentType;
+                    responseError.body = responseBody || "";
+                    item.reject(responseError);
+                    return;
                 }
 
                 item.resolve({
@@ -205,7 +234,7 @@ namespace Monsajem_Incs.HttpService.NewHttpService
         return Date.now().toString(36) + Math.random().toString(36).slice(2);
     }
 
-    function call(path, data) {
+    function call(path, data, method) {
         var id = makeId();
         return new Promise(function (resolve, reject) {
             pending.set(id, { resolve: resolve, reject: reject, sent: false });
@@ -213,7 +242,7 @@ namespace Monsajem_Incs.HttpService.NewHttpService
                 type: "request",
                 id: id,
                 path: path,
-                method: "WS",
+                method: method || "WS",
                 data: data === undefined ? null : data
             }, id);
         });
@@ -288,7 +317,7 @@ namespace Monsajem_Incs.HttpService.NewHttpService
         return { values: values, files: files };
     }
 
-    function callFormData(path, action, getter) {
+    function callFormData(path, action, getter, method) {
         try {
             var form = getter ? getter() : null;
             if (!(form instanceof FormData))
@@ -313,7 +342,7 @@ namespace Monsajem_Incs.HttpService.NewHttpService
                     type: "request",
                     id: id,
                     path: path,
-                    method: "WS",
+                    method: method || "WS",
                     data: { action: action, fields: collected.values },
                     files: metadata
                 }, files, id);
