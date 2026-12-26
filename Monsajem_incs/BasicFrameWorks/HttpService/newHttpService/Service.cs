@@ -381,7 +381,9 @@ namespace Monsajem_Incs.HttpService.NewHttpService
             context.StatusCode = exception is UnauthorizedAccessException
                 ? (int)HttpStatusCode.Forbidden
                 : (int)HttpStatusCode.InternalServerError;
-            context.ErrorMessage = _debugConsole ? exception.ToString() : "The request could not be completed.";
+            context.ErrorMessage = exception is RemoteDelegateAuthorizationException
+                ? exception.Message
+                : _debugConsole ? exception.ToString() : "The request could not be completed.";
 
             try
             {
@@ -497,13 +499,25 @@ namespace Monsajem_Incs.HttpService.NewHttpService
                 payload.Substring(actionStart + length));
         }
 
+        private sealed class RemoteDelegateAuthorizationException : UnauthorizedAccessException
+        {
+            public RemoteDelegateAuthorizationException(string message) : base(message)
+            {
+            }
+        }
+
         private void InvokeRemoteDelegate(
             string actionName, string encodedDelegate, object?[]? arguments = null)
         {
-            if (!Options.EnableRemoteDelegates ||
-                Options.AuthorizeRemoteDelegate == null)
-                throw new UnauthorizedAccessException(
-                    "Remote delegate execution requires both EnableRemoteDelegates and an explicit authorization callback.");
+            if (!Options.EnableRemoteDelegates)
+                throw new RemoteDelegateAuthorizationException(
+                    "Remote delegate execution is disabled. Set EnableRemoteDelegates = true and configure AuthorizeRemoteDelegate to use js.RunAtServer.");
+
+            if (Options.AuthorizeRemoteDelegate == null)
+                throw new RemoteDelegateAuthorizationException(
+                    "Remote delegate execution requires an explicit AuthorizeRemoteDelegate callback.");
+
+
 
             var context = new RemoteActionContext
             {
@@ -515,7 +529,8 @@ namespace Monsajem_Incs.HttpService.NewHttpService
             };
 
             if (!Options.AuthorizeRemoteDelegate(context))
-                throw new UnauthorizedAccessException("The remote delegate was rejected.");
+                throw new RemoteDelegateAuthorizationException(
+                    "The remote delegate request was denied by AuthorizeRemoteDelegate.");
 
             var bytes = Convert.FromBase64String(encodedDelegate);
             var remoteAction = bytes.Deserialize<Delegate>();
