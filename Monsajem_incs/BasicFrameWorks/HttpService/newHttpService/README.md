@@ -65,35 +65,55 @@ ServiceOptions.InjectBrowserClient = false when the service is not serving brows
 HTML or when the application supplies its own compatible client. Request.Fetch
 requires the injected browser client.
 
-Use the new Client helpers instead of the original JavaScript.js.Ajax and
-JavaScript.js.RunAtServer helpers when generating browser-to-server calls:
+The JavaScript API has been copied into this folder under
+`Monsajem_Incs.HttpService.NewHttpService.JavaScript`. It owns its own script
+generator and request-aware value wrappers; it does not depend on the old
+`Monsajem_Incs.HttpService.JavaScript.js` static state.
 
-    using Monsajem_Incs.HttpService.JavaScript;
+Use an alias so the familiar `js` syntax remains available without importing the
+old namespace:
+
     using NewHttp = Monsajem_Incs.HttpService.NewHttpService;
+    using js = Monsajem_Incs.HttpService.NewHttpService.JavaScript.js;
 
-    var button = js.Document.GetElementById("save");
-    button.AddEventListener("click", js.Declare[() =>
-    {
-        NewHttp.Client.RunAtServer((Action)(() =>
-        {
-            // This delegate runs in a separate WebSocket request context.
-        }));
-    }]);
+The previous DOM/Ajax composition is supported:
 
-Client.Call(path, data) returns a String_js expression representing a JavaScript
-Promise. Its resolved value has status, contentType and body properties.
-Client.Notify sends a call and logs a rejected Promise to the browser console.
+    NewHttp.Request.Response("<!doctype html><html><head></head><body></body></html>");
+    js.Document.Append(js.Ajax.Get("/Files/HTMLPage.html"));
 
-The helpers for the previous server action patterns are available as:
+`js.Ajax.Get`, `Get(path, data)`, `Post(path, data)` and the generic `Post<T>`
+methods keep their `String_js` return value and the old callback/continuation
+semantics. The compatibility `XMLHttpRequest_js` object is now only an internal
+state holder: it does not instantiate browser XMLHttpRequest. It calls
+`window.__newHttpService.call(...)` (or `callFormData(...)`) and raises the
+same `readystatechange` continuation after the WebSocket response arrives.
 
-- Client.RunAtServer(Action)
-- Client.RunAtServer(Action<string>, String_js)
-- Client.RunAtServer(Action<WebData[]>, Ref_js)
-- Client.RunAtServer(Action<MultyPartData[]>, Ref_js)
+The browser bootstrap is inserted at the beginning of the document head (or body
+when no head exists), before page scripts can invoke `js.Ajax`. Calls made before
+the socket finishes connecting remain queued in the browser client. The first HTML
+document is delivered by HTTP; Ajax calls, response bodies, scripts, continuations
+and file uploads use the existing persistent WebSocket.
 
-For WebData[], the browser expression should return a FormData object containing
-text fields, URLSearchParams, or an URL-encoded string. For MultyPartData[], it should
-return a FormData object; file contents are sent as binary WebSocket data.
+The copied JavaScript surface also includes `js.Document`, `js.Declare`,
+`js.Style`, storage access, DOM wrappers, generated functions, event handlers,
+`js.RunAtServer`, `js.Fetch`, and the form/data helpers. `js.RunAtServer` now
+uses the WebSocket transport through the new service's own client code.
+
+For direct Promise-based calls, `NewHttp.Client.Call(path, data)` returns a
+`String_js` expression representing a JavaScript Promise. Its resolved value has
+`status`, `contentType` and `body` properties. `Client.Notify` sends a call and
+logs a rejected Promise to the browser console.
+
+The helpers for previous server action patterns are available as:
+
+- `NewHttp.Client.RunAtServer(Action)`
+- `NewHttp.Client.RunAtServer(Action<string>, String_js)`
+- `NewHttp.Client.RunAtServer(Action<WebData[]>, Ref_js)`
+- `NewHttp.Client.RunAtServer(Action<MultyPartData[]>, Ref_js)`
+
+For `WebData[]`, the browser expression should return a FormData object containing
+text fields, URLSearchParams, or an URL-encoded string. For `MultyPartData[]`, it
+should return a FormData object; file contents are sent as binary WebSocket data.
 
 ## Continue a server-side operation
 
@@ -189,9 +209,7 @@ The source is part of the existing Monsajem_incs .NET 8 project and uses framewo
 types only; it does not add a package dependency.
 
 The old Monsajem_Incs.HttpService namespace and its files remain unchanged. The new
-types are under Monsajem_Incs.HttpService.NewHttpService; use a namespace alias when
-both implementations are referenced by the same source file.
-
-This implementation is a separate service host. It does not transparently redirect
-calls made through the old JavaScript.js.Ajax helpers. Use NewHttpService.Client for
-calls that should travel over the persistent WebSocket.
+server types are under Monsajem_Incs.HttpService.NewHttpService, and the isolated
+JavaScript wrappers are under Monsajem_Incs.HttpService.NewHttpService.JavaScript.
+Use a namespace alias for the new static js class when both implementations are
+referenced by the same source file.
