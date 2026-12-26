@@ -9,7 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Monsajem_Incs.Serialization;
-using Monsajem_Incs.HttpService.JavaScript;
+using Monsajem_Incs.HttpService.NewHttpService.JavaScript;
 
 namespace Monsajem_Incs.HttpService.NewHttpService
 {
