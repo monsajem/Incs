@@ -18,7 +18,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         private static readonly Lazy<MetadataReference[]> References =
             new Lazy<MetadataReference[]>(BuildReferences);
 
-        public static Assembly CompileSource(string code)
+        public static System.Reflection.Assembly CompileSource(string code)
         {
             if (string.IsNullOrWhiteSpace(code))
                 throw new ArgumentException("Source code cannot be empty.", nameof(code));
@@ -89,10 +89,10 @@ namespace Monsajem_Incs.Serialization.Runtime
                     // Some runtime assemblies intentionally do not expose a path.
                 }
             }
-
-            return paths
-                .Select(MetadataReference.CreateFromFile)
-                .ToArray();
+            throw new NotImplementedException();
+            //return paths
+            //    .Select(MetadataReference.CreateFromFile)
+            //    .ToArray();
         }
     }
 }
