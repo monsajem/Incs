@@ -49,7 +49,7 @@ jobs:
             -p:PackageId=Monsajem.Incs \
             -p:PackageVersion="$VERSION" \
             -p:Authors="Monsajem" \
-            -p:Description="A collection of .NET utilities, data structures, serialization and networking components." \
+            -p:Description="A collection of .NET utilities for data structures serialization and networking." \
             -p:RepositoryUrl="https://github.com/rootflood/Incs"
 
       - name: Upload NuGet package
