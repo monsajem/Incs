@@ -1,0 +1,57 @@
+@page "/audit"
+@inject AccountingStore Store
+
+<PageTitle>سوابق عملیات</PageTitle>
+
+<div class="page-heading">
+    <div><span class="eyebrow">ردپای تغییرات</span><h1>سوابق عملیات</h1><p>رویدادهای ثبت‌شده در دفتر تغییرناپذیر برنامه</p></div>
+</div>
+
+<section class="panel">
+    <div class="panel-heading">
+        <div><h2>دفتر رویدادها</h2><p>آخرین ۲۰۰ رویداد ثبت‌شده، از جدید به قدیم</p></div>
+        <span class="audit-count">@Events.Count رویداد</span>
+    </div>
+    @if (Events.Count == 0)
+    {
+        <p class="empty-state">هنوز رویدادی ثبت نشده است.</p>
+    }
+    else
+    {
+        <div class="audit-list">
+            @foreach (var item in Events)
+            {
+                <details class="audit-item">
+                    <summary>
+                        <span class="audit-id">#@item.Id</span>
+                        <strong>@EventName(item.Kind)</strong>
+                        <time>@item.CreatedUtc</time>
+                    </summary>
+                    <pre>@item.Payload</pre>
+                </details>
+            }
+        </div>
+    }
+</section>
+
+<div class="notice">
+    رویدادهای این صفحه برای بررسی سابقه‌اند. تا زمانی که ابزار ابطال یا سند معکوس اضافه نشده است، داده‌های فایل رویداد را دستی تغییر ندهید.
+</div>
+
+@code {
+    private List<AccountingEvent> Events => Store.ReadAll()
+        .OrderByDescending(item => item.Id)
+        .Take(200)
+        .ToList();
+
+    private static string EventName(string kind) => kind switch
+    {
+        "contact.saved" => "ذخیره طرف‌حساب",
+        "product.saved" => "ذخیره کالا",
+        "invoice.posted" => "ثبت فاکتور",
+        "payment.posted" => "ثبت دریافت یا پرداخت",
+        "journal.posted" => "ثبت سند دستی",
+        "stock.adjusted" => "تعدیل موجودی",
+        _ => kind
+    };
+}
