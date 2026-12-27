@@ -113,7 +113,7 @@ namespace Monsajem_Incs.Views2
 
             var controls = Element("div", "mv2-controls");
             var search = js.Document.CreateElement<HTMLInputElement>();
-            search.Type = InputElementType.text;
+            search.Type = InputElementType.Text;
             search.Placeholder = "جست‌وجو...";
             search.SetAttribute("aria-label", "جست‌وجو");
             search.SetAttribute("class", "mv2-search");
@@ -226,7 +226,7 @@ namespace Monsajem_Incs.Views2
                 label.TextContent = field.Title;
 
                 var input = js.Document.CreateElement<HTMLInputElement>();
-                input.Type = InputElementType.text;
+                input.Type = InputElementType.Text;
                 input.SetAttribute("class", "mv2-input");
                 input.Placeholder = field.Title;
 
