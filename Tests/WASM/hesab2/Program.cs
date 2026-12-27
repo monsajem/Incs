@@ -24,7 +24,7 @@ app.UseAntiforgery();
 
 app.MapGet("/backup", (AccountingStore store) =>
     Results.File(store.ReadBackup(), "application/zip",
-        $"hesab2-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}.bin"));
+        $"hesab2-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}.zip"));
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
