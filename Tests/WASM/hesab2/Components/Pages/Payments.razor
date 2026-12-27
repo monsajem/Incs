@@ -1,0 +1,116 @@
+@page "/payments"
+@inject AccountingService Accounting
+
+<PageTitle>دریافت و پرداخت</PageTitle>
+
+<div class="page-heading">
+    <div><span class="eyebrow">تسویه حساب</span><h1>دریافت و پرداخت</h1><p>ثبت تسویه کامل یا بخشی از مانده فاکتور</p></div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_message)) { <div class="message">@_message</div> }
+@if (!string.IsNullOrWhiteSpace(_error)) { <div class="message error">@_error</div> }
+
+<div class="content-grid">
+    <section class="panel form-panel">
+        <div class="panel-heading"><div><h2>ثبت دریافت / پرداخت</h2><p>سند مالی متناظر به‌صورت خودکار ساخته می‌شود</p></div></div>
+        <form @onsubmit="Save" @onsubmit:preventDefault>
+            <label>فاکتور دارای مانده
+                <select @bind="_invoiceId" required>
+                    <option value="">انتخاب فاکتور</option>
+                    @foreach (var item in PendingInvoices)
+                    {
+                        <option value="@item.Invoice.Id">
+                            @item.Invoice.Number - @item.Invoice.ContactName - مانده: @Money(item.Remaining)
+                        </option>
+                    }
+                </select>
+            </label>
+            <label>مبلغ<input type="number" min="0.01" step="0.01" @bind="_amount" required /></label>
+            <label>روش تسویه
+                <select @bind="_method">
+                    <option value="@PaymentMethod.Cash">صندوق / نقدی</option>
+                    <option value="@PaymentMethod.Bank">بانک</option>
+                </select>
+            </label>
+            <label>تاریخ<input type="date" @bind="_date" required /></label>
+            <label>شماره پیگیری / توضیح<input @bind="_reference" /></label>
+            <button class="primary-button" type="submit" disabled="@(!PendingInvoices.Any())">ثبت دریافت یا پرداخت</button>
+        </form>
+        @if (!PendingInvoices.Any())
+        {
+            <p class="empty-state">در حال حاضر فاکتور تسویه‌نشده‌ای وجود ندارد.</p>
+        }
+    </section>
+
+    <section class="panel">
+        <div class="panel-heading"><div><h2>مانده فاکتورها</h2><p>فاکتورهایی که هنوز تسویه نشده‌اند</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>شماره</th><th>طرف‌حساب</th><th>نوع</th><th>مانده</th></tr></thead>
+                <tbody>
+                    @foreach (var item in PendingInvoices)
+                    {
+                        <tr>
+                            <td>@item.Invoice.Number</td><td>@item.Invoice.ContactName</td>
+                            <td>@(item.Invoice.Kind == InvoiceKind.Sales ? "دریافتنی" : "پرداختنی")</td>
+                            <td class="warning-text">@Money(item.Remaining)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>سوابق دریافت و پرداخت</h2><p>آخرین تسویه‌های ثبت‌شده</p></div></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>شماره</th><th>تاریخ</th><th>فاکتور</th><th>طرف‌حساب</th><th>روش</th><th>مبلغ</th><th>پیگیری</th></tr></thead>
+            <tbody>
+                @foreach (var payment in Accounting.GetPayments())
+                {
+                    <tr>
+                        <td>@payment.Number</td><td>@payment.Date</td><td>@payment.InvoiceNumber</td>
+                        <td>@payment.ContactName</td>
+                        <td>@(payment.Method == PaymentMethod.Cash ? "نقدی" : "بانک")</td>
+                        <td>@Money(payment.Amount)</td><td>@payment.Reference</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private string _invoiceId = "";
+    private decimal _amount;
+    private PaymentMethod _method = PaymentMethod.Cash;
+    private string _date = DateTime.Today.ToString("yyyy-MM-dd");
+    private string _reference = "";
+    private string _message = "";
+    private string _error = "";
+
+    private IReadOnlyList<InvoiceSummary> PendingInvoices => Accounting.GetPendingInvoiceSummaries();
+
+    private void Save()
+    {
+        try
+        {
+            Accounting.RegisterPayment(_invoiceId, _date, _amount, _method, _reference);
+            _message = "دریافت یا پرداخت و سند متناظر ثبت شد.";
+            _error = "";
+            _invoiceId = "";
+            _amount = 0;
+            _reference = "";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _message = "";
+        }
+    }
+
+    private static string Money(decimal value) =>
+        value.ToString("N0", CultureInfo.GetCultureInfo("fa-IR"));
+}
