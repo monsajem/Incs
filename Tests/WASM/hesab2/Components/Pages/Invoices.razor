@@ -1,0 +1,164 @@
+@page "/invoices"
+@inject AccountingService Accounting
+
+<PageTitle>فاکتورها</PageTitle>
+
+<div class="page-heading">
+    <div><span class="eyebrow">فروش و خرید</span><h1>فاکتورها</h1><p>ثبت فاکتور، کنترل موجودی و ایجاد خودکار سند حسابداری</p></div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_message)) { <div class="message">@_message</div> }
+@if (!string.IsNullOrWhiteSpace(_error)) { <div class="message error">@_error</div> }
+
+<section class="panel form-panel invoice-form">
+    <div class="panel-heading"><div><h2>ثبت فاکتور جدید</h2><p>فاکتور ثبت‌شده در دفترکل و انبار اثر می‌گذارد</p></div></div>
+    <div class="form-grid">
+        <label>نوع سند
+            <select @bind="_kind" @bind:after="UpdateAllPrices">
+                <option value="@InvoiceKind.Sales">فروش</option>
+                <option value="@InvoiceKind.Purchase">خرید</option>
+            </select>
+        </label>
+        <label>طرف‌حساب
+            <select @bind="_contactId">
+                <option value="">انتخاب طرف‌حساب</option>
+                @foreach (var contact in Accounting.GetContacts())
+                {
+                    <option value="@contact.Id">@contact.Code - @contact.Name (@ContactKindName(contact.Kind))</option>
+                }
+            </select>
+        </label>
+        <label>تاریخ<input type="date" @bind="_date" /></label>
+        <label>شرح / توضیحات<input @bind="_notes" /></label>
+    </div>
+
+    <div class="table-wrap line-editor">
+        <table>
+            <thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد</th><th>تخفیف</th><th>مبلغ ردیف</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var line in _lines)
+                {
+                    <tr>
+                        <td>
+                            <select @bind="line.ProductId" @bind:after="() => UpdateLinePrice(line)">
+                                <option value="">انتخاب کالا</option>
+                                @foreach (var product in Accounting.GetProducts())
+                                {
+                                    <option value="@product.Id">@product.Code - @product.Name</option>
+                                }
+                            </select>
+                        </td>
+                        <td><input type="number" min="0.01" step="0.01" @bind="line.Quantity" /></td>
+                        <td><input type="number" min="0" step="0.01" @bind="line.UnitPrice" /></td>
+                        <td><input type="number" min="0" step="0.01" @bind="line.Discount" /></td>
+                        <td>@Money(Math.Max(0, (line.Quantity * line.UnitPrice) - line.Discount))</td>
+                        <td><button class="link-button danger-text" @onclick="() => RemoveLine(line)">حذف</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="form-actions spread">
+        <button class="secondary-button" type="button" @onclick="AddLine">افزودن ردیف کالا</button>
+        <div class="invoice-total">جمع کل: <strong>@Money(PreviewTotal)</strong></div>
+    </div>
+    <div class="form-actions">
+        <button class="primary-button" type="button" @onclick="Save">ثبت قطعی فاکتور</button>
+    </div>
+</section>
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>فاکتورهای ثبت‌شده</h2><p>وضعیت تسویه و مانده هر فاکتور</p></div></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>شماره</th><th>نوع</th><th>تاریخ</th><th>طرف‌حساب</th><th>مبلغ</th><th>تسویه‌شده</th><th>مانده</th></tr></thead>
+            <tbody>
+                @foreach (var summary in Accounting.GetInvoiceSummaries())
+                {
+                    <tr>
+                        <td>@summary.Invoice.Number</td>
+                        <td>@(summary.Invoice.Kind == InvoiceKind.Sales ? "فروش" : "خرید")</td>
+                        <td>@summary.Invoice.Date</td>
+                        <td>@summary.Invoice.ContactName</td>
+                        <td>@Money(summary.Invoice.Total)</td>
+                        <td>@Money(summary.Paid)</td>
+                        <td class="@(summary.Remaining > 0 ? "warning-text" : "positive")">@Money(summary.Remaining)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private InvoiceKind _kind = InvoiceKind.Sales;
+    private string _contactId = "";
+    private string _date = DateTime.Today.ToString("yyyy-MM-dd");
+    private string _notes = "";
+    private List<InvoiceLineInput> _lines = new() { new() };
+    private string _message = "";
+    private string _error = "";
+
+    private decimal PreviewTotal => _lines.Sum(line =>
+        Math.Max(0, (line.Quantity * line.UnitPrice) - line.Discount));
+
+    protected override void OnInitialized()
+    {
+        _contactId = Accounting.GetContacts().FirstOrDefault()?.Id ?? "";
+        UpdateAllPrices();
+    }
+
+    private void AddLine()
+    {
+        var line = new InvoiceLineInput();
+        _lines.Add(line);
+        UpdateLinePrice(line);
+    }
+
+    private void UpdateAllPrices()
+    {
+        foreach (var line in _lines)
+            UpdateLinePrice(line);
+    }
+
+    private void UpdateLinePrice(InvoiceLineInput line)
+    {
+        var product = Accounting.GetProducts().FirstOrDefault(item => item.Id == line.ProductId);
+        if (product is not null)
+            line.UnitPrice = _kind == InvoiceKind.Sales ? product.SalePrice : product.PurchasePrice;
+    }
+
+    private void RemoveLine(InvoiceLineInput line)
+    {
+        if (_lines.Count > 1)
+            _lines.Remove(line);
+    }
+
+    private void Save()
+    {
+        try
+        {
+            Accounting.CreateInvoice(_kind, _contactId, _date, _notes, _lines);
+            _message = "فاکتور و سند حسابداری آن با موفقیت ثبت شد.";
+            _error = "";
+            _lines = new() { new() };
+            _notes = "";
+            UpdateAllPrices();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _message = "";
+        }
+    }
+
+    private static string ContactKindName(ContactKind kind) => kind switch
+    {
+        ContactKind.Customer => "مشتری",
+        ContactKind.Supplier => "تأمین‌کننده",
+        _ => "هر دو"
+    };
+
+    private static string Money(decimal value) =>
+        value.ToString("N0", CultureInfo.GetCultureInfo("fa-IR"));
+}
