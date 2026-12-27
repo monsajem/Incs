@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using static Monsajem_Incs.Collection.Array.Extentions;
 using WebAssembly.Browser.DOM;
 using WebAssembly.Browser.MonsajemDomHelpers;
 
@@ -33,6 +34,7 @@ namespace Monsajem_Incs.Views2
         private Func<ValueType, string, bool> _search;
         private string _query = "";
         private string _title = "اطلاعات";
+        private bool _deleteUnderlyingRecord;
         private HTMLElement _root;
         private HTMLElement _listHost;
         private HTMLElement _formHost;
@@ -87,6 +89,16 @@ namespace Monsajem_Incs.Views2
         }
 
         /// <summary>
+        /// For a PartOfTable, the default delete action only removes the key from that subset.
+        /// Call this method explicitly when deleting the underlying record is really intended.
+        /// </summary>
+        public TableView<ValueType, KeyType> DeleteUnderlyingRecord()
+        {
+            _deleteUnderlyingRecord = true;
+            return this;
+        }
+
+        /// <summary>
         /// Adds custom filtering. Return true when an item should remain visible.
         /// Without this callback, configured fields are searched automatically.
         /// </summary>
@@ -105,6 +117,39 @@ namespace Monsajem_Incs.Views2
                     "Add at least one field with Field(...) before rendering the table view.");
 
             _root = Element("section", "mv2-root");
+            _root.SetAttribute("dir", "rtl");
+
+            var style = Element("style", "mv2-style");
+            style.TextContent = @"
+.mv2-root{box-sizing:border-box;direction:rtl;font-family:inherit;color:#20242a;display:block;width:100%;line-height:1.55}
+.mv2-root *{box-sizing:border-box}
+.mv2-root .mv2-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.mv2-root .mv2-title{font-size:1.2rem;font-weight:700;margin:0}
+.mv2-root .mv2-controls,.mv2-root .mv2-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mv2-root .mv2-search,.mv2-root .mv2-input{font:inherit;min-width:190px;max-width:100%;padding:9px 11px;border:1px solid #cbd1d8;border-radius:8px;background:#fff;color:inherit}
+.mv2-root .mv2-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:10px}
+.mv2-root .mv2-card,.mv2-root .mv2-form,.mv2-root .mv2-confirm{border:1px solid #dfe3e8;border-radius:10px;padding:13px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.mv2-root .mv2-card{display:flex;flex-direction:column;gap:9px}
+.mv2-root .mv2-field{display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,2fr);gap:10px}
+.mv2-root .mv2-label{color:#626b76;font-size:.92em}
+.mv2-root .mv2-value{overflow-wrap:anywhere}
+.mv2-root .mv2-actions{margin-top:5px}
+.mv2-root button{font:inherit;cursor:pointer;border:1px solid transparent;border-radius:8px;padding:8px 12px}
+.mv2-root .mv2-primary{background:#2457a7;color:#fff}
+.mv2-root .mv2-secondary{background:#f1f3f5;border-color:#dfe3e8;color:#20242a}
+.mv2-root .mv2-danger{background:#fff1f0;border-color:#f1c7c3;color:#9e2922}
+.mv2-root .mv2-message{margin:8px 0;color:#23613b}
+.mv2-root .mv2-form-host{margin:10px 0}
+.mv2-root .mv2-form{display:grid;gap:12px}
+.mv2-root .mv2-form-title{margin:0;font-size:1.05rem}
+.mv2-root .mv2-input-row{display:grid;gap:5px}
+.mv2-root .mv2-input-label{font-size:.92em;color:#626b76}
+.mv2-root .mv2-input{width:100%}
+.mv2-root .mv2-confirm{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.mv2-root .mv2-empty{padding:18px;text-align:center;color:#68717c;border:1px dashed #cbd1d8;border-radius:10px}
+@media(max-width:520px){.mv2-root .mv2-header{align-items:stretch}.mv2-root .mv2-controls{width:100%}.mv2-root .mv2-search{flex:1;min-width:0}.mv2-root .mv2-field{grid-template-columns:1fr;gap:2px}}
+";
+            _root.AppendChild(style);
 
             var header = Element("div", "mv2-header");
             var heading = Element("h2", "mv2-title");
@@ -308,7 +353,7 @@ namespace Monsajem_Incs.Views2
             {
                 try
                 {
-                    _table.Delete(key);
+                    DeleteItem(key);
                     _formHost.InnerHtml = "";
                     _messageHost.TextContent = "مورد حذف شد.";
                     RefreshList();
@@ -322,6 +367,20 @@ namespace Monsajem_Incs.Views2
             actions.AppendChild(Button("انصراف", () => _formHost.InnerHtml = "", "mv2-secondary"));
             confirmation.AppendChild(actions);
             _formHost.AppendChild(confirmation);
+        }
+
+        private void DeleteItem(KeyType key)
+        {
+            var subset = _table as PartOfTable<ValueType, KeyType>;
+            if (subset != null)
+            {
+                if (_deleteUnderlyingRecord)
+                    subset.Parent.Delete(key);
+                else
+                    subset.Ignore(key);
+            }
+            else
+                _table.Delete(key);
         }
 
         private static HTMLElement Element(string tag, string cssClass)
