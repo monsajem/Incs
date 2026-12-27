@@ -10,16 +10,16 @@
 <section class="panel">
     <div class="panel-heading">
         <div><h2>دفتر رویدادها</h2><p>آخرین ۲۰۰ رویداد ثبت‌شده، از جدید به قدیم</p></div>
-        <span class="audit-count">@Events.Count رویداد</span>
+        <span class="audit-count">@_events.Count رویداد</span>
     </div>
-    @if (Events.Count == 0)
+    @if (_events.Count == 0)
     {
         <p class="empty-state">هنوز رویدادی ثبت نشده است.</p>
     }
     else
     {
         <div class="audit-list">
-            @foreach (var item in Events)
+            @foreach (var item in _events)
             {
                 <details class="audit-item">
                     <summary>
@@ -39,10 +39,12 @@
 </div>
 
 @code {
-    private List<AccountingEvent> Events => Store.ReadAll()
-        .OrderByDescending(item => item.Id)
-        .Take(200)
-        .ToList();
+    private List<AccountingEvent> _events = new();
+
+    protected override void OnInitialized()
+    {
+        _events = Store.ReadAll().OrderByDescending(item => item.Id).Take(200).ToList();
+    }
 
     private static string EventName(string kind) => kind switch
     {
