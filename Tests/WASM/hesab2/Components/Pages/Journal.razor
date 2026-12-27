@@ -1,0 +1,116 @@
+@page "/journal"
+@inject AccountingService Accounting
+
+<PageTitle>دفتر روزنامه</PageTitle>
+
+<div class="page-heading">
+    <div><span class="eyebrow">ثبت حسابداری</span><h1>دفتر روزنامه</h1><p>ثبت سند دستی با کنترل تراز بدهکار و بستانکار</p></div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_message)) { <div class="message">@_message</div> }
+@if (!string.IsNullOrWhiteSpace(_error)) { <div class="message error">@_error</div> }
+
+<section class="panel form-panel">
+    <div class="panel-heading"><div><h2>سند حسابداری جدید</h2><p>جمع ستون بدهکار و بستانکار باید برابر باشد</p></div></div>
+    <div class="form-grid">
+        <label>تاریخ<input type="date" @bind="_date" /></label>
+        <label class="span-2">شرح سند<input @bind="_description" /></label>
+    </div>
+    <div class="table-wrap line-editor">
+        <table>
+            <thead><tr><th>حساب</th><th>طرف‌حساب (برای دریافتنی/پرداختنی)</th><th>بدهکار</th><th>بستانکار</th><th>شرح ردیف</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var line in _lines)
+                {
+                    <tr>
+                        <td>
+                            <select @bind="line.AccountCode">
+                                @foreach (var account in Accounts)
+                                {
+                                    <option value="@account.Code">@account.Code - @account.Name</option>
+                                }
+                            </select>
+                        </td>
+                        <td>
+                            <select @bind="line.ContactId">
+                                <option value="">بدون طرف‌حساب</option>
+                                @foreach (var contact in Accounting.GetContacts())
+                                {
+                                    <option value="@contact.Id">@contact.Name</option>
+                                }
+                            </select>
+                        </td>
+                        <td><input type="number" min="0" step="0.01" @bind="line.Debit" /></td>
+                        <td><input type="number" min="0" step="0.01" @bind="line.Credit" /></td>
+                        <td><input @bind="line.Description" /></td>
+                        <td><button class="link-button danger-text" @onclick="() => RemoveLine(line)">حذف</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="form-actions spread">
+        <button class="secondary-button" type="button" @onclick="AddLine">افزودن ردیف</button>
+        <div class="totals-inline">
+            <span>بدهکار: <b>@Money(_lines.Sum(item => item.Debit))</b></span>
+            <span>بستانکار: <b>@Money(_lines.Sum(item => item.Credit))</b></span>
+        </div>
+    </div>
+    <div class="form-actions"><button class="primary-button" type="button" @onclick="Save">ثبت سند</button></div>
+</section>
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>اسناد ثبت‌شده</h2><p>اسناد تولیدشده از فاکتور، پرداخت، تعدیل و ثبت دستی</p></div></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>شماره</th><th>تاریخ</th><th>شرح</th><th>منبع</th><th>بدهکار</th><th>بستانکار</th></tr></thead>
+            <tbody>
+                @foreach (var entry in Accounting.GetJournalEntries())
+                {
+                    <tr>
+                        <td>@entry.Number</td><td>@entry.Date</td><td>@entry.Description</td><td>@entry.Source</td>
+                        <td>@Money(entry.TotalDebit)</td><td>@Money(entry.TotalCredit)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private string _date = DateTime.Today.ToString("yyyy-MM-dd");
+    private string _description = "";
+    private List<JournalLineInput> _lines = new() { new(), new() };
+    private string _message = "";
+    private string _error = "";
+
+    private IReadOnlyList<AccountDefinition> Accounts => Accounting.GetAccounts();
+
+    private void AddLine() => _lines.Add(new JournalLineInput());
+
+    private void RemoveLine(JournalLineInput line)
+    {
+        if (_lines.Count > 2)
+            _lines.Remove(line);
+    }
+
+    private void Save()
+    {
+        try
+        {
+            Accounting.CreateManualJournal(_date, _description, _lines);
+            _message = "سند دستی با موفقیت ثبت شد.";
+            _error = "";
+            _description = "";
+            _lines = new() { new(), new() };
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _message = "";
+        }
+    }
+
+    private static string Money(decimal value) =>
+        value.ToString("N0", CultureInfo.GetCultureInfo("fa-IR"));
+}
