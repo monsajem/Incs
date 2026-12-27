@@ -1,0 +1,82 @@
+@page "/"
+@inject AccountingService Accounting
+
+<PageTitle>داشبورد | حساب‌یار ۲</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <span class="eyebrow">نمای کلی</span>
+        <h1>داشبورد مالی</h1>
+        <p>وضعیت نقدینگی، بدهی‌ها، مطالبات و عملکرد فروش</p>
+    </div>
+    <div class="today">@DateTime.Today.ToString("yyyy/MM/dd")</div>
+</div>
+
+<div class="metrics-grid">
+    <div class="metric-card accent">
+        <span>نقد و بانک</span>
+        <strong>@Money(_summary.CashAndBank)</strong>
+        <small>مانده صندوق و حساب‌های بانکی</small>
+    </div>
+    <div class="metric-card">
+        <span>مطالبات از مشتریان</span>
+        <strong>@Money(_summary.Receivables)</strong>
+        <small>مانده حساب‌های دریافتنی</small>
+    </div>
+    <div class="metric-card">
+        <span>بدهی به تأمین‌کنندگان</span>
+        <strong>@Money(_summary.Payables)</strong>
+        <small>مانده حساب‌های پرداختنی</small>
+    </div>
+    <div class="metric-card">
+        <span>ارزش دفتری موجودی</span>
+        <strong>@Money(_summary.InventoryValue)</strong>
+        <small>بر اساس بهای ثبت‌شده در دفترکل</small>
+    </div>
+</div>
+
+<div class="content-grid">
+    <section class="panel">
+        <div class="panel-heading">
+            <div><h2>عملکرد این ماه</h2><p>مبالغ اسناد ثبت‌شده در ماه جاری</p></div>
+        </div>
+        <div class="performance-row"><span>فروش</span><strong class="positive">@Money(_summary.SalesThisMonth)</strong></div>
+        <div class="performance-row"><span>خرید</span><strong>@Money(_summary.PurchasesThisMonth)</strong></div>
+        <div class="performance-row"><span>درآمد شناسایی‌شده</span><strong>@Money(_summary.Revenue)</strong></div>
+        <div class="performance-row"><span>بهای تمام‌شده فروش</span><strong>@Money(_summary.CostOfSales)</strong></div>
+        <div class="performance-row"><span>هزینه‌های عمومی</span><strong>@Money(_summary.GeneralExpenses)</strong></div>
+        <div class="performance-total">
+            <span>سود / زیان ثبت‌شده</span>
+            <strong class="@(_summary.NetProfit >= 0 ? "positive" : "negative")">@Money(_summary.NetProfit)</strong>
+        </div>
+    </section>
+
+    <section class="panel">
+        <div class="panel-heading"><div><h2>وضعیت دفتر</h2><p>تعداد اطلاعات ثبت‌شده</p></div></div>
+        <div class="mini-stat"><span>طرف‌حساب فعال</span><strong>@_summary.ContactCount</strong></div>
+        <div class="mini-stat"><span>کالای فعال</span><strong>@_summary.ProductCount</strong></div>
+        <div class="mini-stat"><span>فاکتور دارای مانده</span><strong>@_summary.UnpaidInvoiceCount</strong></div>
+        <div class="quick-actions">
+            <a href="/invoices">ثبت فاکتور جدید</a>
+            <a href="/payments">ثبت دریافت یا پرداخت</a>
+            <a href="/journal">ثبت سند دستی</a>
+        </div>
+    </section>
+</div>
+
+<div class="notice">
+    <strong>یادآوری:</strong>
+    هر فاکتور و پرداخت به‌صورت خودکار سند بدهکار/بستانکار ایجاد می‌کند. سند دستی نیز فقط در صورت تراز بودن ثبت می‌شود.
+</div>
+
+@code {
+    private DashboardSummary _summary = new();
+
+    protected override void OnInitialized()
+    {
+        _summary = Accounting.GetDashboardSummary();
+    }
+
+    private static string Money(decimal value) =>
+        value.ToString("N0", CultureInfo.GetCultureInfo("fa-IR")) + " تومان";
+}

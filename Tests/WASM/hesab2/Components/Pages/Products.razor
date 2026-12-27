@@ -1,0 +1,151 @@
+@page "/products"
+@inject AccountingService Accounting
+
+<PageTitle>کالاها و انبار</PageTitle>
+
+<div class="page-heading">
+    <div><span class="eyebrow">مدیریت موجودی</span><h1>کالاها و انبار</h1><p>تعریف کالا، قیمت‌گذاری و کنترل ورود و خروج موجودی</p></div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_message)) { <div class="message">@_message</div> }
+@if (!string.IsNullOrWhiteSpace(_error)) { <div class="message error">@_error</div> }
+
+<div class="content-grid wide-left">
+    <section class="panel">
+        <div class="panel-heading"><div><h2>کالاهای ثبت‌شده</h2><p>موجودی فعلی و بهای میانگین هر کالا</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>کد</th><th>نام کالا</th><th>واحد</th><th>موجودی</th><th>بهای میانگین</th><th>قیمت خرید</th><th>قیمت فروش</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var product in Accounting.GetProducts())
+                    {
+                        <tr>
+                            <td>@product.Code</td><td>@product.Name</td><td>@product.Unit</td>
+                            <td>@product.StockOnHand.ToString("N2")</td>
+                            <td>@Money(product.AverageCost)</td>
+                            <td>@Money(product.PurchasePrice)</td>
+                            <td>@Money(product.SalePrice)</td>
+                            <td><button class="link-button" @onclick="() => Edit(product)">ویرایش</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (!Accounting.GetProducts().Any()) { <p class="empty-state">هنوز کالایی تعریف نشده است.</p> }
+    </section>
+
+    <div class="stacked-panels">
+        <section class="panel form-panel">
+            <div class="panel-heading"><div><h2>@(_editing ? "ویرایش کالا" : "تعریف کالای جدید")</h2><p>موجودی از طریق فاکتور یا تعدیل ثبت می‌شود</p></div></div>
+            <form @onsubmit="Save" @onsubmit:preventDefault>
+                <label>کد کالا<input @bind="_draft.Code" required /></label>
+                <label>نام کالا<input @bind="_draft.Name" required /></label>
+                <label>واحد سنجش<input @bind="_draft.Unit" /></label>
+                <label>قیمت خرید واحد<input type="number" min="0" step="0.01" @bind="_draft.PurchasePrice" /></label>
+                <label>قیمت فروش واحد<input type="number" min="0" step="0.01" @bind="_draft.SalePrice" /></label>
+                <div class="form-actions">
+                    <button class="primary-button" type="submit">ذخیره کالا</button>
+                    <button class="secondary-button" type="button" @onclick="Reset">فرم جدید</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="panel form-panel">
+            <div class="panel-heading"><div><h2>تعدیل موجودی</h2><p>برای موجودی افتتاحیه، کسری یا ضایعات</p></div></div>
+            <form @onsubmit="Adjust" @onsubmit:preventDefault>
+                <label>کالا
+                    <select @bind="_adjustment.ProductId" required>
+                        <option value="">انتخاب کالا</option>
+                        @foreach (var product in Accounting.GetProducts())
+                        {
+                            <option value="@product.Id">@product.Code - @product.Name</option>
+                        }
+                    </select>
+                </label>
+                <label>تغییر تعداد (مثبت یا منفی)<input type="number" step="0.01" @bind="_adjustment.QuantityChange" /></label>
+                <label>بهای واحد برای ورود<input type="number" min="0" step="0.01" @bind="_adjustment.UnitCost" /></label>
+                <label>تاریخ<input type="date" @bind="_adjustment.Date" required /></label>
+                <label>علت تعدیل<input @bind="_adjustment.Reason" required /></label>
+                <button class="primary-button" type="submit">ثبت تعدیل و سند مالی</button>
+            </form>
+        </section>
+    </div>
+</div>
+
+@code {
+    private Product _draft = NewDraft();
+    private bool _editing;
+    private string _message = "";
+    private string _error = "";
+    private AdjustmentDraft _adjustment = new();
+
+    protected override void OnInitialized()
+    {
+        _adjustment.Date = DateTime.Today.ToString("yyyy-MM-dd");
+    }
+
+    private void Save()
+    {
+        try
+        {
+            Accounting.SaveProduct(_draft);
+            _message = "اطلاعات کالا ذخیره شد.";
+            _error = "";
+            Reset();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _message = "";
+        }
+    }
+
+    private void Adjust()
+    {
+        try
+        {
+            Accounting.AdjustStock(_adjustment.ProductId, _adjustment.Date,
+                _adjustment.QuantityChange, _adjustment.UnitCost, _adjustment.Reason);
+            _message = "تعدیل موجودی و سند حسابداری ثبت شد.";
+            _error = "";
+            _adjustment = new AdjustmentDraft { Date = DateTime.Today.ToString("yyyy-MM-dd") };
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _message = "";
+        }
+    }
+
+    private void Edit(Product product)
+    {
+        _draft = new Product
+        {
+            Id = product.Id,
+            Code = product.Code,
+            Name = product.Name,
+            Unit = product.Unit,
+            PurchasePrice = product.PurchasePrice,
+            SalePrice = product.SalePrice
+        };
+        _editing = true;
+    }
+
+    private void Reset()
+    {
+        _draft = NewDraft();
+        _editing = false;
+    }
+
+    private static Product NewDraft() => new() { Unit = "عدد" };
+    private static string Money(decimal value) => value.ToString("N0", CultureInfo.GetCultureInfo("fa-IR"));
+
+    private sealed class AdjustmentDraft
+    {
+        public string ProductId { get; set; } = "";
+        public decimal QuantityChange { get; set; }
+        public decimal UnitCost { get; set; }
+        public string Date { get; set; } = "";
+        public string Reason { get; set; } = "";
+    }
+}

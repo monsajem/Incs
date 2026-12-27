@@ -1,0 +1,16 @@
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <PageTitle>صفحه پیدا نشد</PageTitle>
+        <LayoutView Layout="typeof(MainLayout)">
+            <section class="panel">
+                <h1>صفحه پیدا نشد</h1>
+                <p>نشانی واردشده معتبر نیست.</p>
+                <a href="/">بازگشت به داشبورد</a>
+            </section>
+        </LayoutView>
+    </NotFound>
+</Router>

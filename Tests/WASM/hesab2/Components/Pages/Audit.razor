@@ -1,0 +1,60 @@
+@page "/audit"
+@inject AccountingStore Store
+
+<PageTitle>سوابق عملیات</PageTitle>
+
+<div class="page-heading">
+    <div><span class="eyebrow">ردپای تغییرات</span><h1>سوابق عملیات</h1><p>رویدادهای ثبت‌شده در دفتر تغییرناپذیر برنامه</p></div>
+</div>
+
+<section class="panel">
+    <div class="panel-heading">
+        <div><h2>دفتر رویدادها</h2><p>آخرین ۲۰۰ رویداد ثبت‌شده، از جدید به قدیم</p></div>
+        <span class="audit-count">@_events.Count رویداد</span>
+    </div>
+    @if (_events.Count == 0)
+    {
+        <p class="empty-state">هنوز رویدادی ثبت نشده است.</p>
+    }
+    else
+    {
+        <div class="audit-list">
+            @foreach (var item in _events)
+            {
+                <details class="audit-item">
+                    <summary>
+                        <span class="audit-id">#@item.Id</span>
+                        <strong>@EventName(item.Kind)</strong>
+                        <time>@item.CreatedUtc</time>
+                    </summary>
+                    <p>@item.Summary</p>
+                    <small>شناسه رکورد: @item.EntityId</small>
+                </details>
+            }
+        </div>
+    }
+</section>
+
+<div class="notice">
+    این دفتر فقط شرح عملیات و شناسه رکورد را ثبت می‌کند؛ منبع اصلی داده‌ها جدول‌های حسابداری و روابط آن‌ها هستند.
+</div>
+
+@code {
+    private List<AccountingEvent> _events = new();
+
+    protected override void OnInitialized()
+    {
+        _events = Store.ReadAll().OrderByDescending(item => item.Id).Take(200).ToList();
+    }
+
+    private static string EventName(string kind) => kind switch
+    {
+        "contact.saved" => "ذخیره طرف‌حساب",
+        "product.saved" => "ذخیره کالا",
+        "invoice.posted" => "ثبت فاکتور",
+        "payment.posted" => "ثبت دریافت یا پرداخت",
+        "journal.posted" => "ثبت سند دستی",
+        "stock.adjusted" => "تعدیل موجودی",
+        _ => kind
+    };
+}

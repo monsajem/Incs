@@ -1,0 +1,43 @@
+@inherits LayoutComponentBase
+
+<div class="app-shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-mark">ح</div>
+            <div>
+                <strong>حساب‌یار ۲</strong>
+                <span>دفتر مالی و انبار</span>
+            </div>
+        </div>
+
+        <nav class="navigation">
+            <NavLink href="/" Match="NavLinkMatch.All"><span>⌂</span> داشبورد</NavLink>
+            <NavLink href="/contacts"><span>♙</span> اشخاص و طرف‌حساب‌ها</NavLink>
+            <NavLink href="/products"><span>▦</span> کالاها و انبار</NavLink>
+            <NavLink href="/invoices"><span>▤</span> فاکتورها</NavLink>
+            <NavLink href="/payments"><span>⇄</span> دریافت و پرداخت</NavLink>
+            <NavLink href="/journal"><span>≡</span> دفتر روزنامه</NavLink>
+            <NavLink href="/reports"><span>▥</span> گزارش‌ها</NavLink>
+            <NavLink href="/audit"><span>◷</span> سوابق عملیات</NavLink>
+        </nav>
+
+        <div class="sidebar-footer">
+            <span class="status-dot"></span>
+            ذخیره‌سازی محلی روی سرور
+        </div>
+    </aside>
+
+    <main class="main-area">
+        <header class="topbar">
+            <div>
+                <span class="eyebrow">سیستم حسابداری کسب‌وکار</span>
+                <strong>مدیریت مالی، طرف‌حساب و موجودی</strong>
+            </div>
+            <a class="backup-link" href="/backup">دریافت نسخه پشتیبان</a>
+        </header>
+        <div class="page-content">
+            @Body
+        </div>
+        <footer class="footer">حساب‌یار ۲ · دفترکل دوطرفه · مبالغ به تومان</footer>
+    </main>
+</div>

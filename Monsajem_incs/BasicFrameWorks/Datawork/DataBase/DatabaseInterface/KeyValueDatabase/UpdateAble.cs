@@ -95,16 +95,15 @@ namespace Monsajem_Incs.Database.Base
         {
             get
             {
-                var Place = System.Array.BinarySearch(UpdateCodes,
-                    new UpdateAble<KeyType>() { UpdateCode = Code },
-                    UpdateAble<KeyType>.CompareCode);
-                return Place < 0 ? null : UpdateCodes[Place];
+                var Place = UpdateCodes.BinarySearch(
+                    new UpdateAble<KeyType>() { UpdateCode = Code });
+                return Place.Index < 0 ? null : Place.Value;
             }
         }
 
         public bool IsExist(ulong Code)
         {
-            var Place = UpdateKeys.BinarySearch(new UpdateAble<KeyType>() { UpdateCode = Code });
+            var Place = UpdateCodes.BinarySearch(new UpdateAble<KeyType>() { UpdateCode = Code });
             return Place.Index >= 0;
         }
 
@@ -148,10 +147,13 @@ namespace Monsajem_Incs.Database.Base
         }
         public void DeleteDontUpdate(KeyType Key)
         {
-            var Place = UpdateCodes.BinarySearch(new UpdateAble<KeyType>() { Key = Key });
+            var Place = UpdateKeys.BinarySearch(new UpdateAble<KeyType>() { Key = Key });
             if (Place.Index < 0)
                 return;
-            _ = UpdateKeys.BinaryDelete(Place.Value);
+
+            var Update = Place.Value;
+            _ = UpdateKeys.BinaryDelete(Update);
+            _ = UpdateCodes.BinaryDelete(Update);
         }
 
         public void Changed(KeyType Old, KeyType New)

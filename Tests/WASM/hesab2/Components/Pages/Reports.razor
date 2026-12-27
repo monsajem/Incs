@@ -1,0 +1,86 @@
+@page "/reports"
+@inject AccountingService Accounting
+
+<PageTitle>گزارش‌ها</PageTitle>
+
+<div class="page-heading">
+    <div><span class="eyebrow">تحلیل و کنترل</span><h1>گزارش‌ها</h1><p>تراز آزمایشی، مانده اشخاص و خلاصه سود و زیان</p></div>
+</div>
+
+<div class="metrics-grid compact">
+    <div class="metric-card"><span>درآمد فروش</span><strong>@Money(_summary.Revenue)</strong></div>
+    <div class="metric-card"><span>بهای تمام‌شده</span><strong>@Money(_summary.CostOfSales)</strong></div>
+    <div class="metric-card"><span>هزینه عمومی</span><strong>@Money(_summary.GeneralExpenses)</strong></div>
+    <div class="metric-card accent"><span>سود / زیان</span><strong>@Money(_summary.NetProfit)</strong></div>
+</div>
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>تراز آزمایشی</h2><p>مانده نهایی حساب‌ها بر اساس گردش بدهکار و بستانکار</p></div></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>کد</th><th>نام حساب</th><th>طبقه</th><th>گردش بدهکار</th><th>گردش بستانکار</th><th>مانده بدهکار</th><th>مانده بستانکار</th></tr></thead>
+            <tbody>
+                @foreach (var row in Trial)
+                {
+                    <tr>
+                        <td>@row.Account.Code</td><td>@row.Account.Name</td><td>@row.Account.Category</td>
+                        <td>@Money(row.TotalDebit)</td><td>@Money(row.TotalCredit)</td>
+                        <td>@Money(row.BalanceDebit)</td><td>@Money(row.BalanceCredit)</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="3">جمع</th>
+                    <th>@Money(Trial.Sum(row => row.TotalDebit))</th>
+                    <th>@Money(Trial.Sum(row => row.TotalCredit))</th>
+                    <th>@Money(Trial.Sum(row => row.BalanceDebit))</th>
+                    <th>@Money(Trial.Sum(row => row.BalanceCredit))</th>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+</section>
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>مانده طرف‌حساب‌ها</h2><p>مطالبات و بدهی‌ها به تفکیک شخص</p></div></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>کد</th><th>طرف‌حساب</th><th>نوع</th><th>مطالبات</th><th>بدهی</th></tr></thead>
+            <tbody>
+                @foreach (var row in Accounting.GetContactBalances())
+                {
+                    <tr>
+                        <td>@row.Contact.Code</td><td>@row.Contact.Name</td><td>@KindName(row.Contact.Kind)</td>
+                        <td>@Money(row.Receivable)</td><td>@Money(row.Payable)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<div class="notice">
+    این گزارش‌ها بر اساس اسناد ثبت‌شده در برنامه محاسبه می‌شوند. برای بستن دوره مالی، مالیات، چندارزی یا گزارش‌های قانونی باید قواعد و سرفصل‌های متناسب با کسب‌وکار اضافه شوند.
+</div>
+
+@code {
+    private DashboardSummary _summary = new();
+    private IReadOnlyList<TrialBalanceRow> Trial = Array.Empty<TrialBalanceRow>();
+
+    protected override void OnInitialized()
+    {
+        _summary = Accounting.GetDashboardSummary();
+        Trial = Accounting.GetTrialBalance();
+    }
+
+    private static string KindName(ContactKind kind) => kind switch
+    {
+        ContactKind.Customer => "مشتری",
+        ContactKind.Supplier => "تأمین‌کننده",
+        _ => "هر دو"
+    };
+
+    private static string Money(decimal value) =>
+        value.ToString("N0", CultureInfo.GetCultureInfo("fa-IR"));
+}
