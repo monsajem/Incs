@@ -3,6 +3,7 @@ using Monsajem_Incs.Database.Base;
 using Monsajem_Incs.Serialization;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using static Monsajem_Incs.Collection.Array.Extentions;
@@ -297,7 +298,9 @@ namespace Monsajem_Incs.Views2
                         {
                             object copy = old.Serialize().Deserialize(old);
                             ApplyInputs(copy, inputs);
-                            return (ValueType)copy;
+                            var updated = (ValueType)copy;
+                            _table.MoveRelations?.Invoke(old, updated);
+                            return updated;
                         });
                     }
                     else
