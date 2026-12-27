@@ -78,7 +78,9 @@ public sealed class AccountingStore
         (invoiceContact, contactInvoices).Join();
 
         // Invoice (one) -> invoice lines (many).
-        var lineInvoice = InvoiceLines.Relation<Invoice, string>(item => item.Invoice);
+        var lineInvoice = InvoiceLines.Relation<Invoice, string>(
+            item => item.Invoice,
+            info => info.IsChild = true);
         var invoiceLines = Invoices.Relation<InvoiceLine, string>(item => item.Lines);
         (lineInvoice, invoiceLines).Join();
 
@@ -93,7 +95,9 @@ public sealed class AccountingStore
         (paymentInvoice, invoicePayments).Join();
 
         // Journal entry (one) -> journal lines (many).
-        var lineJournal = JournalLines.Relation<JournalEntry, string>(item => item.Journal);
+        var lineJournal = JournalLines.Relation<JournalEntry, string>(
+            item => item.Journal,
+            info => info.IsChild = true);
         var journalLines = JournalEntries.Relation<JournalLine, string>(item => item.Lines);
         (lineJournal, journalLines).Join();
 
