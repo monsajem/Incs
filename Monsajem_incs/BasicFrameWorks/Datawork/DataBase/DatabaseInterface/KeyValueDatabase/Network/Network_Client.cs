@@ -78,7 +78,7 @@ namespace Monsajem_Incs.Database.Base
             {
                 Table.UpdateAble.Changed(Key, Key, UpdateCode);
                 if (IsPartOfTable)
-                    ParentTable.UpdateAble.Changed(Key, Key, UpdateCode);
+                    ParentTable.UpdateAble.Changed(Key, Key, ParentUpdateCode);
                 if (ShouldDelete.BinarySearch(Key).Index > -1)
                     _ = ShouldDelete.BinaryDelete(Key);
             }
@@ -107,7 +107,7 @@ namespace Monsajem_Incs.Database.Base
                             var ParentUpDate = ParentTable.UpdateAble[ParentUpCode];
                             if (PartTable.IsExist(ParentUpDate.Key) == false)
                                 _ = PartTable.Accept(ParentUpDate.Key);
-                            Added(ParentUpDate.Key, UpCode);
+                            Added(ParentUpDate.Key, UpCode, ParentUpCode);
                             _ = await Client.SendData(false);
                             StartPos++;
                             Len--;
@@ -191,7 +191,7 @@ namespace Monsajem_Incs.Database.Base
 
             public void DeleteItemsFrom(int Pos)
             {
-                for (; Pos < Table.UpdateAble.UpdateCodes.Length; Pos++)
+                while (Pos < Table.UpdateAble.UpdateCodes.Length)
                 {
                     var MyUpCode = Table.UpdateAble.UpdateCodes[Pos];
                     Table.UpdateAble.DeleteDontUpdate(MyUpCode.Key);
@@ -203,11 +203,13 @@ namespace Monsajem_Incs.Database.Base
             {
                 if (Table.UpdateAble.UpdateCode > ServerLastUpCode)
                 {
+                    // Reconcile the current local keys against the full server snapshot.
+                    foreach (var MyUpCode in Table.UpdateAble.UpdateCodes)
+                        _ = ShouldDelete.BinaryInsert(MyUpCode.Key);
+
                     Table.UpdateAble.Clear();
-                    if (IsPartOfTable)
-                    {
-                        ParentTable.UpdateAble.Clear();
-                    }
+                    StartPos = 0;
+                    EndPos = -1;
                 }
                 while (StartPos <= EndPos)
                 {
