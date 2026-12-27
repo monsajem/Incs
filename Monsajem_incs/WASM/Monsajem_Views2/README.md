@@ -10,6 +10,7 @@ Its namespace is `Monsajem_Incs.Views2`.
 - No separate display/edit HTML classes are needed for ordinary CRUD screens.
 - No reflection-based field-name convention: fields are declared explicitly with expressions.
 - One fluent configuration creates the list, search box, add form, edit form and delete confirmation.
+- Named pages can be registered in a small in-memory host; modal content uses a simple `Menu.Show(...)` helper.
 - It works directly with Monsajem `Table<ValueType, KeyType>`, including a `PartOfTable` instance.
 - All persistence operations stay in the Monsajem table; this layer only creates browser UI.
 - URL routing and permissions remain the responsibility of the application/server.
@@ -45,6 +46,30 @@ Build and mount its UI:
     host.Show(productView);
 
 The view has an automatic default search over configured fields when `Search(...)` is omitted. Basic styling and responsive layout are included; no extra CSS file is required.
+
+## Named pages and modal content
+
+The host can also manage named pages with in-memory back/forward history:
+
+    host.Register("Products", () => products
+            .MakeSimpleView()
+            .Title("کالاها")
+            .Field("نام کالا", p => p.Name)
+            .Field("قیمت", p => p.Price)
+            .Render())
+        .Register("Settings", () => BuildSettingsView());
+
+    host.Navigate("Products");
+    host.Navigate("Settings");
+    host.Back();
+
+Open a modal without creating a separate page:
+
+    var menu = Menu.Show(BuildSettingsView(), title: "تنظیمات");
+    // Later:
+    menu.Close();
+
+This host history is intentionally in-memory only. It does not modify browser URLs or replace the application's `NavigationManager` route handling.
 
 ## Relation / PartOfTable
 
