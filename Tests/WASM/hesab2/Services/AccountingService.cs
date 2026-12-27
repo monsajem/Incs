@@ -581,34 +581,51 @@ public sealed class AccountingService
         switch (item.Kind)
         {
             case "contact.saved":
-                Upsert(_contacts, Deserialize<Contact>(item.Payload), value => value.Id);
+            {
+                var contact = Deserialize<Contact>(item.Payload);
+                Upsert(_contacts, contact, value => value.Id);
+                _store.SaveContact(contact);
                 break;
+            }
             case "product.saved":
-                Upsert(_products, Deserialize<Product>(item.Payload), value => value.Id);
+            {
+                var product = Deserialize<Product>(item.Payload);
+                Upsert(_products, product, value => value.Id);
+                _store.SaveProduct(product);
                 break;
+            }
             case "invoice.posted":
             {
                 var posted = Deserialize<PostedInvoice>(item.Payload);
-                _invoices.Add(posted.Invoice);
-                _journalEntries.Add(posted.Journal);
+                Upsert(_invoices, posted.Invoice, value => value.Id);
+                Upsert(_journalEntries, posted.Journal, value => value.Id);
+                _store.SaveInvoice(posted.Invoice);
+                _store.SaveJournal(posted.Journal);
                 ApplyStockDeltas(posted.StockDeltas);
                 break;
             }
             case "payment.posted":
             {
                 var posted = Deserialize<PostedPayment>(item.Payload);
-                _payments.Add(posted.Payment);
-                _journalEntries.Add(posted.Journal);
+                Upsert(_payments, posted.Payment, value => value.Id);
+                Upsert(_journalEntries, posted.Journal, value => value.Id);
+                _store.SavePayment(posted.Payment);
+                _store.SaveJournal(posted.Journal);
                 break;
             }
             case "journal.posted":
-                _journalEntries.Add(Deserialize<JournalEntry>(item.Payload));
+            {
+                var journal = Deserialize<JournalEntry>(item.Payload);
+                Upsert(_journalEntries, journal, value => value.Id);
+                _store.SaveJournal(journal);
                 break;
+            }
             case "stock.adjusted":
             {
                 var posted = Deserialize<PostedStockAdjustment>(item.Payload);
                 ApplyStockDeltas(new[] { posted.StockDelta });
-                _journalEntries.Add(posted.Journal);
+                Upsert(_journalEntries, posted.Journal, value => value.Id);
+                _store.SaveJournal(posted.Journal);
                 break;
             }
         }
@@ -622,6 +639,7 @@ public sealed class AccountingService
             if (product is null) continue;
             product.StockOnHand = delta.NewOnHand;
             product.AverageCost = delta.NewAverageCost;
+            _store.SaveProduct(product);
         }
     }
 
