@@ -299,7 +299,9 @@ namespace Monsajem_Incs.Views2
                             object copy = old.Serialize().Deserialize(old);
                             ApplyInputs(copy, inputs);
                             var updated = (ValueType)copy;
-                            _table.MoveRelations?.Invoke(old, updated);
+                            var subset = _table as PartOfTable<ValueType, KeyType>;
+                            var relationOwner = subset == null ? _table : subset.Parent;
+                            relationOwner.MoveRelations?.Invoke(old, updated);
                             return updated;
                         });
                     }
