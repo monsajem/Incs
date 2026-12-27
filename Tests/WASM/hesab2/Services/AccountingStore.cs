@@ -41,6 +41,7 @@ public sealed class AccountingStore
     private readonly Table<DatabaseRecord<Payment>, string> _payments;
     private readonly Table<DatabaseRecord<JournalEntry>, string> _journals;
     private readonly Table<AccountingEvent, long> _events;
+    private long _lastEventId;
 
     public AccountingStore(string dataDirectory)
     {
@@ -53,6 +54,7 @@ public sealed class AccountingStore
         _payments = OpenTable<DatabaseRecord<Payment>>("Payments", item => item.Id);
         _journals = OpenTable<DatabaseRecord<JournalEntry>>("JournalEntries", item => item.Id);
         _events = OpenTable<AccountingEvent>("AuditEvents", item => item.Id);
+        _lastEventId = _events.Select(item => item.Value.Id).DefaultIfEmpty(0L).Max();
     }
 
     private Table<TRecord, string> OpenTable<TRecord>(
@@ -68,10 +70,9 @@ public sealed class AccountingStore
     {
         lock (_gate)
         {
-            var nextId = _events.Length == 0 ? 1L : checked(_events[_events.Length - 1].Value.Id + 1);
             var item = new AccountingEvent
             {
-                Id = nextId,
+                Id = checked(++_lastEventId),
                 Kind = kind,
                 Payload = payload,
                 CreatedUtc = DateTime.UtcNow.ToString("O")
@@ -140,18 +141,28 @@ public sealed class AccountingStore
     {
         lock (_gate)
         {
+            // Export through the public Table API. DirectoryTable keeps its
+            // data streams open, so copying its raw files while the app runs
+            // is not a portable backup strategy.
+            var snapshot = new
+            {
+                SchemaVersion = 1,
+                ExportedUtc = DateTime.UtcNow.ToString("O"),
+                Contacts = Read<Contact>(_contacts),
+                Products = Read<Product>(_products),
+                Invoices = Read<Invoice>(_invoices),
+                Payments = Read<Payment>(_payments),
+                Journals = Read<JournalEntry>(_journals),
+                Events = _events.Select(item => item.Value).ToArray()
+            };
+
+            var json = JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOptions);
             using var memory = new MemoryStream();
             using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
             {
-                foreach (var file in Directory.EnumerateFiles(
-                    _dataDirectory, "*", SearchOption.AllDirectories))
-                {
-                    var relative = Path.GetRelativePath(_dataDirectory, file);
-                    var entry = archive.CreateEntry(relative, CompressionLevel.Optimal);
-                    using var target = entry.Open();
-                    using var source = File.OpenRead(file);
-                    source.CopyTo(target);
-                }
+                var entry = archive.CreateEntry("hesab2-backup.json", CompressionLevel.Optimal);
+                using var target = entry.Open();
+                target.Write(json);
             }
             return memory.ToArray();
         }
