@@ -3,7 +3,6 @@ using Monsajem_Incs.Database.Base;
 using Monsajem_Incs.Serialization;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using static Monsajem_Incs.Collection.Array.Extentions;
@@ -19,7 +18,7 @@ namespace Monsajem_Incs.Views2
     public sealed class TableView<ValueType, KeyType>
         where KeyType : IComparable<KeyType>
     {
-        private sealed class Field
+        private sealed class FieldDefinition
         {
             public string Title;
             public string MemberName;
@@ -30,7 +29,7 @@ namespace Monsajem_Incs.Views2
         }
 
         private readonly Table<ValueType, KeyType> _table;
-        private readonly List<Field> _fields = new List<Field>();
+        private readonly List<FieldDefinition> _fields = new List<FieldDefinition>();
         private Func<ValueType, string, bool> _search;
         private string _query = "";
         private string _title = "اطلاعات";
@@ -75,7 +74,7 @@ namespace Monsajem_Incs.Views2
             EnsureWritable(member);
 
             var getter = selector.Compile();
-            _fields.Add(new Field
+            _fields.Add(new FieldDefinition
             {
                 Title = string.IsNullOrWhiteSpace(title) ? member.Name : title,
                 MemberName = member.Name,
@@ -262,7 +261,7 @@ namespace Monsajem_Incs.Views2
             heading.TextContent = editing ? "ویرایش مورد" : "افزودن مورد";
             form.AppendChild(heading);
 
-            var inputs = new List<(Field Field, HTMLInputElement Input)>();
+            var inputs = new List<(FieldDefinition Field, HTMLInputElement Input)>();
 
             foreach (var field in _fields)
             {
@@ -328,7 +327,7 @@ namespace Monsajem_Incs.Views2
 
         private static void ApplyInputs(
             object target,
-            List<(Field Field, HTMLInputElement Input)> inputs)
+            List<(FieldDefinition Field, HTMLInputElement Input)> inputs)
         {
             foreach (var item in inputs)
             {
