@@ -58,6 +58,7 @@ namespace Monsajem_Incs.Views2
             var heading = js.Document.CreateElement("strong");
             heading.TextContent = title ?? "";
 
+            ModalView modal = null;
             var close = js.Document.CreateElement<HTMLButtonElement>();
             close.Type = "button";
             close.TextContent = "بستن";
@@ -65,7 +66,7 @@ namespace Monsajem_Incs.Views2
             close.SetStyleAttribute("border-radius", "8px");
             close.SetStyleAttribute("padding", "7px 11px");
             close.SetStyleAttribute("background", "#f1f3f5");
-            close.OnClick += (sender, args) => modal.Close();
+            close.OnClick += (sender, args) => modal?.Close();
 
             header.AppendChild(heading);
             header.AppendChild(close);
@@ -73,7 +74,7 @@ namespace Monsajem_Incs.Views2
             panel.AppendChild(content);
             overlay.AppendChild(panel);
 
-            var modal = new ModalView(overlay, onClose);
+            modal = new ModalView(overlay, onClose);
             _ = js.Document.Body.AppendChild(overlay);
             return modal;
         }
