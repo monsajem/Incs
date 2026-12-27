@@ -6,19 +6,12 @@ using Monsajem_Incs.Database.DirectoryTable;
 
 namespace Hesab2.Services;
 
-// The database serializer works with public fields. JSON payloads keep the
-// application model independent from the storage record layout.
-public sealed class DatabaseRecord<T>
-{
-    public string Id = "";
-    public string Json = "";
-}
-
 public sealed class AccountingEvent
 {
     public long Id;
     public string Kind = "";
-    public string Payload = "";
+    public string EntityId = "";
+    public string Summary = "";
     public string CreatedUtc = "";
 }
 
@@ -32,128 +25,205 @@ public sealed class AccountingStore
 
     private readonly object _gate = new();
     private readonly string _dataDirectory;
+    private long _lastAuditId;
 
-    // Persistent Monsajem Table providers. Table<TValue,TKey> is the common
-    // database contract; DirectoryTable is the persistent file provider.
-    private readonly Table<DatabaseRecord<Contact>, string> _contacts;
-    private readonly Table<DatabaseRecord<Product>, string> _products;
-    private readonly Table<DatabaseRecord<Invoice>, string> _invoices;
-    private readonly Table<DatabaseRecord<Payment>, string> _payments;
-    private readonly Table<DatabaseRecord<JournalEntry>, string> _journals;
-    private readonly Table<AccountingEvent, long> _events;
-    private long _lastEventId;
+    public Table<Contact, string> Contacts { get; }
+    public Table<Product, string> Products { get; }
+    public Table<Invoice, string> Invoices { get; }
+    public Table<InvoiceLine, string> InvoiceLines { get; }
+    public Table<Payment, string> Payments { get; }
+    public Table<JournalEntry, string> JournalEntries { get; }
+    public Table<JournalLine, string> JournalLines { get; }
+    public Table<AccountingEvent, long> AuditEvents { get; }
 
     public AccountingStore(string dataDirectory)
     {
-        _dataDirectory = Path.GetFullPath(dataDirectory);
+        // Keep the previous JSON-wrapper tables untouched. The relational
+        // schema has a separate root because DirectoryTable records now have
+        // their final domain types instead of DatabaseRecord<T> wrappers.
+        _dataDirectory = Path.Combine(Path.GetFullPath(dataDirectory), "RelationalV2");
         Directory.CreateDirectory(_dataDirectory);
 
-        _contacts = OpenTable<DatabaseRecord<Contact>>("Contacts", item => item.Id);
-        _products = OpenTable<DatabaseRecord<Product>>("Products", item => item.Id);
-        _invoices = OpenTable<DatabaseRecord<Invoice>>("Invoices", item => item.Id);
-        _payments = OpenTable<DatabaseRecord<Payment>>("Payments", item => item.Id);
-        _journals = OpenTable<DatabaseRecord<JournalEntry>>("JournalEntries", item => item.Id);
-        _events = OpenTable<AccountingEvent>("AuditEvents", item => item.Id);
-        _lastEventId = _events.Select(item => item.Value.Id).DefaultIfEmpty(0L).Max();
+        Contacts = OpenTable<Contact, string>("Contacts", item => item.Id);
+        Products = OpenTable<Product, string>("Products", item => item.Id);
+        Invoices = OpenTable<Invoice, string>("Invoices", item => item.Id);
+        InvoiceLines = OpenTable<InvoiceLine, string>("InvoiceLines", item => item.Id);
+        Payments = OpenTable<Payment, string>("Payments", item => item.Id);
+        JournalEntries = OpenTable<JournalEntry, string>("JournalEntries", item => item.Id);
+        JournalLines = OpenTable<JournalLine, string>("JournalLines", item => item.Id);
+        AuditEvents = OpenTable<AccountingEvent, long>("AuditEvents", item => item.Id);
+
+        ConfigureRelations();
+        _lastAuditId = ReadValues(AuditEvents).Select(item => item.Id).DefaultIfEmpty(0L).Max();
     }
 
-    private Table<TRecord, string> OpenTable<TRecord>(
+    private Table<TRecord, TKey> OpenTable<TRecord, TKey>(
         string name,
-        Func<TRecord, string> getKey)
+        Func<TRecord, TKey> getKey)
+        where TKey : IComparable<TKey>
     {
         var path = Path.Combine(_dataDirectory, name);
         Directory.CreateDirectory(path);
-        return new DirectoryTable<TRecord, string>(path, getKey, IsUpdateAble: false);
+        return new DirectoryTable<TRecord, TKey>(path, getKey, IsUpdateAble: false);
     }
 
-    public AccountingEvent Append(string kind, string payload)
+    private void ConfigureRelations()
+    {
+        // Contact (one) -> invoices (many).
+        var invoiceContact = Invoices.Relation<Contact, string>(item => item.Contact);
+        var contactInvoices = Contacts.Relation<Invoice, string>(item => item.Invoices);
+        (invoiceContact, contactInvoices).Join();
+
+        // Invoice (one) -> invoice lines (many).
+        var lineInvoice = InvoiceLines.Relation<Invoice, string>(item => item.Invoice);
+        var invoiceLines = Invoices.Relation<InvoiceLine, string>(item => item.Lines);
+        (lineInvoice, invoiceLines).Join();
+
+        // Product (one) -> invoice lines (many).
+        var lineProduct = InvoiceLines.Relation<Product, string>(item => item.Product);
+        var productLines = Products.Relation<InvoiceLine, string>(item => item.InvoiceLines);
+        (lineProduct, productLines).Join();
+
+        // Invoice (one) -> payments (many).
+        var paymentInvoice = Payments.Relation<Invoice, string>(item => item.Invoice);
+        var invoicePayments = Invoices.Relation<Payment, string>(item => item.Payments);
+        (paymentInvoice, invoicePayments).Join();
+
+        // Journal entry (one) -> journal lines (many).
+        var lineJournal = JournalLines.Relation<JournalEntry, string>(item => item.Journal);
+        var journalLines = JournalEntries.Relation<JournalLine, string>(item => item.Lines);
+        (lineJournal, journalLines).Join();
+
+        // Each invoice/payment can own its generated journal entries.
+        var journalInvoice = JournalEntries.Relation<Invoice, string>(item => item.Invoice);
+        var invoiceJournals = Invoices.Relation<JournalEntry, string>(item => item.JournalEntries);
+        (journalInvoice, invoiceJournals).Join();
+
+        var journalPayment = JournalEntries.Relation<Payment, string>(item => item.Payment);
+        var paymentJournals = Payments.Relation<JournalEntry, string>(item => item.JournalEntries);
+        (journalPayment, paymentJournals).Join();
+
+        // A journal line may optionally belong to a customer/supplier ledger.
+        var lineContact = JournalLines.Relation<Contact, string>(item => item.Contact);
+        var contactJournalLines = Contacts.Relation<JournalLine, string>(item => item.JournalLines);
+        (lineContact, contactJournalLines).Join();
+    }
+
+    public void AddAudit(string kind, string entityId, string summary)
     {
         lock (_gate)
         {
-            var item = new AccountingEvent
+            AuditEvents.Insert(new AccountingEvent
             {
-                Id = checked(++_lastEventId),
+                Id = checked(++_lastAuditId),
                 Kind = kind,
-                Payload = payload,
+                EntityId = entityId ?? "",
+                Summary = summary ?? "",
                 CreatedUtc = DateTime.UtcNow.ToString("O")
-            };
-            _events.Insert(item);
-            return item;
+            });
         }
     }
 
-    public IReadOnlyList<AccountingEvent> ReadAll()
-    {
-        lock (_gate)
-            return _events.Select(item => item.Value).ToArray();
-    }
+    public IReadOnlyList<AccountingEvent> ReadAll() => ReadValues(AuditEvents);
 
-    public void SaveContact(Contact value) => Save(_contacts, value.Id, value);
-    public void SaveProduct(Product value) => Save(_products, value.Id, value);
-    public void SaveInvoice(Invoice value) => Save(_invoices, value.Id, value);
-    public void SavePayment(Payment value) => Save(_payments, value.Id, value);
-    public void SaveJournal(JournalEntry value) => Save(_journals, value.Id, value);
-
-    public IReadOnlyList<Contact> ReadContacts() => Read<Contact>(_contacts);
-    public IReadOnlyList<Product> ReadProducts() => Read<Product>(_products);
-    public IReadOnlyList<Invoice> ReadInvoices() => Read<Invoice>(_invoices);
-    public IReadOnlyList<Payment> ReadPayments() => Read<Payment>(_payments);
-    public IReadOnlyList<JournalEntry> ReadJournals() => Read<JournalEntry>(_journals);
-
-    private void Save<T>(
-        Table<DatabaseRecord<T>, string> table,
-        string id,
-        T value)
-    {
-        if (string.IsNullOrWhiteSpace(id))
-            throw new InvalidOperationException("Database record key cannot be empty.");
-
-        lock (_gate)
-        {
-            var record = new DatabaseRecord<T>
-            {
-                Id = id,
-                Json = JsonSerializer.Serialize(value, JsonOptions)
-            };
-
-            var existing = table.GetItemOrDefaultItem(id);
-            if (existing is null)
-                table.Insert(record);
-            else
-                table.Update(id, current =>
-                {
-                    current.Json = record.Json;
-                    return current;
-                });
-        }
-    }
-
-    private static IReadOnlyList<T> Read<T>(
-        Table<DatabaseRecord<T>, string> table)
-    {
-        return table
-            .Select(item => JsonSerializer.Deserialize<T>(item.Value.Json, JsonOptions)
-                ?? throw new InvalidDataException($"Cannot deserialize {typeof(T).Name}."))
-            .ToArray();
-    }
+    private static T[] ReadValues<T, TKey>(Table<T, TKey> table)
+        where TKey : IComparable<TKey>
+        => table.Select(item => item.Value).ToArray();
 
     public byte[] ReadBackup()
     {
         lock (_gate)
         {
-            // Export through the public Table API. DirectoryTable keeps its
-            // data streams open, so copying its raw files while the app runs
-            // is not a portable backup strategy.
+            // Export a key-based snapshot rather than serializing relation
+            // objects. RelationItem.Array/PartOfTable.Parent are runtime links
+            // and would otherwise introduce cyclic object graphs.
+            var contacts = ReadValues(Contacts).Select(item => new
+            {
+                item.Id, item.Code, item.Name, item.Kind, item.Phone,
+                item.Address, item.Notes, item.IsActive
+            }).ToArray();
+
+            var products = ReadValues(Products).Select(item => new
+            {
+                item.Id, item.Code, item.Name, item.Unit, item.PurchasePrice,
+                item.SalePrice, item.StockOnHand, item.AverageCost, item.IsActive
+            }).ToArray();
+
+            var invoices = ReadValues(Invoices).Select(invoice => new
+            {
+                invoice.Id,
+                invoice.Number,
+                invoice.Kind,
+                ContactId = invoice.Contact.Key?.ToString(),
+                invoice.Date,
+                invoice.Notes,
+                invoice.Subtotal,
+                invoice.Discount,
+                invoice.Total,
+                Lines = invoice.Lines.Select(row =>
+                {
+                    var line = row.Value;
+                    return new
+                    {
+                        line.Id,
+                        ProductId = line.Product.Key?.ToString(),
+                        line.Quantity,
+                        line.UnitPrice,
+                        line.Discount,
+                        line.CostUnitPrice,
+                        line.Total
+                    };
+                }).ToArray()
+            }).ToArray();
+
+            var payments = ReadValues(Payments).Select(payment => new
+            {
+                payment.Id,
+                payment.Number,
+                InvoiceId = payment.Invoice.Key?.ToString(),
+                payment.Date,
+                payment.Method,
+                payment.Amount,
+                payment.Reference
+            }).ToArray();
+
+            var journals = ReadValues(JournalEntries).Select(journal => new
+            {
+                journal.Id,
+                journal.Number,
+                journal.Date,
+                journal.Description,
+                journal.Source,
+                journal.TotalDebit,
+                journal.TotalCredit,
+                InvoiceId = journal.Invoice.Key?.ToString(),
+                PaymentId = journal.Payment.Key?.ToString(),
+                Lines = journal.Lines.Select(row =>
+                {
+                    var line = row.Value;
+                    return new
+                    {
+                        line.Id,
+                        line.AccountCode,
+                        ContactId = line.Contact.Key?.ToString(),
+                        line.Debit,
+                        line.Credit,
+                        line.Description
+                    };
+                }).ToArray()
+            }).ToArray();
+
             var snapshot = new
             {
-                SchemaVersion = 1,
+                SchemaVersion = 2,
+                StorageModel = "Monsajem Relation / PartOfTable",
                 ExportedUtc = DateTime.UtcNow.ToString("O"),
-                Contacts = Read<Contact>(_contacts),
-                Products = Read<Product>(_products),
-                Invoices = Read<Invoice>(_invoices),
-                Payments = Read<Payment>(_payments),
-                Journals = Read<JournalEntry>(_journals),
-                Events = _events.Select(item => item.Value).ToArray()
+                Contacts = contacts,
+                Products = products,
+                Invoices = invoices,
+                Payments = payments,
+                Journals = journals,
+                AuditEvents = ReadAll()
             };
 
             var json = JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOptions);

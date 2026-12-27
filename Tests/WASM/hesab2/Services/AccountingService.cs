@@ -1,16 +1,11 @@
 using System.Globalization;
-using System.Text.Json;
 using Hesab2.Models;
+using Monsajem_Incs.Database.Base;
 
 namespace Hesab2.Services;
 
 public sealed class AccountingService
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
-
     private static readonly AccountDefinition[] Chart =
     {
         new() { Code = "1001", Name = "صندوق", Category = "دارایی جاری", NormalDebit = true },
@@ -26,59 +21,69 @@ public sealed class AccountingService
 
     private readonly object _gate = new();
     private readonly AccountingStore _store;
-    private readonly List<Contact> _contacts = new();
-    private readonly List<Product> _products = new();
-    private readonly List<Invoice> _invoices = new();
-    private readonly List<Payment> _payments = new();
-    private readonly List<JournalEntry> _journalEntries = new();
 
-    public AccountingService(AccountingStore store)
-    {
-        _store = store;
-        foreach (var item in _store.ReadAll())
-            Apply(item);
-    }
+    public AccountingService(AccountingStore store) => _store = store;
+
+    private static T[] ReadAll<T, TKey>(Table<T, TKey> table)
+        where TKey : IComparable<TKey>
+        => table.Select(item => item.Value).ToArray();
 
     public IReadOnlyList<AccountDefinition> GetAccounts() => Chart.ToArray();
 
     public IReadOnlyList<Contact> GetContacts()
     {
         lock (_gate)
-            return _contacts.Where(item => item.IsActive).OrderBy(item => item.Name).ToArray();
+            return ReadAll(_store.Contacts)
+                .Where(item => item.IsActive)
+                .OrderBy(item => item.Name)
+                .ToArray();
     }
 
     public IReadOnlyList<Product> GetProducts()
     {
         lock (_gate)
-            return _products.Where(item => item.IsActive).OrderBy(item => item.Name).ToArray();
+            return ReadAll(_store.Products)
+                .Where(item => item.IsActive)
+                .OrderBy(item => item.Name)
+                .ToArray();
     }
 
     public IReadOnlyList<InvoiceSummary> GetInvoiceSummaries()
     {
         lock (_gate)
-            return _invoices.OrderByDescending(item => item.Date)
+            return ReadAll(_store.Invoices)
+                .OrderByDescending(item => item.Date)
                 .ThenByDescending(item => item.Number)
-                .Select(MakeInvoiceSummary).ToArray();
+                .Select(MakeInvoiceSummary)
+                .ToArray();
     }
 
     public IReadOnlyList<InvoiceSummary> GetPendingInvoiceSummaries()
     {
         lock (_gate)
-            return _invoices.Select(MakeInvoiceSummary).Where(item => item.Remaining > 0)
-                .OrderBy(item => item.Invoice.Date).ToArray();
+            return ReadAll(_store.Invoices)
+                .Select(MakeInvoiceSummary)
+                .Where(item => item.Remaining > 0)
+                .OrderBy(item => item.Invoice.Date)
+                .ToArray();
     }
 
     public IReadOnlyList<Payment> GetPayments()
     {
         lock (_gate)
-            return _payments.OrderByDescending(item => item.Date).ToArray();
+            return ReadAll(_store.Payments)
+                .OrderByDescending(item => item.Date)
+                .ThenByDescending(item => item.Number)
+                .ToArray();
     }
 
     public IReadOnlyList<JournalEntry> GetJournalEntries()
     {
         lock (_gate)
-            return _journalEntries.OrderByDescending(item => item.Date)
-                .ThenByDescending(item => item.Number).ToArray();
+            return ReadAll(_store.JournalEntries)
+                .OrderByDescending(item => item.Date)
+                .ThenByDescending(item => item.Number)
+                .ToArray();
     }
 
     public Contact SaveContact(Contact input)
@@ -88,25 +93,48 @@ public sealed class AccountingService
             if (string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrWhiteSpace(input.Code))
                 throw new InvalidOperationException("کد و نام طرف‌حساب الزامی است.");
 
+            var id = string.IsNullOrWhiteSpace(input.Id)
+                ? Guid.NewGuid().ToString("N")
+                : input.Id;
             var code = input.Code.Trim();
-            if (_contacts.Any(item => item.Id != input.Id &&
-                string.Equals(item.Code, code, StringComparison.OrdinalIgnoreCase)))
+
+            var duplicate = ReadAll(_store.Contacts).Any(item =>
+                item.Id != id &&
+                string.Equals(item.Code, code, StringComparison.OrdinalIgnoreCase));
+            if (duplicate)
                 throw new InvalidOperationException("این کد شخص قبلاً ثبت شده است.");
 
-            var contact = new Contact
+            var existing = _store.Contacts.GetItemOrDefaultItem(id);
+            if (existing is null)
             {
-                Id = string.IsNullOrWhiteSpace(input.Id) ? Guid.NewGuid().ToString("N") : input.Id,
-                Code = code,
-                Name = input.Name.Trim(),
-                Kind = input.Kind,
-                Phone = input.Phone.Trim(),
-                Address = input.Address.Trim(),
-                Notes = input.Notes.Trim(),
-                IsActive = true
-            };
+                _store.Contacts.Insert(new Contact
+                {
+                    Id = id,
+                    Code = code,
+                    Name = input.Name.Trim(),
+                    Kind = input.Kind,
+                    Phone = input.Phone.Trim(),
+                    Address = input.Address.Trim(),
+                    Notes = input.Notes.Trim(),
+                    IsActive = true
+                });
+            }
+            else
+            {
+                _store.Contacts.Update(id, current =>
+                {
+                    current.Code = code;
+                    current.Name = input.Name.Trim();
+                    current.Kind = input.Kind;
+                    current.Phone = input.Phone.Trim();
+                    current.Address = input.Address.Trim();
+                    current.Notes = input.Notes.Trim();
+                    current.IsActive = true;
+                });
+            }
 
-            Commit("contact.saved", contact);
-            return contact;
+            _store.AddAudit("contact.saved", id, $"ذخیره طرف‌حساب: {input.Name.Trim()}");
+            return _store.Contacts.GetItem(id).Value;
         }
     }
 
@@ -119,38 +147,62 @@ public sealed class AccountingService
             if (input.PurchasePrice < 0 || input.SalePrice < 0)
                 throw new InvalidOperationException("قیمت نمی‌تواند منفی باشد.");
 
+            var id = string.IsNullOrWhiteSpace(input.Id)
+                ? Guid.NewGuid().ToString("N")
+                : input.Id;
             var code = input.Code.Trim();
-            if (_products.Any(item => item.Id != input.Id &&
-                string.Equals(item.Code, code, StringComparison.OrdinalIgnoreCase)))
+            var duplicate = ReadAll(_store.Products).Any(item =>
+                item.Id != id &&
+                string.Equals(item.Code, code, StringComparison.OrdinalIgnoreCase));
+            if (duplicate)
                 throw new InvalidOperationException("این کد کالا قبلاً ثبت شده است.");
 
-            var old = _products.FirstOrDefault(item => item.Id == input.Id);
-            var product = new Product
+            var existing = _store.Products.GetItemOrDefaultItem(id);
+            if (existing is null)
             {
-                Id = old?.Id ?? Guid.NewGuid().ToString("N"),
-                Code = code,
-                Name = input.Name.Trim(),
-                Unit = string.IsNullOrWhiteSpace(input.Unit) ? "عدد" : input.Unit.Trim(),
-                PurchasePrice = input.PurchasePrice,
-                SalePrice = input.SalePrice,
-                StockOnHand = old?.StockOnHand ?? 0,
-                AverageCost = old?.AverageCost ?? input.PurchasePrice,
-                IsActive = true
-            };
+                _store.Products.Insert(new Product
+                {
+                    Id = id,
+                    Code = code,
+                    Name = input.Name.Trim(),
+                    Unit = string.IsNullOrWhiteSpace(input.Unit) ? "عدد" : input.Unit.Trim(),
+                    PurchasePrice = input.PurchasePrice,
+                    SalePrice = input.SalePrice,
+                    AverageCost = input.PurchasePrice,
+                    IsActive = true
+                });
+            }
+            else
+            {
+                // Update only master-data fields; stock and relation views are
+                // owned by inventory/posting operations and must be preserved.
+                _store.Products.Update(id, current =>
+                {
+                    current.Code = code;
+                    current.Name = input.Name.Trim();
+                    current.Unit = string.IsNullOrWhiteSpace(input.Unit) ? "عدد" : input.Unit.Trim();
+                    current.PurchasePrice = input.PurchasePrice;
+                    current.SalePrice = input.SalePrice;
+                    current.IsActive = true;
+                });
+            }
 
-            Commit("product.saved", product);
-            return product;
+            _store.AddAudit("product.saved", id, $"ذخیره کالا: {input.Name.Trim()}");
+            return _store.Products.GetItem(id).Value;
         }
     }
 
     public Invoice CreateInvoice(
-        InvoiceKind kind, string contactId, string date, string notes,
+        InvoiceKind kind,
+        string contactId,
+        string date,
+        string notes,
         IEnumerable<InvoiceLineInput> lineInputs)
     {
         lock (_gate)
         {
             ValidateDate(date);
-            var contact = _contacts.FirstOrDefault(item => item.Id == contactId && item.IsActive)
+            var contact = _store.Contacts.GetItemOrDefaultItem(contactId)?.Value
                 ?? throw new InvalidOperationException("طرف‌حساب انتخاب‌شده معتبر نیست.");
 
             if (kind == InvoiceKind.Sales && contact.Kind == ContactKind.Supplier)
@@ -163,19 +215,26 @@ public sealed class AccountingService
                 throw new InvalidOperationException("حداقل یک ردیف کالا وارد کنید.");
 
             var stagedStock = new Dictionary<string, (decimal OnHand, decimal AverageCost)>();
-            var stockDeltas = new List<StockDelta>();
-            var invoiceLines = new List<InvoiceLine>();
+            var products = new Dictionary<string, Product>();
+            var preparedLines = new List<(InvoiceLine Line, string ProductId)>();
             decimal subtotal = 0;
             decimal totalDiscount = 0;
             decimal costOfSales = 0;
 
             foreach (var input in inputs)
             {
-                if (input.Quantity <= 0 || input.UnitPrice < 0 || input.Discount < 0)
-                    throw new InvalidOperationException("تعداد باید مثبت و مبلغ‌ها نباید منفی باشند.");
+                if (string.IsNullOrWhiteSpace(input.ProductId) ||
+                    input.Quantity <= 0 || input.UnitPrice < 0 || input.Discount < 0)
+                    throw new InvalidOperationException("کالا و تعداد معتبر لازم است؛ مبلغ‌ها نیز نباید منفی باشند.");
 
-                var product = _products.FirstOrDefault(item => item.Id == input.ProductId && item.IsActive)
-                    ?? throw new InvalidOperationException("یکی از کالاهای فاکتور معتبر نیست.");
+                if (!products.TryGetValue(input.ProductId, out var product))
+                {
+                    product = _store.Products.GetItemOrDefaultItem(input.ProductId)?.Value
+                        ?? throw new InvalidOperationException("یکی از کالاهای فاکتور معتبر نیست.");
+                    if (!product.IsActive)
+                        throw new InvalidOperationException("یکی از کالاهای فاکتور غیرفعال است.");
+                    products.Add(product.Id, product);
+                }
 
                 var gross = input.Quantity * input.UnitPrice;
                 if (input.Discount > gross)
@@ -204,30 +263,21 @@ public sealed class AccountingService
                 {
                     costUnitPrice = lineTotal / input.Quantity;
                     newOnHand = current.OnHand + input.Quantity;
-                    newAverageCost = newOnHand == 0 ? costUnitPrice :
-                        ((current.OnHand * current.AverageCost) + lineTotal) / newOnHand;
+                    newAverageCost = newOnHand == 0
+                        ? costUnitPrice
+                        : ((current.OnHand * current.AverageCost) + lineTotal) / newOnHand;
                 }
 
                 stagedStock[product.Id] = (newOnHand, newAverageCost);
-                stockDeltas.Add(new StockDelta
+                preparedLines.Add((new InvoiceLine
                 {
-                    ProductId = product.Id,
-                    NewOnHand = newOnHand,
-                    NewAverageCost = newAverageCost
-                });
-
-                invoiceLines.Add(new InvoiceLine
-                {
-                    ProductId = product.Id,
-                    ProductCode = product.Code,
-                    ProductName = product.Name,
-                    Unit = product.Unit,
+                    Id = Guid.NewGuid().ToString("N"),
                     Quantity = input.Quantity,
                     UnitPrice = input.UnitPrice,
                     Discount = input.Discount,
                     CostUnitPrice = costUnitPrice,
                     Total = lineTotal
-                });
+                }, product.Id));
 
                 subtotal += gross;
                 totalDiscount += input.Discount;
@@ -238,23 +288,43 @@ public sealed class AccountingService
                 throw new InvalidOperationException("مبلغ نهایی فاکتور باید بیشتر از صفر باشد.");
 
             var prefix = kind == InvoiceKind.Sales ? "ف" : "خ";
-            var sequence = _invoices.Count(item => item.Kind == kind) + 1;
+            var sequence = ReadAll(_store.Invoices).Count(item => item.Kind == kind) + 1;
             var invoice = new Invoice
             {
                 Id = Guid.NewGuid().ToString("N"),
                 Number = $"{prefix}-{sequence:D6}",
                 Kind = kind,
-                ContactId = contact.Id,
-                ContactName = contact.Name,
                 Date = date,
                 Notes = notes?.Trim() ?? "",
-                Lines = invoiceLines,
                 Subtotal = subtotal,
                 Discount = totalDiscount,
                 Total = total
             };
 
-            var journalLines = new List<JournalLine>();
+            // Insert the parent first, then let the joined PartOfTable
+            // relations maintain both sides of each relationship.
+            _store.Invoices.Insert(invoice);
+            _store.Contacts.Update(contact.Id, current => current.Invoices.Accept(invoice.Id));
+
+            foreach (var prepared in preparedLines)
+            {
+                _store.InvoiceLines.Insert(prepared.Line);
+                _store.Invoices.Update(invoice.Id,
+                    current => current.Lines.Accept(prepared.Line.Id));
+                _store.Products.Update(prepared.ProductId,
+                    current => current.InvoiceLines.Accept(prepared.Line.Id));
+            }
+
+            foreach (var staged in stagedStock)
+            {
+                _store.Products.Update(staged.Key, current =>
+                {
+                    current.StockOnHand = staged.Value.OnHand;
+                    current.AverageCost = staged.Value.AverageCost;
+                });
+            }
+
+            var journalLines = new List<JournalLineInput>();
             if (kind == InvoiceKind.Sales)
             {
                 journalLines.Add(MakeLine("1101", contact.Id, total, 0, "بابت فاکتور فروش"));
@@ -271,22 +341,26 @@ public sealed class AccountingService
                 journalLines.Add(MakeLine("2101", contact.Id, 0, total, "بابت فاکتور خرید"));
             }
 
-            var journal = NewJournal(date, $"ثبت فاکتور {invoice.Number} - {contact.Name}",
-                kind == InvoiceKind.Sales ? "فاکتور فروش" : "فاکتور خرید", journalLines);
+            var journal = CreateJournal(
+                date,
+                $"ثبت فاکتور {invoice.Number} - {contact.Name}",
+                kind == InvoiceKind.Sales ? "فاکتور فروش" : "فاکتور خرید",
+                journalLines,
+                invoiceId: invoice.Id);
 
-            Commit("invoice.posted", new PostedInvoice
-            {
-                Invoice = invoice,
-                Journal = journal,
-                StockDeltas = stockDeltas
-            });
+            _store.AddAudit("invoice.posted", invoice.Id,
+                $"ثبت فاکتور {invoice.Number} برای {contact.Name} به مبلغ {total:N0}");
 
-            return invoice;
+            return _store.Invoices.GetItem(invoice.Id).Value;
         }
     }
 
     public Payment RegisterPayment(
-        string invoiceId, string date, decimal amount, PaymentMethod method, string reference)
+        string invoiceId,
+        string date,
+        decimal amount,
+        PaymentMethod method,
+        string reference)
     {
         lock (_gate)
         {
@@ -294,50 +368,59 @@ public sealed class AccountingService
             if (amount <= 0)
                 throw new InvalidOperationException("مبلغ دریافت یا پرداخت باید بیشتر از صفر باشد.");
 
-            var invoice = _invoices.FirstOrDefault(item => item.Id == invoiceId)
-                ?? throw new InvalidOperationException("فاکتور انتخاب‌شده پیدا نشد.");
+            var invoice = _store.Invoices.GetItemOrDefaultItem(invoiceId)?.Value
+                ?? throw new InvalidOperationException("فاکتور پیدا نشد.");
             var summary = MakeInvoiceSummary(invoice);
             if (amount > summary.Remaining)
-                throw new InvalidOperationException("مبلغ واردشده از مانده فاکتور بیشتر است.");
+                throw new InvalidOperationException("مبلغ تسویه نمی‌تواند از مانده فاکتور بیشتر باشد.");
 
+            var contact = invoice.Contact.Value;
+            var sequence = ReadAll(_store.Payments).Length + 1;
             var payment = new Payment
             {
                 Id = Guid.NewGuid().ToString("N"),
-                Number = $"د-{_payments.Count + 1:D6}",
-                InvoiceId = invoice.Id,
-                InvoiceNumber = invoice.Number,
-                ContactId = invoice.ContactId,
-                ContactName = invoice.ContactName,
+                Number = $"د-{sequence:D6}",
                 Date = date,
                 Method = method,
                 Amount = amount,
                 Reference = reference?.Trim() ?? ""
             };
 
+            _store.Payments.Insert(payment);
+            _store.Invoices.Update(invoice.Id,
+                current => current.Payments.Accept(payment.Id));
+
             var cashAccount = method == PaymentMethod.Cash ? "1001" : "1002";
             var lines = invoice.Kind == InvoiceKind.Sales
-                ? new List<JournalLine>
+                ? new List<JournalLineInput>
                 {
                     MakeLine(cashAccount, "", amount, 0, "دریافت از مشتری"),
-                    MakeLine("1101", invoice.ContactId, 0, amount, "کاهش مطالبات مشتری")
+                    MakeLine("1101", contact.Id, 0, amount, "کاهش مطالبات مشتری")
                 }
-                : new List<JournalLine>
+                : new List<JournalLineInput>
                 {
-                    MakeLine("2101", invoice.ContactId, amount, 0, "کاهش بدهی به تأمین‌کننده"),
+                    MakeLine("2101", contact.Id, amount, 0, "کاهش بدهی تأمین‌کننده"),
                     MakeLine(cashAccount, "", 0, amount, "پرداخت به تأمین‌کننده")
                 };
 
-            var journal = NewJournal(date,
-                $"{(invoice.Kind == InvoiceKind.Sales ? "دریافت" : "پرداخت")} بابت فاکتور {invoice.Number}",
-                "دریافت/پرداخت", lines);
+            _ = CreateJournal(
+                date,
+                $"تسویه فاکتور {invoice.Number}",
+                invoice.Kind == InvoiceKind.Sales ? "دریافت از مشتری" : "پرداخت به تأمین‌کننده",
+                lines,
+                paymentId: payment.Id);
 
-            Commit("payment.posted", new PostedPayment { Payment = payment, Journal = journal });
-            return payment;
+            _store.AddAudit("payment.posted", payment.Id,
+                $"ثبت تسویه {payment.Number} برای فاکتور {invoice.Number} به مبلغ {amount:N0}");
+
+            return _store.Payments.GetItem(payment.Id).Value;
         }
     }
 
     public JournalEntry CreateManualJournal(
-        string date, string description, IEnumerable<JournalLineInput> inputLines)
+        string date,
+        string description,
+        IEnumerable<JournalLineInput> lineInputs)
     {
         lock (_gate)
         {
@@ -345,60 +428,66 @@ public sealed class AccountingService
             if (string.IsNullOrWhiteSpace(description))
                 throw new InvalidOperationException("شرح سند را وارد کنید.");
 
-            var lines = new List<JournalLine>();
-            foreach (var input in inputLines ?? Array.Empty<JournalLineInput>())
-            {
-                if (input.Debit < 0 || input.Credit < 0 ||
-                    (input.Debit > 0 && input.Credit > 0) ||
-                    (input.Debit == 0 && input.Credit == 0))
-                    throw new InvalidOperationException("هر ردیف باید فقط یک مبلغ بدهکار یا بستانکار مثبت داشته باشد.");
+            var inputs = lineInputs?.ToArray() ?? Array.Empty<JournalLineInput>();
+            if (inputs.Length < 2)
+                throw new InvalidOperationException("سند باید حداقل دو ردیف داشته باشد.");
 
-                lines.Add(MakeLine(input.AccountCode, input.ContactId,
-                    input.Debit, input.Credit, input.Description));
+            var lines = new List<JournalLineInput>(inputs.Length);
+            foreach (var line in inputs)
+            {
+                if (line.Debit < 0 || line.Credit < 0 ||
+                    (line.Debit == 0 && line.Credit == 0) ||
+                    (line.Debit > 0 && line.Credit > 0))
+                    throw new InvalidOperationException("هر ردیف باید فقط یک مبلغ مثبت در ستون بدهکار یا بستانکار داشته باشد.");
+
+                lines.Add(MakeLine(
+                    line.AccountCode,
+                    line.ContactId,
+                    line.Debit,
+                    line.Credit,
+                    line.Description));
             }
 
-            if (lines.Count < 2)
-                throw new InvalidOperationException("سند دستی حداقل به دو ردیف نیاز دارد.");
-
-            var debit = lines.Sum(item => item.Debit);
-            var credit = lines.Sum(item => item.Credit);
-            if (debit <= 0 || debit != credit)
-                throw new InvalidOperationException("جمع بدهکار و بستانکار باید برابر و بیشتر از صفر باشد.");
-
-            var journal = NewJournal(date, description.Trim(), "سند دستی", lines);
-            Commit("journal.posted", journal);
+            var journal = CreateJournal(date, description.Trim(), "سند دستی", lines);
+            _store.AddAudit("journal.posted", journal.Id,
+                $"ثبت سند دستی {journal.Number} به مبلغ {journal.TotalDebit:N0}");
             return journal;
         }
     }
 
     public void AdjustStock(
-        string productId, string date, decimal quantityChange, decimal unitCost, string reason)
+        string productId,
+        string date,
+        decimal quantityChange,
+        decimal unitCost,
+        string reason)
     {
         lock (_gate)
         {
             ValidateDate(date);
             if (quantityChange == 0)
-                throw new InvalidOperationException("مقدار تعدیل موجودی نمی‌تواند صفر باشد.");
+                throw new InvalidOperationException("مقدار تعدیل نمی‌تواند صفر باشد.");
             if (string.IsNullOrWhiteSpace(reason))
                 throw new InvalidOperationException("علت تعدیل موجودی را وارد کنید.");
 
-            var product = _products.FirstOrDefault(item => item.Id == productId && item.IsActive)
+            var product = _store.Products.GetItemOrDefaultItem(productId)?.Value
                 ?? throw new InvalidOperationException("کالا پیدا نشد.");
             var newOnHand = product.StockOnHand + quantityChange;
             if (newOnHand < 0)
                 throw new InvalidOperationException("موجودی کالا نمی‌تواند منفی شود.");
 
             decimal amount;
-            decimal newAverageCost = product.AverageCost;
-            List<JournalLine> lines;
+            var newAverageCost = product.AverageCost;
+            List<JournalLineInput> lines;
 
             if (quantityChange > 0)
             {
                 if (unitCost <= 0)
                     throw new InvalidOperationException("برای افزایش موجودی، بهای واحد باید بیشتر از صفر باشد.");
+
                 amount = quantityChange * unitCost;
                 newAverageCost = ((product.StockOnHand * product.AverageCost) + amount) / newOnHand;
-                lines = new List<JournalLine>
+                lines = new List<JournalLineInput>
                 {
                     MakeLine("1201", "", amount, 0, "افزایش موجودی کالا"),
                     MakeLine("3101", "", 0, amount, "ثبت موجودی افتتاحیه/تعدیل")
@@ -407,54 +496,64 @@ public sealed class AccountingService
             else
             {
                 amount = Math.Abs(quantityChange) * product.AverageCost;
-                lines = new List<JournalLine>
+                if (amount <= 0)
+                    throw new InvalidOperationException("برای کاهش موجودی، بهای میانگین کالا باید بیشتر از صفر باشد.");
+
+                lines = new List<JournalLineInput>
                 {
                     MakeLine("6101", "", amount, 0, "کسری یا ضایعات کالا"),
                     MakeLine("1201", "", 0, amount, "کاهش موجودی کالا")
                 };
             }
 
-            var journal = NewJournal(date, reason.Trim(), "تعدیل موجودی", lines);
-            Commit("stock.adjusted", new PostedStockAdjustment
+            _ = CreateJournal(date, reason.Trim(), "تعدیل موجودی", lines);
+            _store.Products.Update(product.Id, current =>
             {
-                StockDelta = new StockDelta
-                {
-                    ProductId = product.Id,
-                    NewOnHand = newOnHand,
-                    NewAverageCost = newAverageCost
-                },
-                Journal = journal
+                current.StockOnHand = newOnHand;
+                current.AverageCost = newAverageCost;
             });
+
+            _store.AddAudit("stock.adjusted", product.Id,
+                $"تعدیل موجودی {product.Name}: تغییر {quantityChange:N2}");
         }
     }
 
     public IReadOnlyList<ContactBalance> GetContactBalances()
     {
         lock (_gate)
-        {
-            var lines = _journalEntries.SelectMany(entry => entry.Lines).ToArray();
-            return _contacts.Where(contact => contact.IsActive).OrderBy(contact => contact.Name)
-                .Select(contact => new ContactBalance
+            return GetContactBalancesUnsafe();
+    }
+
+    private IReadOnlyList<ContactBalance> GetContactBalancesUnsafe()
+    {
+        var lines = ReadAll(_store.JournalLines);
+        return ReadAll(_store.Contacts)
+            .Where(contact => contact.IsActive)
+            .OrderBy(contact => contact.Name)
+            .Select(contact =>
+            {
+                var matching = lines.Where(line =>
+                    line.Contact.Key is string id && id == contact.Id);
+                return new ContactBalance
                 {
                     Contact = contact,
-                    Receivable = lines.Where(line =>
-                        line.ContactId == contact.Id && line.AccountCode == "1101")
+                    Receivable = matching.Where(line => line.AccountCode == "1101")
                         .Sum(line => line.Debit - line.Credit),
-                    Payable = lines.Where(line =>
-                        line.ContactId == contact.Id && line.AccountCode == "2101")
+                    Payable = matching.Where(line => line.AccountCode == "2101")
                         .Sum(line => line.Credit - line.Debit)
-                }).ToArray();
-        }
+                };
+            })
+            .ToArray();
     }
 
     public IReadOnlyList<TrialBalanceRow> GetTrialBalance()
     {
         lock (_gate)
         {
-            var lines = _journalEntries.SelectMany(entry => entry.Lines).ToArray();
+            var lines = ReadAll(_store.JournalLines);
             return Chart.Select(account =>
             {
-                var accountLines = lines.Where(line => line.AccountCode == account.Code).ToArray();
+                var accountLines = lines.Where(line => line.AccountCode == account.Code);
                 var debit = accountLines.Sum(line => line.Debit);
                 var credit = accountLines.Sum(line => line.Credit);
                 var netDebit = debit - credit;
@@ -474,11 +573,15 @@ public sealed class AccountingService
     {
         lock (_gate)
         {
-            var balances = GetContactBalances();
+            var contacts = ReadAll(_store.Contacts);
+            var products = ReadAll(_store.Products);
+            var invoices = ReadAll(_store.Invoices);
+            var balances = GetContactBalancesUnsafe();
             var month = DateTime.Today.ToString("yyyy-MM", CultureInfo.InvariantCulture);
             var revenue = GetAccountBalanceUnsafe("4101");
             var cost = GetAccountBalanceUnsafe("5101");
             var expenses = GetAccountBalanceUnsafe("6101");
+            var invoiceSummaries = invoices.Select(MakeInvoiceSummary).ToArray();
 
             return new DashboardSummary
             {
@@ -486,24 +589,27 @@ public sealed class AccountingService
                 Receivables = balances.Sum(item => item.Receivable),
                 Payables = balances.Sum(item => item.Payable),
                 InventoryValue = GetAccountBalanceUnsafe("1201"),
-                SalesThisMonth = _invoices.Where(item => item.Kind == InvoiceKind.Sales &&
+                SalesThisMonth = invoices.Where(item => item.Kind == InvoiceKind.Sales &&
                     item.Date.StartsWith(month, StringComparison.Ordinal)).Sum(item => item.Total),
-                PurchasesThisMonth = _invoices.Where(item => item.Kind == InvoiceKind.Purchase &&
+                PurchasesThisMonth = invoices.Where(item => item.Kind == InvoiceKind.Purchase &&
                     item.Date.StartsWith(month, StringComparison.Ordinal)).Sum(item => item.Total),
                 Revenue = revenue,
                 CostOfSales = cost,
                 GeneralExpenses = expenses,
                 NetProfit = revenue - cost - expenses,
-                ContactCount = _contacts.Count(item => item.IsActive),
-                ProductCount = _products.Count(item => item.IsActive),
-                UnpaidInvoiceCount = _invoices.Count(item => MakeInvoiceSummary(item).Remaining > 0)
+                ContactCount = contacts.Count(item => item.IsActive),
+                ProductCount = products.Count(item => item.IsActive),
+                UnpaidInvoiceCount = invoiceSummaries.Count(item => item.Remaining > 0)
             };
         }
     }
 
     private InvoiceSummary MakeInvoiceSummary(Invoice invoice)
     {
-        var paid = _payments.Where(item => item.InvoiceId == invoice.Id).Sum(item => item.Amount);
+        var payments = invoice.Payments is null
+            ? Array.Empty<Payment>()
+            : ReadAll(invoice.Payments);
+        var paid = payments.Sum(item => item.Amount);
         return new InvoiceSummary
         {
             Invoice = invoice,
@@ -515,144 +621,121 @@ public sealed class AccountingService
     private decimal GetAccountBalanceUnsafe(string accountCode)
     {
         var account = Chart.First(item => item.Code == accountCode);
-        var lines = _journalEntries.SelectMany(entry => entry.Lines)
-            .Where(line => line.AccountCode == accountCode);
+        var lines = ReadAll(_store.JournalLines).Where(line => line.AccountCode == accountCode);
         var debit = lines.Sum(line => line.Debit);
         var credit = lines.Sum(line => line.Credit);
         return account.NormalDebit ? debit - credit : credit - debit;
     }
 
-    private JournalLine MakeLine(
-        string accountCode, string? contactId, decimal debit, decimal credit, string description)
+    private JournalLineInput MakeLine(
+        string accountCode,
+        string contactId,
+        decimal debit,
+        decimal credit,
+        string description)
     {
-        var account = Chart.FirstOrDefault(item => item.Code == accountCode)
-            ?? throw new InvalidOperationException("کد حساب در سرفصل‌های پایه وجود ندارد.");
+        if (Chart.All(item => item.Code != accountCode))
+            throw new InvalidOperationException("کد حساب در سرفصل‌های پایه وجود ندارد.");
 
-        var contactName = "";
         if (accountCode is "1101" or "2101")
         {
-            var contact = _contacts.FirstOrDefault(item => item.Id == contactId && item.IsActive)
-                ?? throw new InvalidOperationException("برای حساب دریافتنی/پرداختنی باید طرف‌حساب انتخاب شود.");
-            contactName = contact.Name;
+            if (string.IsNullOrWhiteSpace(contactId) ||
+                _store.Contacts.GetItemOrDefaultItem(contactId) is null)
+                throw new InvalidOperationException("برای حساب دریافتنی/پرداختنی باید طرف‌حساب معتبر انتخاب شود.");
+        }
+        else if (!string.IsNullOrWhiteSpace(contactId) &&
+                 _store.Contacts.GetItemOrDefaultItem(contactId) is null)
+        {
+            throw new InvalidOperationException("طرف‌حساب انتخاب‌شده در ردیف سند معتبر نیست.");
         }
 
-        return new JournalLine
+        return new JournalLineInput
         {
-            AccountCode = account.Code,
-            AccountName = account.Name,
+            AccountCode = accountCode,
             ContactId = contactId ?? "",
-            ContactName = contactName,
             Debit = debit,
             Credit = credit,
             Description = description
         };
     }
 
-    private JournalEntry NewJournal(
-        string date, string description, string source, List<JournalLine> lines)
+    private JournalEntry CreateJournal(
+        string date,
+        string description,
+        string source,
+        IEnumerable<JournalLineInput> lineInputs,
+        string invoiceId = null,
+        string paymentId = null)
     {
+        var lines = lineInputs?.ToArray() ?? Array.Empty<JournalLineInput>();
         var debit = lines.Sum(item => item.Debit);
         var credit = lines.Sum(item => item.Credit);
-        if (debit != credit)
-            throw new InvalidOperationException("سند تراز نیست.");
+        if (lines.Length < 2 || debit <= 0 || debit != credit)
+            throw new InvalidOperationException("سند باید حداقل دو ردیف داشته و جمع بدهکار و بستانکار آن برابر و مثبت باشد.");
 
-        return new JournalEntry
+        foreach (var line in lines)
+        {
+            if (line.Debit < 0 || line.Credit < 0 ||
+                (line.Debit == 0 && line.Credit == 0) ||
+                (line.Debit > 0 && line.Credit > 0))
+                throw new InvalidOperationException("مقادیر ردیف سند معتبر نیستند.");
+
+            if (Chart.All(item => item.Code != line.AccountCode))
+                throw new InvalidOperationException("کد حساب در سرفصل‌های پایه وجود ندارد.");
+
+            if (!string.IsNullOrWhiteSpace(line.ContactId) &&
+                _store.Contacts.GetItemOrDefaultItem(line.ContactId) is null)
+                throw new InvalidOperationException("طرف‌حساب ردیف سند پیدا نشد.");
+        }
+
+        var sequence = ReadAll(_store.JournalEntries).Length + 1;
+        var journal = new JournalEntry
         {
             Id = Guid.NewGuid().ToString("N"),
-            Number = $"س-{_journalEntries.Count + 1:D6}",
+            Number = $"س-{sequence:D6}",
             Date = date,
             Description = description,
             Source = source,
-            Lines = lines,
             TotalDebit = debit,
             TotalCredit = credit
         };
-    }
 
-    private void Commit(string kind, object payload)
-    {
-        var json = JsonSerializer.Serialize(payload, JsonOptions);
-        var item = _store.Append(kind, json);
-        Apply(item);
-    }
-
-    private void Apply(AccountingEvent item)
-    {
-        switch (item.Kind)
+        _store.JournalEntries.Insert(journal);
+        foreach (var draft in lines)
         {
-            case "contact.saved":
+            var line = new JournalLine
             {
-                var contact = Deserialize<Contact>(item.Payload);
-                Upsert(_contacts, contact, value => value.Id);
-                _store.SaveContact(contact);
-                break;
-            }
-            case "product.saved":
+                Id = Guid.NewGuid().ToString("N"),
+                AccountCode = draft.AccountCode,
+                Debit = draft.Debit,
+                Credit = draft.Credit,
+                Description = draft.Description?.Trim() ?? ""
+            };
+
+            _store.JournalLines.Insert(line);
+            _store.JournalEntries.Update(journal.Id,
+                current => current.Lines.Accept(line.Id));
+
+            if (!string.IsNullOrWhiteSpace(draft.ContactId))
             {
-                var product = Deserialize<Product>(item.Payload);
-                Upsert(_products, product, value => value.Id);
-                _store.SaveProduct(product);
-                break;
-            }
-            case "invoice.posted":
-            {
-                var posted = Deserialize<PostedInvoice>(item.Payload);
-                Upsert(_invoices, posted.Invoice, value => value.Id);
-                Upsert(_journalEntries, posted.Journal, value => value.Id);
-                _store.SaveInvoice(posted.Invoice);
-                _store.SaveJournal(posted.Journal);
-                ApplyStockDeltas(posted.StockDeltas);
-                break;
-            }
-            case "payment.posted":
-            {
-                var posted = Deserialize<PostedPayment>(item.Payload);
-                Upsert(_payments, posted.Payment, value => value.Id);
-                Upsert(_journalEntries, posted.Journal, value => value.Id);
-                _store.SavePayment(posted.Payment);
-                _store.SaveJournal(posted.Journal);
-                break;
-            }
-            case "journal.posted":
-            {
-                var journal = Deserialize<JournalEntry>(item.Payload);
-                Upsert(_journalEntries, journal, value => value.Id);
-                _store.SaveJournal(journal);
-                break;
-            }
-            case "stock.adjusted":
-            {
-                var posted = Deserialize<PostedStockAdjustment>(item.Payload);
-                ApplyStockDeltas(new[] { posted.StockDelta });
-                Upsert(_journalEntries, posted.Journal, value => value.Id);
-                _store.SaveJournal(posted.Journal);
-                break;
+                _store.Contacts.Update(draft.ContactId,
+                    current => current.JournalLines.Accept(line.Id));
             }
         }
-    }
 
-    private void ApplyStockDeltas(IEnumerable<StockDelta> deltas)
-    {
-        foreach (var delta in deltas)
+        if (!string.IsNullOrWhiteSpace(invoiceId))
         {
-            var product = _products.FirstOrDefault(item => item.Id == delta.ProductId);
-            if (product is null) continue;
-            product.StockOnHand = delta.NewOnHand;
-            product.AverageCost = delta.NewAverageCost;
-            _store.SaveProduct(product);
+            _store.Invoices.Update(invoiceId,
+                current => current.JournalEntries.Accept(journal.Id));
         }
-    }
 
-    private static T Deserialize<T>(string payload) =>
-        JsonSerializer.Deserialize<T>(payload, JsonOptions)
-        ?? throw new InvalidDataException($"رویداد حسابداری از نوع {typeof(T).Name} قابل بازیابی نیست.");
+        if (!string.IsNullOrWhiteSpace(paymentId))
+        {
+            _store.Payments.Update(paymentId,
+                current => current.JournalEntries.Accept(journal.Id));
+        }
 
-    private static void Upsert<T>(List<T> list, T value, Func<T, string> keySelector)
-    {
-        var key = keySelector(value);
-        var index = list.FindIndex(item => keySelector(item) == key);
-        if (index < 0) list.Add(value);
-        else list[index] = value;
+        return _store.JournalEntries.GetItem(journal.Id).Value;
     }
 
     private static void ValidateDate(string date)

@@ -1,34 +1,44 @@
+using Monsajem_Incs.Database.Base;
+
 namespace Hesab2.Models;
 
 public enum ContactKind { Customer, Supplier, Both }
 public enum InvoiceKind { Sales, Purchase }
 public enum PaymentMethod { Cash, Bank }
 
+// Persistent Monsajem records use public fields, matching the serializer used
+// by DirectoryTable. Relation fields store keys/views, not copied records.
 public sealed class Contact
 {
-    public string Id { get; set; } = "";
-    public string Code { get; set; } = "";
-    public string Name { get; set; } = "";
-    public ContactKind Kind { get; set; }
-    public string Phone { get; set; } = "";
-    public string Address { get; set; } = "";
-    public string Notes { get; set; } = "";
-    public bool IsActive { get; set; } = true;
+    public string Id = "";
+    public string Code = "";
+    public string Name = "";
+    public ContactKind Kind;
+    public string Phone = "";
+    public string Address = "";
+    public string Notes = "";
+    public bool IsActive = true;
+
+    public PartOfTable<Invoice, string> Invoices;
+    public PartOfTable<JournalLine, string> JournalLines;
 }
 
 public sealed class Product
 {
-    public string Id { get; set; } = "";
-    public string Code { get; set; } = "";
-    public string Name { get; set; } = "";
-    public string Unit { get; set; } = "عدد";
-    public decimal PurchasePrice { get; set; }
-    public decimal SalePrice { get; set; }
-    public decimal StockOnHand { get; set; }
-    public decimal AverageCost { get; set; }
-    public bool IsActive { get; set; } = true;
+    public string Id = "";
+    public string Code = "";
+    public string Name = "";
+    public string Unit = "عدد";
+    public decimal PurchasePrice;
+    public decimal SalePrice;
+    public decimal StockOnHand;
+    public decimal AverageCost;
+    public bool IsActive = true;
+
+    public PartOfTable<InvoiceLine, string> InvoiceLines;
 }
 
+// Input-only types; these are never stored as table records.
 public sealed class InvoiceLineInput
 {
     public string ProductId { get; set; } = "";
@@ -39,46 +49,48 @@ public sealed class InvoiceLineInput
 
 public sealed class InvoiceLine
 {
-    public string ProductId { get; set; } = "";
-    public string ProductCode { get; set; } = "";
-    public string ProductName { get; set; } = "";
-    public string Unit { get; set; } = "";
-    public decimal Quantity { get; set; }
-    public decimal UnitPrice { get; set; }
-    public decimal Discount { get; set; }
-    public decimal CostUnitPrice { get; set; }
-    public decimal Total { get; set; }
+    public string Id = "";
+    public PartOfTable<Invoice, string>.RelationItem Invoice;
+    public PartOfTable<Product, string>.RelationItem Product;
+
+    public decimal Quantity;
+    public decimal UnitPrice;
+    public decimal Discount;
+    public decimal CostUnitPrice;
+    public decimal Total;
 }
 
 public sealed class Invoice
 {
-    public string Id { get; set; } = "";
-    public string Number { get; set; } = "";
-    public InvoiceKind Kind { get; set; }
-    public string ContactId { get; set; } = "";
-    public string ContactName { get; set; } = "";
-    public string Date { get; set; } = "";
-    public string Notes { get; set; } = "";
-    public List<InvoiceLine> Lines { get; set; } = new();
-    public decimal Subtotal { get; set; }
-    public decimal Discount { get; set; }
-    public decimal Total { get; set; }
+    public string Id = "";
+    public string Number = "";
+    public InvoiceKind Kind;
+    public PartOfTable<Contact, string>.RelationItem Contact;
+    public string Date = "";
+    public string Notes = "";
+    public decimal Subtotal;
+    public decimal Discount;
+    public decimal Total;
+
+    public PartOfTable<InvoiceLine, string> Lines;
+    public PartOfTable<Payment, string> Payments;
+    public PartOfTable<JournalEntry, string> JournalEntries;
 }
 
 public sealed class Payment
 {
-    public string Id { get; set; } = "";
-    public string Number { get; set; } = "";
-    public string InvoiceId { get; set; } = "";
-    public string InvoiceNumber { get; set; } = "";
-    public string ContactId { get; set; } = "";
-    public string ContactName { get; set; } = "";
-    public string Date { get; set; } = "";
-    public PaymentMethod Method { get; set; }
-    public decimal Amount { get; set; }
-    public string Reference { get; set; } = "";
+    public string Id = "";
+    public string Number = "";
+    public PartOfTable<Invoice, string>.RelationItem Invoice;
+    public string Date = "";
+    public PaymentMethod Method;
+    public decimal Amount;
+    public string Reference = "";
+
+    public PartOfTable<JournalEntry, string> JournalEntries;
 }
 
+// Input-only type used by the manual journal form.
 public sealed class JournalLineInput
 {
     public string AccountCode { get; set; } = "1001";
@@ -90,27 +102,32 @@ public sealed class JournalLineInput
 
 public sealed class JournalLine
 {
-    public string AccountCode { get; set; } = "";
-    public string AccountName { get; set; } = "";
-    public string ContactId { get; set; } = "";
-    public string ContactName { get; set; } = "";
-    public decimal Debit { get; set; }
-    public decimal Credit { get; set; }
-    public string Description { get; set; } = "";
+    public string Id = "";
+    public PartOfTable<JournalEntry, string>.RelationItem Journal;
+    public PartOfTable<Contact, string>.RelationItem Contact;
+
+    public string AccountCode = "";
+    public decimal Debit;
+    public decimal Credit;
+    public string Description = "";
 }
 
 public sealed class JournalEntry
 {
-    public string Id { get; set; } = "";
-    public string Number { get; set; } = "";
-    public string Date { get; set; } = "";
-    public string Description { get; set; } = "";
-    public string Source { get; set; } = "سند دستی";
-    public List<JournalLine> Lines { get; set; } = new();
-    public decimal TotalDebit { get; set; }
-    public decimal TotalCredit { get; set; }
+    public string Id = "";
+    public string Number = "";
+    public string Date = "";
+    public string Description = "";
+    public string Source = "سند دستی";
+    public decimal TotalDebit;
+    public decimal TotalCredit;
+
+    public PartOfTable<JournalLine, string> Lines;
+    public PartOfTable<Invoice, string>.RelationItem Invoice;
+    public PartOfTable<Payment, string>.RelationItem Payment;
 }
 
+// Read models are created on demand and are not persisted.
 public sealed class AccountDefinition
 {
     public string Code { get; set; } = "";
@@ -157,30 +174,4 @@ public sealed class DashboardSummary
     public int ContactCount { get; set; }
     public int ProductCount { get; set; }
     public int UnpaidInvoiceCount { get; set; }
-}
-
-public sealed class StockDelta
-{
-    public string ProductId { get; set; } = "";
-    public decimal NewOnHand { get; set; }
-    public decimal NewAverageCost { get; set; }
-}
-
-public sealed class PostedInvoice
-{
-    public Invoice Invoice { get; set; } = new();
-    public JournalEntry Journal { get; set; } = new();
-    public List<StockDelta> StockDeltas { get; set; } = new();
-}
-
-public sealed class PostedPayment
-{
-    public Payment Payment { get; set; } = new();
-    public JournalEntry Journal { get; set; } = new();
-}
-
-public sealed class PostedStockAdjustment
-{
-    public StockDelta StockDelta { get; set; } = new();
-    public JournalEntry Journal { get; set; } = new();
 }

@@ -79,7 +79,7 @@
                         <td>@summary.Invoice.Number</td>
                         <td>@(summary.Invoice.Kind == InvoiceKind.Sales ? "فروش" : "خرید")</td>
                         <td>@summary.Invoice.Date</td>
-                        <td>@summary.Invoice.ContactName</td>
+                        <td>@summary.Invoice.Contact.Value.Name</td>
                         <td>@Money(summary.Invoice.Total)</td>
                         <td>@Money(summary.Paid)</td>
                         <td class="@(summary.Remaining > 0 ? "warning-text" : "positive")">@Money(summary.Remaining)</td>

@@ -20,7 +20,7 @@
                     @foreach (var item in PendingInvoices)
                     {
                         <option value="@item.Invoice.Id">
-                            @item.Invoice.Number - @item.Invoice.ContactName - مانده: @Money(item.Remaining)
+                            @item.Invoice.Number - @item.Invoice.Contact.Value.Name - مانده: @Money(item.Remaining)
                         </option>
                     }
                 </select>
@@ -51,7 +51,7 @@
                     @foreach (var item in PendingInvoices)
                     {
                         <tr>
-                            <td>@item.Invoice.Number</td><td>@item.Invoice.ContactName</td>
+                            <td>@item.Invoice.Number</td><td>@item.Invoice.Contact.Value.Name</td>
                             <td>@(item.Invoice.Kind == InvoiceKind.Sales ? "دریافتنی" : "پرداختنی")</td>
                             <td class="warning-text">@Money(item.Remaining)</td>
                         </tr>
@@ -71,8 +71,9 @@
                 @foreach (var payment in Accounting.GetPayments())
                 {
                     <tr>
-                        <td>@payment.Number</td><td>@payment.Date</td><td>@payment.InvoiceNumber</td>
-                        <td>@payment.ContactName</td>
+                        <td>@payment.Number</td><td>@payment.Date</td>
+                        <td>@payment.Invoice.Value.Number</td>
+                        <td>@payment.Invoice.Value.Contact.Value.Name</td>
                         <td>@(payment.Method == PaymentMethod.Cash ? "نقدی" : "بانک")</td>
                         <td>@Money(payment.Amount)</td><td>@payment.Reference</td>
                     </tr>

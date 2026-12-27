@@ -27,7 +27,8 @@
                         <strong>@EventName(item.Kind)</strong>
                         <time>@item.CreatedUtc</time>
                     </summary>
-                    <pre>@item.Payload</pre>
+                    <p>@item.Summary</p>
+                    <small>شناسه رکورد: @item.EntityId</small>
                 </details>
             }
         </div>
@@ -35,7 +36,7 @@
 </section>
 
 <div class="notice">
-    رویدادهای این صفحه برای بررسی سابقه‌اند. تا زمانی که ابزار ابطال یا سند معکوس اضافه نشده است، داده‌های فایل رویداد را دستی تغییر ندهید.
+    این دفتر فقط شرح عملیات و شناسه رکورد را ثبت می‌کند؛ منبع اصلی داده‌ها جدول‌های حسابداری و روابط آن‌ها هستند.
 </div>
 
 @code {
