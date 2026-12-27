@@ -27,6 +27,9 @@ public sealed class AccountingStore
     private readonly string _dataDirectory;
     private long _lastAuditId;
 
+    // Shared by service mutations, audit writes and backup snapshots.
+    internal object SyncRoot => _gate;
+
     public Table<Contact, string> Contacts { get; }
     public Table<Product, string> Products { get; }
     public Table<Invoice, string> Invoices { get; }
@@ -124,7 +127,11 @@ public sealed class AccountingStore
         }
     }
 
-    public IReadOnlyList<AccountingEvent> ReadAll() => ReadValues(AuditEvents);
+    public IReadOnlyList<AccountingEvent> ReadAll()
+    {
+        lock (_gate)
+            return ReadValues(AuditEvents);
+    }
 
     private static T[] ReadValues<T, TKey>(Table<T, TKey> table)
         where TKey : IComparable<TKey>

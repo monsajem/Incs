@@ -19,8 +19,8 @@ public sealed class Contact
     public string Notes = "";
     public bool IsActive = true;
 
-    public PartOfTable<Invoice, string> Invoices;
-    public PartOfTable<JournalLine, string> JournalLines;
+    public PartOfTable<Invoice, string> Invoices = null!;
+    public PartOfTable<JournalLine, string> JournalLines = null!;
 }
 
 public sealed class Product
@@ -35,7 +35,7 @@ public sealed class Product
     public decimal AverageCost;
     public bool IsActive = true;
 
-    public PartOfTable<InvoiceLine, string> InvoiceLines;
+    public PartOfTable<InvoiceLine, string> InvoiceLines = null!;
 }
 
 // Input-only types; these are never stored as table records.
@@ -72,9 +72,9 @@ public sealed class Invoice
     public decimal Discount;
     public decimal Total;
 
-    public PartOfTable<InvoiceLine, string> Lines;
-    public PartOfTable<Payment, string> Payments;
-    public PartOfTable<JournalEntry, string> JournalEntries;
+    public PartOfTable<InvoiceLine, string> Lines = null!;
+    public PartOfTable<Payment, string> Payments = null!;
+    public PartOfTable<JournalEntry, string> JournalEntries = null!;
 }
 
 public sealed class Payment
@@ -122,7 +122,7 @@ public sealed class JournalEntry
     public decimal TotalDebit;
     public decimal TotalCredit;
 
-    public PartOfTable<JournalLine, string> Lines;
+    public PartOfTable<JournalLine, string> Lines = null!;
     public PartOfTable<Invoice, string>.RelationItem Invoice;
     public PartOfTable<Payment, string>.RelationItem Payment;
 }

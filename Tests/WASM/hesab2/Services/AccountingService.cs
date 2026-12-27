@@ -19,10 +19,14 @@ public sealed class AccountingService
         new() { Code = "6101", Name = "هزینه‌های عمومی", Category = "هزینه", NormalDebit = true }
     };
 
-    private readonly object _gate = new();
+    private readonly object _gate;
     private readonly AccountingStore _store;
 
-    public AccountingService(AccountingStore store) => _store = store;
+    public AccountingService(AccountingStore store)
+    {
+        _store = store;
+        _gate = store.SyncRoot;
+    }
 
     private static T[] ReadAll<T, TKey>(Table<T, TKey> table)
         where TKey : IComparable<TKey>
@@ -664,8 +668,8 @@ public sealed class AccountingService
         string description,
         string source,
         IEnumerable<JournalLineInput> lineInputs,
-        string invoiceId = null,
-        string paymentId = null)
+        string? invoiceId = null,
+        string? paymentId = null)
     {
         var lines = lineInputs?.ToArray() ?? Array.Empty<JournalLineInput>();
         var debit = lines.Sum(item => item.Debit);
