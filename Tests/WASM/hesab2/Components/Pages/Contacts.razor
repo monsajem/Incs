@@ -1,0 +1,122 @@
+@page "/contacts"
+@inject AccountingService Accounting
+
+<PageTitle>اشخاص و طرف‌حساب‌ها</PageTitle>
+
+<div class="page-heading">
+    <div><span class="eyebrow">اطلاعات پایه</span><h1>اشخاص و طرف‌حساب‌ها</h1><p>مشتری، تأمین‌کننده و اشخاصی که هر دو نقش را دارند</p></div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_message)) { <div class="message">@_message</div> }
+@if (!string.IsNullOrWhiteSpace(_error)) { <div class="message error">@_error</div> }
+
+<div class="content-grid wide-left">
+    <section class="panel">
+        <div class="panel-heading"><div><h2>فهرست اشخاص</h2><p>مانده دریافتنی و پرداختنی هر طرف‌حساب</p></div></div>
+        <input class="search-input" placeholder="جست‌وجو بر اساس نام یا کد..." @bind="_search" />
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>کد</th><th>نام</th><th>نوع</th><th>تلفن</th><th>دریافتنی</th><th>پرداختنی</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var row in FilteredBalances)
+                    {
+                        <tr>
+                            <td>@row.Contact.Code</td>
+                            <td>@row.Contact.Name</td>
+                            <td>@KindName(row.Contact.Kind)</td>
+                            <td>@row.Contact.Phone</td>
+                            <td>@Money(row.Receivable)</td>
+                            <td>@Money(row.Payable)</td>
+                            <td><button class="link-button" @onclick="() => Edit(row.Contact)">ویرایش</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (FilteredBalances.Count == 0) { <p class="empty-state">هنوز طرف‌حسابی ثبت نشده است.</p> }
+    </section>
+
+    <section class="panel form-panel">
+        <div class="panel-heading"><div><h2>@(_editing ? "ویرایش شخص" : "شخص جدید")</h2><p>اطلاعات پایه و راه‌های تماس</p></div></div>
+        <form @onsubmit="Save" @onsubmit:preventDefault>
+            <label>کد شخص<input @bind="_draft.Code" required /></label>
+            <label>نام و نام خانوادگی / عنوان کسب‌وکار<input @bind="_draft.Name" required /></label>
+            <label>نوع طرف‌حساب
+                <select @bind="_draft.Kind">
+                    <option value="@ContactKind.Customer">مشتری</option>
+                    <option value="@ContactKind.Supplier">تأمین‌کننده</option>
+                    <option value="@ContactKind.Both">مشتری و تأمین‌کننده</option>
+                </select>
+            </label>
+            <label>تلفن<input @bind="_draft.Phone" /></label>
+            <label>نشانی<textarea @bind="_draft.Address" rows="2"></textarea></label>
+            <label>یادداشت<textarea @bind="_draft.Notes" rows="2"></textarea></label>
+            <div class="form-actions">
+                <button class="primary-button" type="submit">ذخیره شخص</button>
+                <button class="secondary-button" type="button" @onclick="Reset">فرم جدید</button>
+            </div>
+        </form>
+    </section>
+</div>
+
+@code {
+    private Contact _draft = NewDraft();
+    private bool _editing;
+    private string _search = "";
+    private string _message = "";
+    private string _error = "";
+
+    private List<ContactBalance> FilteredBalances => Accounting.GetContactBalances()
+        .Where(row => string.IsNullOrWhiteSpace(_search) ||
+            row.Contact.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            row.Contact.Code.Contains(_search, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    private void Save()
+    {
+        try
+        {
+            Accounting.SaveContact(_draft);
+            _message = "اطلاعات شخص ذخیره شد.";
+            _error = "";
+            Reset();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _message = "";
+        }
+    }
+
+    private void Edit(Contact contact)
+    {
+        _draft = new Contact
+        {
+            Id = contact.Id,
+            Code = contact.Code,
+            Name = contact.Name,
+            Kind = contact.Kind,
+            Phone = contact.Phone,
+            Address = contact.Address,
+            Notes = contact.Notes
+        };
+        _editing = true;
+        _message = "";
+        _error = "";
+    }
+
+    private void Reset()
+    {
+        _draft = NewDraft();
+        _editing = false;
+    }
+
+    private static Contact NewDraft() => new() { Kind = ContactKind.Customer };
+    private static string KindName(ContactKind kind) => kind switch
+    {
+        ContactKind.Customer => "مشتری",
+        ContactKind.Supplier => "تأمین‌کننده",
+        _ => "هر دو"
+    };
+    private static string Money(decimal value) => value.ToString("N0", CultureInfo.GetCultureInfo("fa-IR"));
+}
