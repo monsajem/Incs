@@ -23,7 +23,7 @@ app.UseStaticFiles();
 app.UseAntiforgery();
 
 app.MapGet("/backup", (AccountingStore store) =>
-    Results.File(store.ReadBackup(), "application/octet-stream",
+    Results.File(store.ReadBackup(), "application/zip",
         $"hesab2-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}.bin"));
 
 app.MapRazorComponents<App>()
