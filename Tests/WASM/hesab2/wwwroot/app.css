@@ -144,3 +144,17 @@ tfoot th { background: #f4f8fa; color: #263b51; }
     .panel { padding: 14px; }
     .backup-link { font-size: 10px; padding: 7px 9px; }
 }
+
+.audit-count { color: #64788e; font-size: 11px; }
+.audit-list { display: grid; gap: 8px; }
+.audit-item { border: 1px solid #e8edf3; border-radius: 9px; padding: 10px 12px; }
+.audit-item summary { display: flex; align-items: center; gap: 14px; cursor: pointer; list-style: none; }
+.audit-item summary::-webkit-details-marker { display: none; }
+.audit-id { color: #178f7c; font-size: 10px; font-weight: 700; }
+.audit-item summary strong { color: #35465e; font-size: 11px; }
+.audit-item summary time { margin-right: auto; color: #94a0ae; font-size: 10px; direction: ltr; }
+.audit-item pre {
+    direction: ltr; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere;
+    color: #4c5f76; background: #f7f9fb; border-radius: 7px; padding: 11px;
+    font: 10px/1.8 Consolas, monospace; max-height: 360px; overflow: auto;
+}
