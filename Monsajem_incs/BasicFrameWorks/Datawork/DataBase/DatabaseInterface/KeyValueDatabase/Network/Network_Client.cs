@@ -204,8 +204,8 @@ namespace Monsajem_Incs.Database.Base
                 if (Table.UpdateAble.UpdateCode > ServerLastUpCode)
                 {
                     // Reconcile the current local keys against the full server snapshot.
-                    foreach (var MyUpCode in Table.UpdateAble.UpdateCodes)
-                        _ = ShouldDelete.BinaryInsert(MyUpCode.Key);
+                    for (int i = 0; i < Table.UpdateAble.UpdateCodes.Length; i++)
+                        _ = ShouldDelete.BinaryInsert(Table.UpdateAble.UpdateCodes[i].Key);
 
                     Table.UpdateAble.Clear();
                     StartPos = 0;
