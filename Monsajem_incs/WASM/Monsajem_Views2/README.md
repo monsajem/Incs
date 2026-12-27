@@ -27,6 +27,7 @@ Assume a registered Monsajem table named `products` and a model:
 
 Build and mount its UI:
 
+    using System;
     using Monsajem_Incs.Views2;
 
     var host = new ViewHost(appMainElement);
@@ -43,7 +44,7 @@ Build and mount its UI:
 
     host.Show(productView);
 
-The view has an automatic default search over configured fields when `Search(...)` is omitted.
+The view has an automatic default search over configured fields when `Search(...)` is omitted. Basic styling and responsive layout are included; no extra CSS file is required.
 
 ## Relation / PartOfTable
 
