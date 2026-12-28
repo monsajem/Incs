@@ -30,6 +30,21 @@ namespace QueryableTests
             return true;
         }
 
+        private static void AssertThrows<ExceptionType>(Action Action, string Message)
+            where ExceptionType : Exception
+        {
+            try
+            {
+                Action();
+            }
+            catch (ExceptionType)
+            {
+                return;
+            }
+
+            throw new Exception(Message);
+        }
+
         private static void Main()
         {
             TestArrayQueryable();
@@ -222,6 +237,19 @@ namespace QueryableTests
                 "Mixed-predicate query returned an incorrect result.");
             Assert(PredicateCalls == 8,
                 "Index optimization skipped evaluations of a mixed predicate.");
+
+            // MakeKey tables share the primary Items array but have their own
+            // sorted key positions and no key-to-primary-position map.
+            var Secondary = Table.MakeKey<Product, int>(Value => Value.Id % 2);
+            AssertThrows<NotSupportedException>(
+                () => Secondary.AsQueryable(),
+                "Secondary-index AsQueryable must reject an unsafe scan.");
+            AssertThrows<NotSupportedException>(
+                () => Secondary.AsValueQueryable(),
+                "Secondary-index AsValueQueryable must reject an unsafe scan.");
+            AssertThrows<NotSupportedException>(
+                () => Secondary.AsQueryable(Value => Value.Id),
+                "Secondary-index indexed AsQueryable must reject an unsafe scan.");
         }
     }
 }

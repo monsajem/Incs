@@ -119,7 +119,10 @@ constructors accept `Func<TValue, TKey>` and do not retain an expression tree.
 The range optimizer is deliberately conservative: it only recognizes a
 single-use query root, a simple member selector, and predicates made entirely
 of built-in equality/range comparisons joined by `&&`, with literal bounds.
-Captured variables, method calls, mixed predicates, reused roots (such as
-self-joins), and secondary-index tables use normal table enumeration to
-preserve query semantics.
+Captured variables, method calls, mixed predicates, and reused roots (such as
+self-joins) use normal table enumeration to preserve query semantics.
+Secondary-index tables created by `MakeKey` are rejected with
+`NotSupportedException`: their sorted index positions are not mapped back
+to the primary record positions in the shared `BasicActions.Items` array.
+Primary tables and `PartOfTable` subsets remain supported.
 

@@ -15,6 +15,8 @@ namespace Monsajem_Incs.Database.Base
         /// </summary>
         public IQueryable<ValueInfo> AsQueryable()
         {
+            EnsureQueryableSourceSupported();
+
             return ArrayQueryableExtensions.Create<ValueInfo>(
                 _ => EnumerateQueryInfos());
         }
@@ -25,6 +27,8 @@ namespace Monsajem_Incs.Database.Base
         /// </summary>
         public IQueryable<ValueType> AsValueQueryable()
         {
+            EnsureQueryableSourceSupported();
+
             return ArrayQueryableExtensions.Create<ValueType>(
                 _ => EnumerateQueryValues());
         }
@@ -41,6 +45,8 @@ namespace Monsajem_Incs.Database.Base
             if (KeySelector == null)
                 throw new ArgumentNullException(nameof(KeySelector));
 
+            EnsureQueryableSourceSupported();
+
             // The root query is captured so the optimizer can distinguish it
             // from other IQueryable sources in joins and nested expressions.
             IQueryable<ValueType> RootQuery = null;
@@ -53,6 +59,17 @@ namespace Monsajem_Incs.Database.Base
 
             RootQuery = Query;
             return Query;
+        }
+
+        private void EnsureQueryableSourceSupported()
+        {
+            // MakeKey creates another sorted key array over the same
+            // BasicActions.Items collection. Its key positions are not
+            // mapped back to primary-record positions, so Table.GetItem and
+            // the existing enumerator cannot safely materialize those rows.
+            if (KeyPos != 0)
+                throw new NotSupportedException(
+                    "IQueryable enumeration of a secondary-key table is not supported because it has no primary-record position map.");
         }
 
         private IEnumerable<ValueInfo> EnumerateQueryInfos()
