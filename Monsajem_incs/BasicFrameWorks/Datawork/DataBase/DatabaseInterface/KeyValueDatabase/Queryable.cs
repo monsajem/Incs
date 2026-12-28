@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace Monsajem_Incs.Database.Base
 {
@@ -393,16 +394,14 @@ namespace Monsajem_Incs.Database.Base
             Expression Value,
             ParameterExpression Parameter)
         {
-            var HasMember = false;
-
-            while (Value is MemberExpression Member &&
-                Member.Expression != null)
-            {
-                HasMember = true;
-                Value = Member.Expression;
-            }
-
-            return HasMember && ReferenceEquals(Value, Parameter);
+            // Only a direct instance field is eligible for range pushdown.
+            // Properties may execute arbitrary getter code (including side
+            // effects or exceptions), and nested member paths may dereference
+            // null intermediate objects. Skipping rows would then change the
+            // observable behavior of the original Where predicate.
+            return Value is MemberExpression Member &&
+                Member.Member is FieldInfo &&
+                ReferenceEquals(Member.Expression, Parameter);
         }
 
         private static Expression RemoveConversions(Expression Value)
