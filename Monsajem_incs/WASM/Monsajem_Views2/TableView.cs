@@ -294,7 +294,10 @@ namespace Monsajem_Incs.Views2
                 {
                     if (editing)
                     {
-                        _table.Update(key, old => ApplyInputs(old, inputs));
+                        _table.Update(key, old =>
+                        {
+                            return ApplyInputs(old, inputs);
+                        });
                     }
                     else
                     {
@@ -426,8 +429,8 @@ namespace Monsajem_Incs.Views2
 
         private static void EnsureWritable(MemberInfo member)
         {
-            if (member is FieldInfo field && field.IsInitOnly)
-                throw new ArgumentException($"Field '{member.Name}' is readonly.");
+            if (member is FieldInfo field && (field.IsInitOnly || field.IsLiteral))
+                throw new ArgumentException($"Field '{member.Name}' is readonly or constant.");
 
             if (member is PropertyInfo property &&
                 (property.SetMethod == null || !property.SetMethod.IsPublic || property.GetIndexParameters().Length != 0))
