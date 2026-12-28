@@ -84,9 +84,7 @@ Pass the relation table itself, not a copied list:
 
     host.Show(detailView);
 
-Insertion and editing are executed against that `PartOfTable` instance. By default, the delete button calls `Ignore(key)`, so it removes the item from the relation/subset without deleting the parent record. This is intentional: `PartOfTable` is a view over the parent table, not a separately owned collection.
-
-Only when you explicitly call `.DeleteUnderlyingRecord()` will the delete button remove the record from the parent table. Use that option carefully. The view does not create duplicate collections or keep a second copy of the records.
+Insertion, editing, and deletion are executed against that `PartOfTable` instance using Monsajem's native table operations. In particular, `PartOfTable.Delete(key)` forwards its deletion events to the parent table: the underlying record is deleted from the parent, and the subset membership is then cleaned up through `Ignore(key)`. The view preserves this behavior and does not replace deletion with a membership-only operation.
 
 ## Supported field mapping
 
