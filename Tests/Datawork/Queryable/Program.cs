@@ -152,7 +152,7 @@ namespace QueryableTests
                 "Table AsValueQueryable full-scan query returned an incorrect result.");
 
             var Part = Table.GetItems(new[] { 2, 4, 6 });
-            var PartResult = Part.AsQueryable()
+            var PartResult = Part.AsValueQueryable()
                 .Select(Value => Value.Id)
                 .OrderBy(Value => Value)
                 .ToArray();
