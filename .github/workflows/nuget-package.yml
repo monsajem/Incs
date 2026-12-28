@@ -37,6 +37,9 @@ jobs:
       - name: Build
         run: dotnet build Monsajem_incs/Monsajem_incs.csproj --configuration Release --no-restore
 
+      - name: Run IQueryable tests
+        run: dotnet run --project Tests/Datawork/Queryable/Queryable.csproj --configuration Release
+
       - name: Pack
         shell: bash
         run: |

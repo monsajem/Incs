@@ -89,3 +89,40 @@ Use these hooks for validation, auditing, relation management, or application-le
 - KeyValueDB: additional table/storage backends.
 - Register: persistent register abstractions for metadata and supporting values.
 - CDN: update-code-based distribution and synchronization.
+
+
+## IQueryable
+
+`Table<TValue, TKey>.AsQueryable()` provides an expression-backed
+`IQueryable<Table<TValue, TKey>.ValueInfo>`, preserving the element type
+already exposed by the table's `IEnumerable<ValueInfo>` contract.
+`AsValueQueryable()` is the additive entry point for querying `TValue`
+directly. The explicit indexed overload `AsQueryable(Expression<Func<TValue,
+TKey>>)` also returns `IQueryable<TValue>`.
+
+For direct value queries, use `AsValueQueryable()`. For primary-index range
+seeking, use the explicit selector overload:
+
+```csharp
+var query = products
+    .AsQueryable(product => product.Id)
+    .Where(product => product.Id >= 100 && product.Id < 500);
+```
+
+The no-argument call `products.AsQueryable()` continues to expose
+`ValueInfo`, just as the previous LINQ `AsQueryable` extension did. For
+example, access the record through `item.Value`.
+
+The selector supplied to this overload must exactly describe the table's
+primary `GetKey` function. It is an explicit assertion because existing
+constructors accept `Func<TValue, TKey>` and do not retain an expression tree.
+The range optimizer is deliberately conservative: it only recognizes a
+single-use query root, a simple member selector, and predicates made entirely
+of built-in equality/range comparisons joined by `&&`, with literal bounds.
+Captured variables, method calls, mixed predicates, and reused roots (such as
+self-joins) use normal table enumeration to preserve query semantics.
+Secondary-index tables created by `MakeKey` are rejected with
+`NotSupportedException`: their sorted index positions are not mapped back
+to the primary record positions in the shared `BasicActions.Items` array.
+Primary tables and `PartOfTable` subsets whose ultimate parent is a primary table remain supported.
+
