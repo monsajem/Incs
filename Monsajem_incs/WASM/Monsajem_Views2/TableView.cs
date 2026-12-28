@@ -391,11 +391,15 @@ namespace Monsajem_Incs.Views2
 
             var confirmation = Element("div", "mv2-confirm");
             var text = Element("span", "mv2-confirm-text");
-            text.TextContent = "این مورد حذف شود؟";
+            var isPartOfTable = _table is PartOfTable<ValueType, KeyType>;
+            text.TextContent = isPartOfTable
+                ? "این عملیات رکورد را از جدول اصلی هم حذف می‌کند؛ فقط ارتباط را جدا نمی‌کند. ادامه می‌دهید؟"
+                : "این مورد حذف شود؟";
             confirmation.AppendChild(text);
 
             var actions = Element("div", "mv2-actions");
-            actions.AppendChild(Button("بله، حذف شود", () =>
+            actions.AppendChild(Button(
+                isPartOfTable ? "بله، رکورد اصلی حذف شود" : "بله، حذف شود", () =>
             {
                 try
                 {
