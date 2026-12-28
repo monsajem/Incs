@@ -228,6 +228,12 @@ namespace Monsajem_Incs.Collection.Array.Base
             if (Node.Method.DeclaringType != typeof(Queryable))
                 return base.VisitMethodCall(Node);
 
+            // AsQueryable wraps an IEnumerable in an EnumerableQuery. It has
+            // no Enumerable counterpart, and retaining the call is important
+            // when a projection intentionally returns IQueryable<T>.
+            if (Node.Method.Name == nameof(Queryable.AsQueryable))
+                return base.VisitMethodCall(Node);
+
             var Arguments = new Expression[Node.Arguments.Count];
 
             for (int i = 0; i < Arguments.Length; i++)
