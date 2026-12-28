@@ -13,7 +13,17 @@ namespace Monsajem_Incs.Database.Base
         /// Creates a deferred IQueryable over the values of this table.
         /// The table's existing ValueInfo and IEnumerable APIs are not changed.
         /// </summary>
-        public IQueryable<ValueType> AsQueryable()
+        public IQueryable<ValueInfo> AsQueryable()
+        {
+            return ArrayQueryableExtensions.Create<ValueInfo>(
+                _ => EnumerateQueryInfos());
+        }
+
+        /// <summary>
+        /// Creates a deferred IQueryable over the table values rather than
+        /// the ValueInfo objects exposed by the table's existing enumerator.
+        /// </summary>
+        public IQueryable<ValueType> AsValueQueryable()
         {
             return ArrayQueryableExtensions.Create<ValueType>(
                 _ => EnumerateQueryValues());
@@ -43,6 +53,12 @@ namespace Monsajem_Incs.Database.Base
 
             RootQuery = Query;
             return Query;
+        }
+
+        private IEnumerable<ValueInfo> EnumerateQueryInfos()
+        {
+            foreach (var Item in this)
+                yield return Item;
         }
 
         private IEnumerable<ValueType> EnumerateQueryValues()
@@ -369,6 +385,7 @@ namespace Monsajem_Incs.Database.Base
         private static Expression RemoveConversions(Expression Value)
         {
             while (Value is UnaryExpression Unary &&
+                Unary.Method == null &&
                 (Unary.NodeType == ExpressionType.Convert ||
                  Unary.NodeType == ExpressionType.ConvertChecked))
                 Value = Unary.Operand;

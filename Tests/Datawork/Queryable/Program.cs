@@ -133,13 +133,23 @@ namespace QueryableTests
             Assert(RangeResult.SequenceEqual(new[] { 6, 5, 4, 3 }),
                 "Table IQueryable index-range query returned an incorrect result.");
 
-            var FullScanResult = Table.AsQueryable()
+            // The no-argument method keeps the type produced by the table's
+            // pre-existing IEnumerable<ValueInfo> contract.
+            var InfoResult = Table.AsQueryable()
+                .Where(Info => Info.Value.Id > 6)
+                .Select(Info => Info.Value.Id)
+                .ToArray();
+
+            Assert(InfoResult.SequenceEqual(new[] { 7, 8 }),
+                "Table AsQueryable changed the existing ValueInfo element type.");
+
+            var FullScanResult = Table.AsValueQueryable()
                 .Where(Value => Value.Name.EndsWith("8"))
                 .Select(Value => Value.Id)
                 .Single();
 
             Assert(FullScanResult == 8,
-                "Table IQueryable full-scan query returned an incorrect result.");
+                "Table AsValueQueryable full-scan query returned an incorrect result.");
 
             var Part = Table.GetItems(new[] { 2, 4, 6 });
             var PartResult = Part.AsQueryable()
