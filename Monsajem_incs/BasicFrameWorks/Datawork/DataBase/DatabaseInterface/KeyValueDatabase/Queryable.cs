@@ -10,8 +10,8 @@ namespace Monsajem_Incs.Database.Base
         where KeyType : IComparable<KeyType>
     {
         /// <summary>
-        /// Creates a deferred IQueryable over the values of this table.
-        /// The table's existing ValueInfo and IEnumerable APIs are not changed.
+        /// Creates a deferred IQueryable over ValueInfo records, preserving
+        /// the element type exposed by the table's existing IEnumerable API.
         /// </summary>
         public IQueryable<ValueInfo> AsQueryable()
         {
