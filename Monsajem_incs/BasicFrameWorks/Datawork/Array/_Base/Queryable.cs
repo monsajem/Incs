@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Monsajem_Incs.Collection.Array.Base
 {
@@ -71,15 +73,18 @@ namespace Monsajem_Incs.Collection.Array.Base
     }
 
     /// <summary>
-    /// Executes Queryable expression trees as streaming Enumerable pipelines
-    /// over the source supplied by the array or table provider.
+    /// Executes Queryable expression trees as composed Enumerable pipelines.
     /// </summary>
     internal sealed class MonsajemQueryProvider<SourceType> : IQueryProvider
     {
         private readonly Func<Expression, IEnumerable<SourceType>> SourceFactory;
 
-        private readonly ConcurrentDictionary<(Expression Expression, Type ResultType), Delegate>
-            CompiledQueries = new();
+        // A normal dictionary keyed by Expression would retain every ad-hoc
+        // query for as long as the root provider lives. Weak expression keys
+        // allow one-off query trees and their compiled delegates to be collected.
+        private readonly ConditionalWeakTable<
+            Expression,
+            ConcurrentDictionary<Type, Lazy<Delegate>>> CompiledQueries = new();
 
         public MonsajemQueryProvider(
             Func<Expression, IEnumerable<SourceType>> SourceFactory)
@@ -127,28 +132,35 @@ namespace Monsajem_Incs.Collection.Array.Base
             if (QueryExpression == null)
                 throw new ArgumentNullException(nameof(QueryExpression));
 
-            var CacheKey = (Expression: QueryExpression, ResultType: typeof(ResultType));
-            var Compiled = (Func<ResultType>)CompiledQueries.GetOrAdd(
-                CacheKey,
-                Key =>
-                {
-                    var Visitor = new QueryableToEnumerableVisitor<SourceType>(
-                        this,
-                        SourceFactory,
-                        Key.Expression);
+            var Cache = CompiledQueries.GetValue(
+                QueryExpression,
+                _ => new ConcurrentDictionary<Type, Lazy<Delegate>>());
 
-                    var Body = Visitor.Visit(Key.Expression);
-                    if (Body.Type != typeof(ResultType))
-                        Body = System.Linq.Expressions.Expression.Convert(
-                            Body,
-                            typeof(ResultType));
+            var Compiled = Cache.GetOrAdd(
+                typeof(ResultType),
+                _ => new Lazy<Delegate>(
+                    () => CompileQuery<ResultType>(QueryExpression),
+                    LazyThreadSafetyMode.ExecutionAndPublication));
 
-                    return System.Linq.Expressions.Expression
-                        .Lambda<Func<ResultType>>(Body)
-                        .Compile();
-                });
+            return ((Func<ResultType>)Compiled.Value)();
+        }
 
-            return Compiled();
+        private Func<ResultType> CompileQuery<ResultType>(Expression QueryExpression)
+        {
+            var Visitor = new QueryableToEnumerableVisitor<SourceType>(
+                this,
+                SourceFactory,
+                QueryExpression);
+
+            var Body = Visitor.Visit(QueryExpression);
+            if (Body.Type != typeof(ResultType))
+                Body = System.Linq.Expressions.Expression.Convert(
+                    Body,
+                    typeof(ResultType));
+
+            return System.Linq.Expressions.Expression
+                .Lambda<Func<ResultType>>(Body)
+                .Compile();
         }
 
         private static Type GetElementType(Type QueryType)

@@ -16,10 +16,18 @@ namespace QueryableTests
 
     internal static class Program
     {
+        private static int PredicateCalls;
+
         private static void Assert(bool Condition, string Message)
         {
             if (!Condition)
                 throw new Exception(Message);
+        }
+
+        private static bool CountPredicateCall(int Value)
+        {
+            PredicateCalls++;
+            return true;
         }
 
         private static void Main()
@@ -27,6 +35,7 @@ namespace QueryableTests
             TestArrayQueryable();
             TestPointerArrayQueryable();
             TestTableQueryable();
+            TestTableQuerySafety();
             Console.WriteLine("All IQueryable tests passed.");
         }
 
@@ -47,6 +56,14 @@ namespace QueryableTests
 
             var Count = Source.AsQueryable().Count(Value => Value > 4);
             Assert(Count == 4, "IArray IQueryable Count returned an incorrect result.");
+
+            var Ordered = Source.AsQueryable()
+                .OrderBy(Value => Value % 3)
+                .ThenByDescending(Value => Value)
+                .ToArray();
+
+            Assert(Ordered.SequenceEqual(new[] { 6, 3, 7, 4, 1, 8, 5, 2 }),
+                "IArray IQueryable OrderBy/ThenBy returned an incorrect result.");
         }
 
         private static void TestPointerArrayQueryable()
@@ -72,12 +89,12 @@ namespace QueryableTests
                 "IPointerArray IQueryable pipeline returned an incorrect result.");
         }
 
-        private static void TestTableQueryable()
+        private static Table<Product, int> CreateProductTable()
         {
             var StoredItems = new List<(Product Value, ulong UpdateCode)>();
-            Monsajem_Incs.Collection.Array.Base.DynamicArray<(Product Value, ulong UpdateCode)> Items = null;
+            var Items = new Monsajem_Incs.Collection.Array.Base.DynamicArray<
+                (Product Value, ulong UpdateCode)>();
 
-            Items = new Monsajem_Incs.Collection.Array.Base.DynamicArray<(Product Value, ulong UpdateCode)>();
             Items._GetItem = Position => StoredItems[Position];
             Items._SetItem = (Position, Value) => StoredItems[Position] = Value;
             Items._DeleteByPosition = Position =>
@@ -99,6 +116,13 @@ namespace QueryableTests
 
             for (int i = 1; i <= 8; i++)
                 Table.Insert(new Product { Id = i, Name = "Product " + i });
+
+            return Table;
+        }
+
+        private static void TestTableQueryable()
+        {
+            var Table = CreateProductTable();
 
             var RangeResult = Table.AsQueryable(Value => Value.Id)
                 .Where(Value => Value.Id >= 3 && Value.Id < 7)
@@ -125,6 +149,54 @@ namespace QueryableTests
 
             Assert(PartResult.SequenceEqual(new[] { 2, 4, 6 }),
                 "PartOfTable IQueryable query returned an incorrect result.");
+        }
+
+        private static void TestTableQuerySafety()
+        {
+            var Table = CreateProductTable();
+
+            // The same IQueryable root is used twice. The outer range predicate
+            // must not be applied to the inner side of this self-join.
+            var Root = Table.AsQueryable(Value => Value.Id);
+            var SelfJoin = Root
+                .Where(Value => Value.Id >= 3 && Value.Id <= 4)
+                .Join(
+                    Root,
+                    Outer => Outer.Id % 2,
+                    Inner => Inner.Id % 2,
+                    (Outer, Inner) => Inner.Id)
+                .OrderBy(Value => Value)
+                .ToArray();
+
+            Assert(SelfJoin.SequenceEqual(new[] { 1, 2, 3, 4, 5, 6, 7, 8 }),
+                "A range predicate was incorrectly applied to both sides of a self-join.");
+
+            // A captured variable is deliberately changed after GetEnumerator.
+            // Index planning must not freeze its old value and omit valid rows.
+            var MinimumId = 10;
+            var CapturedQuery = Table.AsQueryable(Value => Value.Id)
+                .Where(Value => Value.Id >= MinimumId)
+                .Select(Value => Value.Id);
+
+            using (var Reader = CapturedQuery.GetEnumerator())
+            {
+                MinimumId = 3;
+                Assert(Reader.MoveNext() && Reader.Current == 3,
+                    "Index planning froze a captured variable before enumeration.");
+            }
+
+            // An unsupported side-effecting term must not be skipped by
+            // extracting only the key comparison from an && predicate.
+            PredicateCalls = 0;
+            var SideEffectQuery = Table.AsQueryable(Value => Value.Id)
+                .Where(Value => CountPredicateCall(Value.Id) && Value.Id >= 3)
+                .Select(Value => Value.Id)
+                .ToArray();
+
+            Assert(SideEffectQuery.SequenceEqual(new[] { 3, 4, 5, 6, 7, 8 }),
+                "Mixed-predicate query returned an incorrect result.");
+            Assert(PredicateCalls == 8,
+                "Index optimization skipped evaluations of a mixed predicate.");
         }
     }
 }

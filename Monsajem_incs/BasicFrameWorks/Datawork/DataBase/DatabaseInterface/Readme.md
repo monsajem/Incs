@@ -108,9 +108,10 @@ var query = products
 The selector supplied to this overload must exactly describe the table's
 primary `GetKey` function. It is an explicit assertion because existing
 constructors accept `Func<TValue, TKey>` and do not retain an expression tree.
-The range optimizer currently recognizes direct-root `Where` predicates
-containing built-in equality/range comparisons combined with `&&`. Other
-queries remain correct and use normal streaming enumeration. Secondary-index
-tables do not use this range path because their current shared storage does
-not expose a primary-record position map.
+The range optimizer is deliberately conservative: it only recognizes a
+single-use query root, a simple member selector, and predicates made entirely
+of built-in equality/range comparisons joined by `&&`, with literal bounds.
+Captured variables, method calls, mixed predicates, reused roots (such as
+self-joins), and secondary-index tables use normal table enumeration to
+preserve query semantics.
 

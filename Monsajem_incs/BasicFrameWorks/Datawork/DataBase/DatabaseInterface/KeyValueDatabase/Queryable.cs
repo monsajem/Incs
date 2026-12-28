@@ -20,9 +20,10 @@ namespace Monsajem_Incs.Database.Base
         }
 
         /// <summary>
-        /// Creates a deferred IQueryable and enables range seeks when the
-        /// supplied selector exactly describes this table's primary key.
-        /// The original GetKey Func is not inspected or replaced.
+        /// Creates a deferred IQueryable and may use a range seek on the
+        /// primary index. KeySelector must describe the same key as GetKey.
+        /// Only a single-root, pure key-range predicate with literal bounds
+        /// is eligible; all other queries use normal table enumeration.
         /// </summary>
         public IQueryable<ValueType> AsQueryable(
             Expression<Func<ValueType, KeyType>> KeySelector)
@@ -30,8 +31,18 @@ namespace Monsajem_Incs.Database.Base
             if (KeySelector == null)
                 throw new ArgumentNullException(nameof(KeySelector));
 
-            return ArrayQueryableExtensions.Create<ValueType>(
-                QueryExpression => CreateIndexedQuerySource(QueryExpression, KeySelector));
+            // The root query is captured so the optimizer can distinguish it
+            // from other IQueryable sources in joins and nested expressions.
+            IQueryable<ValueType> RootQuery = null;
+
+            var Query = ArrayQueryableExtensions.Create<ValueType>(
+                QueryExpression => CreateIndexedQuerySource(
+                    QueryExpression,
+                    KeySelector,
+                    RootQuery));
+
+            RootQuery = Query;
+            return Query;
         }
 
         private IEnumerable<ValueType> EnumerateQueryValues()
@@ -42,9 +53,14 @@ namespace Monsajem_Incs.Database.Base
 
         private IEnumerable<ValueType> CreateIndexedQuerySource(
             Expression QueryExpression,
-            Expression<Func<ValueType, KeyType>> KeySelector)
+            Expression<Func<ValueType, KeyType>> KeySelector,
+            IQueryable<ValueType> RootQuery)
         {
-            if (!TryGetIndexedKeys(QueryExpression, KeySelector, out var Keys))
+            if (!TryGetIndexedKeys(
+                QueryExpression,
+                KeySelector,
+                RootQuery,
+                out var Keys))
                 return EnumerateQueryValues();
 
             return EnumerateQueryValues(Keys);
@@ -59,17 +75,30 @@ namespace Monsajem_Incs.Database.Base
         private bool TryGetIndexedKeys(
             Expression QueryExpression,
             Expression<Func<ValueType, KeyType>> KeySelector,
+            IQueryable<ValueType> RootQuery,
             out KeyType[] ResultKeys)
         {
             ResultKeys = Array.Empty<KeyType>();
 
-            // The primary key is position-aligned with BasicActions.Items.
-            // Secondary-index tables currently share Items without a
-            // primary-record position map, so they must use the safe scan path.
-            if (KeyPos != 0)
+            // Secondary-index tables share the base Items collection but do
+            // not expose a primary-record position map.
+            if (KeyPos != 0 || RootQuery == null)
                 return false;
 
-            var Predicate = FindRootWhere(QueryExpression);
+            // The same root may occur more than once (for example a self-join).
+            // Applying one root occurrence's bounds to all occurrences changes
+            // query results, so only optimize a unique root reference.
+            var RootCounter = new RootQueryReferenceCounter(RootQuery);
+            RootCounter.Visit(QueryExpression);
+            if (RootCounter.Count != 1)
+                return false;
+
+            if (!IsSimpleMemberPath(
+                RemoveConversions(KeySelector.Body),
+                KeySelector.Parameters[0]))
+                return false;
+
+            var Predicate = FindRootWhere(QueryExpression, RootQuery);
             if (Predicate == null ||
                 Predicate.Parameters.Count != 1 ||
                 Predicate.Parameters[0].Type != typeof(ValueType))
@@ -78,6 +107,10 @@ namespace Monsajem_Incs.Database.Base
             var Comparer = System.Collections.Generic.Comparer<KeyType>.Default;
             var Bounds = new QueryKeyBounds();
 
+            // Every predicate leaf must be a supported comparison against the
+            // indexed member. We do not extract just one part of a mixed
+            // predicate: doing so could skip side effects or exceptions from
+            // the remaining terms.
             if (!TryExtractQueryBounds(
                 Predicate.Body,
                 Predicate.Parameters[0],
@@ -91,8 +124,6 @@ namespace Monsajem_Incs.Database.Base
             {
                 var Keys = KeysInfo.Keys;
 
-                // Only use the index when its ordering matches the operators
-                // understood by this optimizer.
                 if (!ReferenceEquals(Keys.Comparer, Comparer))
                     return false;
 
@@ -115,7 +146,9 @@ namespace Monsajem_Incs.Database.Base
             return true;
         }
 
-        private static LambdaExpression FindRootWhere(Expression QueryExpression)
+        private static LambdaExpression FindRootWhere(
+            Expression QueryExpression,
+            IQueryable<ValueType> RootQuery)
         {
             if (!(QueryExpression is MethodCallExpression Call) ||
                 Call.Method.DeclaringType != typeof(Queryable) ||
@@ -123,7 +156,7 @@ namespace Monsajem_Incs.Database.Base
                 return null;
 
             if (Call.Method.Name == nameof(Queryable.Where) &&
-                IsRootQuery(Call.Arguments[0]))
+                IsRootQuery(Call.Arguments[0], RootQuery))
             {
                 var PredicateExpression = Call.Arguments[1];
                 if (PredicateExpression.NodeType == ExpressionType.Quote)
@@ -131,20 +164,17 @@ namespace Monsajem_Incs.Database.Base
                 return PredicateExpression as LambdaExpression;
             }
 
-            // Walk towards the root. Only a Where directly over the root is
-            // pushed into the index scan; this never moves a predicate across
-            // Skip, Take, Select, or another operator.
-            return FindRootWhere(Call.Arguments[0]);
+            // Only follow the first/source argument. Searching inner arguments
+            // could mistakenly apply another table's predicate to this table.
+            return FindRootWhere(Call.Arguments[0], RootQuery);
         }
 
-        private static bool IsRootQuery(Expression Source)
+        private static bool IsRootQuery(
+            Expression Source,
+            IQueryable<ValueType> RootQuery)
         {
-            if (!(Source is ConstantExpression Constant) ||
-                !(Constant.Value is IQueryable Query))
-                return false;
-
-            return Query.Expression is ConstantExpression Root &&
-                ReferenceEquals(Root.Value, Query);
+            return Source is ConstantExpression Constant &&
+                ReferenceEquals(Constant.Value, RootQuery);
         }
 
         private struct QueryKeyBounds
@@ -185,7 +215,7 @@ namespace Monsajem_Incs.Database.Base
                     Comparer,
                     ref Bounds);
 
-                return LeftFound || RightFound;
+                return LeftFound && RightFound;
             }
 
             if (!(Body is BinaryExpression Comparison) ||
@@ -211,7 +241,7 @@ namespace Monsajem_Incs.Database.Base
                 ? Comparison.Right
                 : Comparison.Left;
 
-            if (!TryReadKeyValue(ValueExpression, PredicateParameter, out var Value))
+            if (!TryReadLiteralKeyValue(ValueExpression, out var Value))
                 return false;
 
             var Operation = Comparison.NodeType;
@@ -317,18 +347,30 @@ namespace Monsajem_Incs.Database.Base
                 PredicateParameter,
                 SelectorParameter).Visit(Candidate);
 
-            Candidate = RemoveConversions(Candidate);
-            SelectorBody = RemoveConversions(SelectorBody);
-
             return ExpressionsAreEqual(Candidate, SelectorBody);
+        }
+
+        private static bool IsSimpleMemberPath(
+            Expression Value,
+            ParameterExpression Parameter)
+        {
+            var HasMember = false;
+
+            while (Value is MemberExpression Member &&
+                Member.Expression != null)
+            {
+                HasMember = true;
+                Value = Member.Expression;
+            }
+
+            return HasMember && ReferenceEquals(Value, Parameter);
         }
 
         private static Expression RemoveConversions(Expression Value)
         {
             while (Value is UnaryExpression Unary &&
                 (Unary.NodeType == ExpressionType.Convert ||
-                 Unary.NodeType == ExpressionType.ConvertChecked ||
-                 Unary.NodeType == ExpressionType.TypeAs))
+                 Unary.NodeType == ExpressionType.ConvertChecked))
                 Value = Unary.Operand;
 
             return Value;
@@ -355,38 +397,20 @@ namespace Monsajem_Incs.Database.Base
                     ExpressionsAreEqual(LeftMember.Expression, RightMember.Expression);
             }
 
-            if (Left is UnaryExpression LeftUnary &&
-                Right is UnaryExpression RightUnary)
-            {
-                return LeftUnary.Method == RightUnary.Method &&
-                    ExpressionsAreEqual(LeftUnary.Operand, RightUnary.Operand);
-            }
-
-            if (Left is BinaryExpression LeftBinary &&
-                Right is BinaryExpression RightBinary)
-            {
-                return LeftBinary.Method == RightBinary.Method &&
-                    ExpressionsAreEqual(LeftBinary.Left, RightBinary.Left) &&
-                    ExpressionsAreEqual(LeftBinary.Right, RightBinary.Right);
-            }
-
-            if (Left is ConstantExpression LeftConstant &&
-                Right is ConstantExpression RightConstant)
-                return object.Equals(LeftConstant.Value, RightConstant.Value);
-
-            return Left.ToString() == Right.ToString();
+            return false;
         }
 
-        private static bool TryReadKeyValue(
+        private static bool TryReadLiteralKeyValue(
             Expression ValueExpression,
-            ParameterExpression PredicateParameter,
             out KeyType Value)
         {
             Value = default;
 
-            var Finder = new ParameterFinder(PredicateParameter);
-            Finder.Visit(ValueExpression);
-            if (Finder.Found)
+            // Captured variables, property getters, and method calls are not
+            // constants. Reading them while planning the index range would
+            // freeze a value that the original LINQ predicate may read later.
+            var Literal = RemoveConversions(ValueExpression);
+            if (!(Literal is ConstantExpression))
                 return false;
 
             try
@@ -447,6 +471,26 @@ namespace Monsajem_Incs.Database.Base
             return Low;
         }
 
+        private sealed class RootQueryReferenceCounter : ExpressionVisitor
+        {
+            private readonly IQueryable<ValueType> RootQuery;
+
+            public RootQueryReferenceCounter(IQueryable<ValueType> RootQuery)
+            {
+                this.RootQuery = RootQuery;
+            }
+
+            public int Count { get; private set; }
+
+            protected override Expression VisitConstant(ConstantExpression Node)
+            {
+                if (ReferenceEquals(Node.Value, RootQuery))
+                    Count++;
+
+                return Node;
+            }
+        }
+
         private sealed class ReplaceParameterVisitor : ExpressionVisitor
         {
             private readonly ParameterExpression Source;
@@ -463,26 +507,6 @@ namespace Monsajem_Incs.Database.Base
             protected override Expression VisitParameter(ParameterExpression Node)
             {
                 return ReferenceEquals(Node, Source) ? Target : Node;
-            }
-        }
-
-        private sealed class ParameterFinder : ExpressionVisitor
-        {
-            private readonly ParameterExpression Parameter;
-
-            public ParameterFinder(ParameterExpression Parameter)
-            {
-                this.Parameter = Parameter;
-            }
-
-            public bool Found { get; private set; }
-
-            protected override Expression VisitParameter(ParameterExpression Node)
-            {
-                if (ReferenceEquals(Node, Parameter))
-                    Found = true;
-
-                return Node;
             }
         }
     }
