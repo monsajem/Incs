@@ -163,6 +163,21 @@ namespace QueryableTests
             Assert(RangeResult.SequenceEqual(new[] { 6, 5, 4, 3 }),
                 "Table IQueryable index-range query returned an incorrect result.");
 
+            var EqualityResult = Table.AsQueryable(Value => Value.Id)
+                .Where(Value => Value.Id == 5)
+                .Select(Value => Value.Id)
+                .Single();
+            Assert(EqualityResult == 5,
+                "Table IQueryable equality index seek returned an incorrect result.");
+
+            var ReversedComparisonResult = Table.AsQueryable(Value => Value.Id)
+                .Where(Value => 6 > Value.Id && 2 <= Value.Id)
+                .Select(Value => Value.Id)
+                .OrderBy(Value => Value)
+                .ToArray();
+            Assert(ReversedComparisonResult.SequenceEqual(new[] { 2, 3, 4, 5 }),
+                "Table IQueryable reversed comparison index seek returned an incorrect result.");
+
             // The no-argument method keeps the type produced by the table's
             // pre-existing IEnumerable<ValueInfo> contract.
             var InfoResult = Table.AsQueryable()
@@ -189,6 +204,13 @@ namespace QueryableTests
 
             Assert(PartResult.SequenceEqual(new[] { 2, 4, 6 }),
                 "PartOfTable IQueryable query returned an incorrect result.");
+
+            var PartRangeResult = Part.AsQueryable(Value => Value.Id)
+                .Where(Value => Value.Id >= 4)
+                .Select(Value => Value.Id)
+                .ToArray();
+            Assert(PartRangeResult.SequenceEqual(new[] { 4, 6 }),
+                "PartOfTable primary-key range query returned an incorrect result.");
         }
 
         private static void TestTableQuerySafety()
