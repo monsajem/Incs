@@ -34,7 +34,6 @@ namespace Monsajem_Incs.Views2
         private Func<ValueType, string, bool> _search;
         private string _query = "";
         private string _title = "اطلاعات";
-        private bool _deleteUnderlyingRecord;
         private HTMLElement _root;
         private HTMLElement _listHost;
         private HTMLElement _formHost;
@@ -85,16 +84,6 @@ namespace Monsajem_Incs.Views2
                 Format = converter.ConvertorToString
             });
 
-            return this;
-        }
-
-        /// <summary>
-        /// For a PartOfTable, the default delete action only removes the key from that subset.
-        /// Call this method explicitly when deleting the underlying record is really intended.
-        /// </summary>
-        public TableView<ValueType, KeyType> DeleteUnderlyingRecord()
-        {
-            _deleteUnderlyingRecord = true;
             return this;
         }
 
@@ -375,16 +364,10 @@ namespace Monsajem_Incs.Views2
 
         private void DeleteItem(KeyType key)
         {
-            var subset = _table as PartOfTable<ValueType, KeyType>;
-            if (subset != null)
-            {
-                if (_deleteUnderlyingRecord)
-                    subset.Parent.Delete(key);
-                else
-                    subset.Ignore(key);
-            }
-            else
-                _table.Delete(key);
+            // Keep Monsajem's native semantics.
+            // PartOfTable forwards its Deleted event to Parent, so Delete(key)
+            // removes the underlying record and then cleans subset membership.
+            _table.Delete(key);
         }
 
         private static HTMLElement Element(string tag, string cssClass)
