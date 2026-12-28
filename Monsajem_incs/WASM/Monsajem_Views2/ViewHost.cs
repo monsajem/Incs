@@ -49,9 +49,9 @@ namespace Monsajem_Incs.Views2
             if (view == null)
                 throw new ArgumentNullException(nameof(view));
 
-            Root.InnerHtml = "";
-            Root.AppendChild(view);
+            Mount(view);
             CurrentPage = null;
+            PageChanged?.Invoke(null);
         }
 
         public bool Back()
@@ -80,6 +80,13 @@ namespace Monsajem_Incs.Views2
             _history.Clear();
             _historyPosition = -1;
             CurrentPage = null;
+            PageChanged?.Invoke(null);
+        }
+
+        private void Mount(HTMLElement view)
+        {
+            Root.InnerHtml = "";
+            Root.AppendChild(view);
         }
 
         private void NavigateCore(
@@ -95,7 +102,7 @@ namespace Monsajem_Incs.Views2
             if (page == null)
                 throw new InvalidOperationException($"Page factory '{address}' returned null.");
 
-            Show(page);
+            Mount(page);
 
             if (remember &&
                 (_historyPosition < 0 || _history[_historyPosition] != address))
