@@ -105,7 +105,19 @@ Insertion, editing, and deletion are executed against that `PartOfTable` instanc
 - the edit form,
 - automatic text search.
 
-The member must be writable and its type must have a readable converter registered with `ConvertorToString`. Nullable value-type fields use their underlying type's converter; an empty input is stored as `null`. Non-nullable fields use the converter's normal parsing rules, so an invalid value is shown as a save error instead of being silently coerced. For unsupported/custom types, register a Monsajem converter before building the view, or build a dedicated custom form outside this convenience API.
+The member must be writable. The two-argument `Field(...)` overload uses Monsajem's readable string converter; nullable value-type fields use their underlying type's converter, and an empty nullable input is stored as `null`.
+
+For types without a readable Monsajem string converter (for example `bool`, `double`, enums or custom value types), use the overload that accepts a parser and formatter:
+
+    using System.Globalization;
+
+    .Field(
+        "ضریب",
+        x => x.Ratio,
+        text => double.Parse(text, CultureInfo.InvariantCulture),
+        value => value.ToString(CultureInfo.InvariantCulture))
+
+This keeps conversion rules explicit and lets the application choose the correct culture and display format. Parsing errors are shown as save errors rather than silently coerced.
 
 ## Important boundaries
 
