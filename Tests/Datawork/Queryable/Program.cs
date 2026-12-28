@@ -250,6 +250,11 @@ namespace QueryableTests
             AssertThrows<NotSupportedException>(
                 () => Secondary.AsQueryable(Value => Value.Id),
                 "Secondary-index indexed AsQueryable must reject an unsafe scan.");
+
+            var SecondaryPart = Secondary.GetItems(Array.Empty<int>());
+            AssertThrows<NotSupportedException>(
+                () => SecondaryPart.AsValueQueryable(),
+                "A PartOfTable over a secondary index must reject an unsafe scan.");
         }
     }
 }

@@ -67,7 +67,13 @@ namespace Monsajem_Incs.Database.Base
             // BasicActions.Items collection. Its key positions are not
             // mapped back to primary-record positions, so Table.GetItem and
             // the existing enumerator cannot safely materialize those rows.
-            if (KeyPos != 0)
+            // A PartOfTable can be nested, so inspect its ultimate parent too.
+            var Source = this;
+            while (Source is PartOfTable<ValueType, KeyType> Part &&
+                Part.Parent != null)
+                Source = Part.Parent;
+
+            if (Source.KeyPos != 0)
                 throw new NotSupportedException(
                     "IQueryable enumeration of a secondary-key table is not supported because it has no primary-record position map.");
         }
