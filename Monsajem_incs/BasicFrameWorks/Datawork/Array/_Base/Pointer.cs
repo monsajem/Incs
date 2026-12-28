@@ -79,11 +79,15 @@ namespace Monsajem_Incs.Collection.Array.Base
             {
                 GetValue = (Pos) =>
                 {
+                    if (Pos < 0 || Pos >= NewLength)
+                        throw new ArgumentOutOfRangeException(nameof(Pos));
+
                     if (Pos < ar1.GetLength)
                         return ar1[Pos];
                     else
-                        return ar2[Pos-ar1.GetLength];
-                }
+                        return ar2[Pos - ar1.GetLength];
+                },
+                GetLength = NewLength
             };
         }
         
@@ -101,7 +105,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipPosition(int Position)
         {
-            if(Position>=Length)
+            if (Position < 0 || Position >= Length)
                 throw new ArgumentOutOfRangeException(nameof(Position));
             return new IPointerArray<ArrayType>
             {
@@ -118,17 +122,28 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipFrom(int Position)
         {
+            if (Position <= 0)
+            {
+                return new IPointerArray<ArrayType>
+                {
+                    GetValue = (Pos) =>
+                    {
+                        throw new ArgumentOutOfRangeException(nameof(Pos));
+                    },
+                    GetLength = 0
+                };
+            }
+
             if (Position >= Length)
                 return this;
-            var NewLength = GetLength;
-            NewLength = NewLength - ( NewLength - Position);
+
             return new IPointerArray<ArrayType>
             {
                 GetValue = (Pos) =>
                 {
                     return this[Pos];
                 },
-                GetLength = NewLength
+                GetLength = Position
             };
         }
 
@@ -161,11 +176,20 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipFromTo(int fromPosition, int ToPosition)
         {
+            if (ToPosition < fromPosition)
+                return this;
+
             return SkipFrom(fromPosition) + SkipTo(ToPosition);
         }
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipFirst(int Length)
         {
+            if (Length <= 0)
+                return this;
+
+            if (Length >= this.Length)
+                return SkipFrom(0);
+
             return SkipTo(Length - 1);
         }
 
@@ -210,6 +234,12 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipLast(int Length)
         {
+            if (Length <= 0)
+                return this;
+
+            if (Length >= this.Length)
+                return SkipFrom(0);
+
             return TakeFirst(this.Length - Length);
         }
 
@@ -252,6 +282,7 @@ namespace Monsajem_Incs.Collection.Array.Base
             else
                 return this + sourceArray;
         }
+
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<t> Browse<t>(Func<ArrayType, t> Selector)
@@ -420,13 +451,25 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> To(int to)
         {
+            if (to < 0)
+                return SkipFrom(0);
+
+            if (to >= Length - 1)
+                return this;
+
             return SkipFrom(to + 1);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> FromTo(int from, int to)
         {
-            return From(from).To(to-from);
+            if (from < 0)
+                from = 0;
+
+            if (to < from || to < 0 || from >= Length)
+                return SkipFrom(0);
+
+            return From(from).To(to - from);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
@@ -435,14 +478,26 @@ namespace Monsajem_Incs.Collection.Array.Base
         public ArrayType LastItem(int Index=0)=> this[this.Length-(1+Index)];
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        public IPointerArray<ArrayType> TakeFirst(int Length) => FromTo(0, Length - 1);
+        public IPointerArray<ArrayType> TakeFirst(int Length)
+        {
+            if (Length <= 0)
+                return SkipFrom(0);
+
+            if (Length >= this.Length)
+                return this;
+
+            return FromTo(0, Length - 1);
+        }
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> TakeLast(int Length)
         {
+            if (Length <= 0)
+                return SkipFrom(0);
+
             if (this.Length <= Length)
                 return this;
-            else
-                return this.FromTo(this.Length - Length, this.Length - 1);
+
+            return this.FromTo(this.Length - Length, this.Length - 1);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
