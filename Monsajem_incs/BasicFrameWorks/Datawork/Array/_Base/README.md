@@ -43,8 +43,10 @@ The semantics are important:
 ## Range and concatenation safety
 
 Concatenated pointer views report the combined length, and invalid positions in
-`SkipPosition` are rejected. Range helpers should still be used with valid bounds;
-the test project covers concatenation and query enumeration.
+`SkipPosition` are rejected. `SkipFrom` clamps negative positions to an empty
+prefix; `FromTo` clamps a negative start to zero and returns an empty view for
+a reversed or out-of-range start; `SkipFromTo` treats a reversed range as a
+no-op. These boundaries are covered by the query test project.
 
 ## When to use it
 

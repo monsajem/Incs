@@ -80,6 +80,21 @@ namespace QueryableTests
             Assert(Joined.ToArray().SequenceEqual(new[] { 1, 2, 3, 4, 5, 6, 7 }),
                 "IPointerArray concatenation returned incorrect values.");
 
+            Assert(Pointer.FromTo(-1, 1).ToArray().SequenceEqual(new[] { 1, 2 }),
+                "IPointerArray FromTo did not clamp a negative start.");
+            Assert(Pointer.FromTo(4, 2).Length == 0,
+                "IPointerArray FromTo did not return an empty view for a reversed range.");
+            Assert(Pointer.TakeFirst(-1).Length == 0,
+                "IPointerArray TakeFirst accepted a negative length.");
+            Assert(Pointer.TakeLast(0).Length == 0,
+                "IPointerArray TakeLast(0) did not return an empty view.");
+            Assert(Pointer.SkipFrom(-1).Length == 0,
+                "IPointerArray SkipFrom did not clamp a negative position.");
+            Assert(Pointer.SkipFromTo(1, 2).ToArray().SequenceEqual(new[] { 1, 4, 5 }),
+                "IPointerArray SkipFromTo removed an incorrect range.");
+            Assert(Pointer.SkipFromTo(3, 1).ToArray().SequenceEqual(new[] { 1, 2, 3, 4, 5 }),
+                "IPointerArray SkipFromTo changed the source for a reversed range.");
+
             var Result = Pointer.AsQueryable()
                 .Where(Value => Value >= 2)
                 .Select(Value => Value + 1)

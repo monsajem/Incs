@@ -122,17 +122,28 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipFrom(int Position)
         {
+            if (Position <= 0)
+            {
+                return new IPointerArray<ArrayType>
+                {
+                    GetValue = (Pos) =>
+                    {
+                        throw new ArgumentOutOfRangeException(nameof(Pos));
+                    },
+                    GetLength = 0
+                };
+            }
+
             if (Position >= Length)
                 return this;
-            var NewLength = GetLength;
-            NewLength = NewLength - ( NewLength - Position);
+
             return new IPointerArray<ArrayType>
             {
                 GetValue = (Pos) =>
                 {
                     return this[Pos];
                 },
-                GetLength = NewLength
+                GetLength = Position
             };
         }
 
@@ -165,6 +176,9 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipFromTo(int fromPosition, int ToPosition)
         {
+            if (ToPosition < fromPosition)
+                return this;
+
             return SkipFrom(fromPosition) + SkipTo(ToPosition);
         }
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
@@ -425,13 +439,22 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> To(int to)
         {
+            if (to < 0)
+                return SkipFrom(0);
+
             return SkipFrom(to + 1);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> FromTo(int from, int to)
         {
-            return From(from).To(to-from);
+            if (from < 0)
+                from = 0;
+
+            if (to < from || to < 0 || from >= Length)
+                return SkipFrom(0);
+
+            return From(from).To(to - from);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
