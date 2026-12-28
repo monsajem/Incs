@@ -241,7 +241,7 @@ namespace Monsajem_Incs.Views2
                     label.TextContent = field.Title;
                     var content = Element("span", "mv2-value");
                     var raw = field.Read(value);
-                    content.TextContent = raw == null ? "—" : field.Format(raw);
+                    content.TextContent = raw == null ? "—" : field.Format(raw) ?? "";
                     line.AppendChild(label);
                     line.AppendChild(content);
                     card.AppendChild(line);
@@ -276,9 +276,13 @@ namespace Monsajem_Incs.Views2
             foreach (var field in _fields)
             {
                 var raw = field.Read(value);
-                if (raw != null &&
-                    field.Format(raw).IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0)
-                    return true;
+                if (raw != null)
+                {
+                    var formatted = field.Format(raw);
+                    if (formatted != null &&
+                        formatted.IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
             }
 
             return false;
@@ -310,7 +314,7 @@ namespace Monsajem_Incs.Views2
                 if (editing)
                 {
                     var raw = field.Read(oldValue);
-                    input.NodeValue = raw == null ? "" : field.Format(raw);
+                    input.NodeValue = raw == null ? "" : field.Format(raw) ?? "";
                 }
 
                 row.AppendChild(label);
