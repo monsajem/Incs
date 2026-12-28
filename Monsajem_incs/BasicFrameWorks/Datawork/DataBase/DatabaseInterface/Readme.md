@@ -124,5 +124,5 @@ self-joins) use normal table enumeration to preserve query semantics.
 Secondary-index tables created by `MakeKey` are rejected with
 `NotSupportedException`: their sorted index positions are not mapped back
 to the primary record positions in the shared `BasicActions.Items` array.
-Primary tables and `PartOfTable` subsets remain supported.
+Primary tables and `PartOfTable` subsets whose ultimate parent is a primary table remain supported.
 
