@@ -66,7 +66,9 @@ namespace Monsajem_Incs.Views2
             close.SetStyleAttribute("border-radius", "8px");
             close.SetStyleAttribute("padding", "7px 11px");
             close.SetStyleAttribute("background", "#f1f3f5");
-            close.OnClick += (sender, args) => modal?.Close();
+            // Use the standard DOM event name; HTMLElement.OnClick maps to "onclick"
+            // in the current DOM wrapper, which is not an addEventListener event name.
+            close.AddEventListener("click", (sender, args) => modal?.Close(), false);
 
             header.AppendChild(heading);
             header.AppendChild(close);
