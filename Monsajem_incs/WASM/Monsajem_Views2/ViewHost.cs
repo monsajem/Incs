@@ -51,6 +51,7 @@ namespace Monsajem_Incs.Views2
 
             Root.InnerHtml = "";
             Root.AppendChild(view);
+            CurrentPage = null;
         }
 
         public bool Back()
@@ -58,8 +59,8 @@ namespace Monsajem_Incs.Views2
             if (_historyPosition <= 0)
                 return false;
 
-            _historyPosition--;
-            NavigateCore(_history[_historyPosition], false);
+            var targetPosition = _historyPosition - 1;
+            NavigateCore(_history[targetPosition], false, targetPosition);
             return true;
         }
 
@@ -68,8 +69,8 @@ namespace Monsajem_Incs.Views2
             if (_historyPosition < 0 || _historyPosition >= _history.Count - 1)
                 return false;
 
-            _historyPosition++;
-            NavigateCore(_history[_historyPosition], false);
+            var targetPosition = _historyPosition + 1;
+            NavigateCore(_history[targetPosition], false, targetPosition);
             return true;
         }
 
@@ -81,7 +82,10 @@ namespace Monsajem_Incs.Views2
             CurrentPage = null;
         }
 
-        private void NavigateCore(string address, bool remember)
+        private void NavigateCore(
+            string address,
+            bool remember,
+            int? historyPosition = null)
         {
             if (!_pages.TryGetValue(address, out var factory))
                 throw new KeyNotFoundException($"Page '{address}' is not registered.");
@@ -101,6 +105,11 @@ namespace Monsajem_Incs.Views2
 
                 _history.Add(address);
                 _historyPosition = _history.Count - 1;
+            }
+            else if (!remember && historyPosition.HasValue)
+            {
+                // Commit Back/Forward only after the factory and DOM insertion succeed.
+                _historyPosition = historyPosition.Value;
             }
 
             CurrentPage = address;
