@@ -416,7 +416,7 @@ namespace Monsajem_Incs.Views2
                 }
 
                 _formHost.InnerHtml = "";
-                _messageHost.TextContent = "مورد حذف شد.";
+                _messageHost.TextContent = isPartOfTable ? "رکورد از جدول اصلی حذف شد." : "مورد حذف شد.";
                 try
                 {
                     RefreshList();
