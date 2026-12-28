@@ -79,11 +79,15 @@ namespace Monsajem_Incs.Collection.Array.Base
             {
                 GetValue = (Pos) =>
                 {
+                    if (Pos < 0 || Pos >= NewLength)
+                        throw new ArgumentOutOfRangeException(nameof(Pos));
+
                     if (Pos < ar1.GetLength)
                         return ar1[Pos];
                     else
-                        return ar2[Pos-ar1.GetLength];
-                }
+                        return ar2[Pos - ar1.GetLength];
+                },
+                GetLength = NewLength
             };
         }
         
@@ -101,7 +105,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipPosition(int Position)
         {
-            if(Position>=Length)
+            if (Position < 0 || Position >= Length)
                 throw new ArgumentOutOfRangeException(nameof(Position));
             return new IPointerArray<ArrayType>
             {
@@ -252,6 +256,7 @@ namespace Monsajem_Incs.Collection.Array.Base
             else
                 return this + sourceArray;
         }
+
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<t> Browse<t>(Func<ArrayType, t> Selector)

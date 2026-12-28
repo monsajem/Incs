@@ -40,12 +40,38 @@ The semantics are important:
 - Pop returns the selected value together with a view that excludes it.
 - BinaryDelete returns a new view excluding a matching item; it assumes the input is sorted.
 
-## Current implementation caveat
+## Range and concatenation safety
 
-The current operator+ implementation computes the combined length but does not assign that length to the returned IPointerArray object's GetLength field. As a result, concatenated views may report an incorrect Length (typically zero). Do not rely on view concatenation or Insert(IPointerArray) until this is corrected and covered by tests.
-
-Some range helpers also have boundary-sensitive behavior. Validate their result lengths and indexes against test cases before using them in production algorithms.
+Concatenated pointer views report the combined length, and invalid positions in
+`SkipPosition` are rejected. Range helpers should still be used with valid bounds;
+the test project covers concatenation and query enumeration.
 
 ## When to use it
 
 Use IPointerArray when an API needs a read-only indexed view over an existing collection and avoids an immediate full copy. Use an ordinary array or the full IArray API when mutation, stable ownership, or predictable range operations are required.
+
+
+## IQueryable support
+
+The Monsajem array layer exposes `AsQueryable()` for both `IArray<T>` and
+`IPointerArray<T>`. The returned provider keeps the source collection as the
+query root and translates standard `Queryable` method calls to streaming
+`Enumerable` operators at execution time. Existing array method signatures
+and return types are unchanged.
+
+```csharp
+IQueryable<int> query = values.AsQueryable();
+
+var result = query
+    .Where(value => value > 10)
+    .Select(value => value * 2)
+    .Skip(2)
+    .Take(5)
+    .ToArray();
+```
+
+`Where` and `Select` do not create intermediate result arrays. Operators
+that inherently need buffering, such as `OrderBy` and `GroupBy`, retain
+their normal LINQ semantics. Query execution is deferred until enumeration
+or a terminal operation.
+

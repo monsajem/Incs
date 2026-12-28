@@ -89,3 +89,28 @@ Use these hooks for validation, auditing, relation management, or application-le
 - KeyValueDB: additional table/storage backends.
 - Register: persistent register abstractions for metadata and supporting values.
 - CDN: update-code-based distribution and synchronization.
+
+
+## IQueryable
+
+`Table<TValue, TKey>.AsQueryable()` provides an expression-backed
+`IQueryable<TValue>` without changing the existing table enumerator or its
+`ValueInfo` return type.
+
+For the primary index, range seeking can be enabled explicitly:
+
+```csharp
+var query = products
+    .AsQueryable(product => product.Id)
+    .Where(product => product.Id >= 100 && product.Id < 500);
+```
+
+The selector supplied to this overload must exactly describe the table's
+primary `GetKey` function. It is an explicit assertion because existing
+constructors accept `Func<TValue, TKey>` and do not retain an expression tree.
+The range optimizer currently recognizes direct-root `Where` predicates
+containing built-in equality/range comparisons combined with `&&`. Other
+queries remain correct and use normal streaming enumeration. Secondary-index
+tables do not use this range path because their current shared storage does
+not expose a primary-record position map.
+

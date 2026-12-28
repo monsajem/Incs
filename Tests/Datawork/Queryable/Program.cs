@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Monsajem_Incs.Collection.Array.Base;
+using Monsajem_Incs.Collection.Array.TreeBased;
+using Monsajem_Incs.Database.Base;
+using Monsajem_Incs.Database.Register;
+
+namespace QueryableTests
+{
+    public sealed class Product
+    {
+        public int Id;
+        public string Name;
+    }
+
+    internal static class Program
+    {
+        private static void Assert(bool Condition, string Message)
+        {
+            if (!Condition)
+                throw new Exception(Message);
+        }
+
+        private static void Main()
+        {
+            TestArrayQueryable();
+            TestPointerArrayQueryable();
+            TestTableQueryable();
+            Console.WriteLine("All IQueryable tests passed.");
+        }
+
+        private static void TestArrayQueryable()
+        {
+            var Source = new Monsajem_Incs.Collection.Array.TreeBased.Array<int>(
+                new[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+
+            var Result = Source.AsQueryable()
+                .Where(Value => Value % 2 == 0)
+                .Select(Value => Value * 10)
+                .Skip(1)
+                .Take(2)
+                .ToArray();
+
+            Assert(Result.SequenceEqual(new[] { 40, 60 }),
+                "IArray IQueryable pipeline returned an incorrect result.");
+
+            var Count = Source.AsQueryable().Count(Value => Value > 4);
+            Assert(Count == 4, "IArray IQueryable Count returned an incorrect result.");
+        }
+
+        private static void TestPointerArrayQueryable()
+        {
+            var Source = new Monsajem_Incs.Collection.Array.TreeBased.Array<int>(
+                new[] { 1, 2, 3, 4, 5 });
+
+            IPointerArray<int> Pointer = Source;
+            var Joined = Pointer + ((IPointerArray<int>)new[] { 6, 7 });
+
+            Assert(Joined.Length == 7,
+                "IPointerArray concatenation did not report the combined length.");
+
+            Assert(Joined.ToArray().SequenceEqual(new[] { 1, 2, 3, 4, 5, 6, 7 }),
+                "IPointerArray concatenation returned incorrect values.");
+
+            var Result = Pointer.AsQueryable()
+                .Where(Value => Value >= 2)
+                .Select(Value => Value + 1)
+                .ToArray();
+
+            Assert(Result.SequenceEqual(new[] { 3, 4, 5, 6 }),
+                "IPointerArray IQueryable pipeline returned an incorrect result.");
+        }
+
+        private static void TestTableQueryable()
+        {
+            var StoredItems = new List<(Product Value, ulong UpdateCode)>();
+            Monsajem_Incs.Collection.Array.Base.DynamicArray<(Product Value, ulong UpdateCode)> Items = null;
+
+            Items = new Monsajem_Incs.Collection.Array.Base.DynamicArray<(Product Value, ulong UpdateCode)>();
+            Items._GetItem = Position => StoredItems[Position];
+            Items._SetItem = (Position, Value) => StoredItems[Position] = Value;
+            Items._DeleteByPosition = Position =>
+            {
+                StoredItems.RemoveAt(Position);
+                Items.Length--;
+            };
+            Items._insert = (Value, Position) =>
+            {
+                StoredItems.Insert(Position, Value);
+                Items.Length++;
+            };
+
+            var Table = new Table<Product, int>(
+                Items,
+                new MemoryRegister<ulong>(),
+                Value => Value.Id,
+                false);
+
+            for (int i = 1; i <= 8; i++)
+                Table.Insert(new Product { Id = i, Name = "Product " + i });
+
+            var RangeResult = Table.AsQueryable(Value => Value.Id)
+                .Where(Value => Value.Id >= 3 && Value.Id < 7)
+                .OrderByDescending(Value => Value.Id)
+                .Select(Value => Value.Id)
+                .ToArray();
+
+            Assert(RangeResult.SequenceEqual(new[] { 6, 5, 4, 3 }),
+                "Table IQueryable index-range query returned an incorrect result.");
+
+            var FullScanResult = Table.AsQueryable()
+                .Where(Value => Value.Name.EndsWith("8"))
+                .Select(Value => Value.Id)
+                .Single();
+
+            Assert(FullScanResult == 8,
+                "Table IQueryable full-scan query returned an incorrect result.");
+
+            var Part = Table.GetItems(new[] { 2, 4, 6 });
+            var PartResult = Part.AsQueryable()
+                .Select(Value => Value.Id)
+                .OrderBy(Value => Value)
+                .ToArray();
+
+            Assert(PartResult.SequenceEqual(new[] { 2, 4, 6 }),
+                "PartOfTable IQueryable query returned an incorrect result.");
+        }
+    }
+}
