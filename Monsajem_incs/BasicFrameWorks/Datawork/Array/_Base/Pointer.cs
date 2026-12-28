@@ -184,6 +184,12 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipFirst(int Length)
         {
+            if (Length <= 0)
+                return this;
+
+            if (Length >= this.Length)
+                return SkipFrom(0);
+
             return SkipTo(Length - 1);
         }
 
@@ -228,6 +234,12 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipLast(int Length)
         {
+            if (Length <= 0)
+                return this;
+
+            if (Length >= this.Length)
+                return SkipFrom(0);
+
             return TakeFirst(this.Length - Length);
         }
 
@@ -442,6 +454,9 @@ namespace Monsajem_Incs.Collection.Array.Base
             if (to < 0)
                 return SkipFrom(0);
 
+            if (to >= Length - 1)
+                return this;
+
             return SkipFrom(to + 1);
         }
 
@@ -463,14 +478,26 @@ namespace Monsajem_Incs.Collection.Array.Base
         public ArrayType LastItem(int Index=0)=> this[this.Length-(1+Index)];
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        public IPointerArray<ArrayType> TakeFirst(int Length) => FromTo(0, Length - 1);
+        public IPointerArray<ArrayType> TakeFirst(int Length)
+        {
+            if (Length <= 0)
+                return SkipFrom(0);
+
+            if (Length >= this.Length)
+                return this;
+
+            return FromTo(0, Length - 1);
+        }
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> TakeLast(int Length)
         {
+            if (Length <= 0)
+                return SkipFrom(0);
+
             if (this.Length <= Length)
                 return this;
-            else
-                return this.FromTo(this.Length - Length, this.Length - 1);
+
+            return this.FromTo(this.Length - Length, this.Length - 1);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]

@@ -109,6 +109,16 @@ namespace QueryableTests
                 "IPointerArray SkipFromTo removed an incorrect range.");
             Assert(Pointer.SkipFromTo(3, 1).ToArray().SequenceEqual(new[] { 1, 2, 3, 4, 5 }),
                 "IPointerArray SkipFromTo changed the source for a reversed range.");
+            Assert(Pointer.To(int.MaxValue).ToArray().SequenceEqual(new[] { 1, 2, 3, 4, 5 }),
+                "IPointerArray To overflowed for a very large bound.");
+            Assert(Pointer.TakeFirst(int.MinValue).Length == 0,
+                "IPointerArray TakeFirst overflowed for a very negative length.");
+            Assert(Pointer.TakeLast(int.MinValue).Length == 0,
+                "IPointerArray TakeLast overflowed for a very negative length.");
+            Assert(Pointer.SkipFirst(int.MinValue).ToArray().SequenceEqual(new[] { 1, 2, 3, 4, 5 }),
+                "IPointerArray SkipFirst overflowed for a very negative count.");
+            Assert(Pointer.SkipLast(int.MinValue).ToArray().SequenceEqual(new[] { 1, 2, 3, 4, 5 }),
+                "IPointerArray SkipLast overflowed for a very negative count.");
 
             var Result = Pointer.AsQueryable()
                 .Where(Value => Value >= 2)
