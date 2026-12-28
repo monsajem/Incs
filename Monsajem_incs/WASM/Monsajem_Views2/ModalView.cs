@@ -98,7 +98,7 @@ namespace Monsajem_Incs.Views2
     }
 
     /// <summary>Familiar convenience entry point for modal content.</summary>
-    public static class Menu
+    public static class ModalMenu
     {
         public static ModalView Show(
             HTMLElement element,
