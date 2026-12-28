@@ -74,7 +74,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             if (ar1.Length <= 0) return ar2;
             if(ar2.Length <= 0) return ar1;
-            var NewLength = ar1.Length+ar2.Length;
+            var NewLength = checked(ar1.Length + ar2.Length);
             return new IPointerArray<ArrayType>()
             {
                 GetValue = (Pos) =>

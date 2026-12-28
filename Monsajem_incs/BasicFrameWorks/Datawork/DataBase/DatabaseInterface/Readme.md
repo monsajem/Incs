@@ -117,8 +117,11 @@ The selector supplied to this overload must exactly describe the table's
 primary `GetKey` function. It is an explicit assertion because existing
 constructors accept `Func<TValue, TKey>` and do not retain an expression tree.
 The range optimizer is deliberately conservative: it only recognizes a
-single-use query root, a simple member selector, and predicates made entirely
-of built-in equality/range comparisons joined by `&&`, with literal bounds.
+single-use query root, a direct instance-field selector, and predicates made
+entirely of built-in equality/range comparisons joined by `&&`, with literal
+bounds. Property selectors and nested member paths fall back to normal
+enumeration because getters and intermediate dereferences may have observable
+side effects or throw exceptions.
 Captured variables, method calls, mixed predicates, and reused roots (such as
 self-joins) use normal table enumeration to preserve query semantics.
 Secondary-index tables created by `MakeKey` are rejected with

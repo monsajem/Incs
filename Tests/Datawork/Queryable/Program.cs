@@ -14,6 +14,28 @@ namespace QueryableTests
         public string Name;
     }
 
+    public sealed class PropertyProduct
+    {
+        private readonly int _Id;
+        public static bool ThrowOnFirstRead;
+
+        public PropertyProduct(int Id)
+        {
+            _Id = Id;
+        }
+
+        public int Id
+        {
+            get
+            {
+                if (ThrowOnFirstRead && _Id == 1)
+                    throw new InvalidOperationException("Property getter was evaluated.");
+
+                return _Id;
+            }
+        }
+    }
+
     internal static class Program
     {
         private static int PredicateCalls;
@@ -51,6 +73,7 @@ namespace QueryableTests
             TestPointerArrayQueryable();
             TestTableQueryable();
             TestTableQuerySafety();
+            TestPropertySelectorFallback();
             Console.WriteLine("All IQueryable tests passed.");
         }
 
@@ -79,6 +102,43 @@ namespace QueryableTests
 
             Assert(Ordered.SequenceEqual(new[] { 6, 3, 7, 4, 1, 8, 5, 2 }),
                 "IArray IQueryable OrderBy/ThenBy returned an incorrect result.");
+
+            var Grouped = Source.AsQueryable()
+                .GroupBy(Value => Value % 2)
+                .OrderBy(Group => Group.Key)
+                .Select(Group => Group.Sum())
+                .ToArray();
+            Assert(Grouped.SequenceEqual(new[] { 20, 16 }),
+                "IQueryable GroupBy/OrderBy/Select returned an incorrect result.");
+
+            var SelectedMany = Source.AsQueryable()
+                .SelectMany((Value, Index) => new[] { Value, Index })
+                .Take(4)
+                .ToArray();
+            Assert(SelectedMany.SequenceEqual(new[] { 1, 0, 2, 1 }),
+                "IQueryable SelectMany with an index selector returned an incorrect result.");
+
+            Assert(Source.AsQueryable().Any(Value => Value == 8),
+                "IQueryable Any returned an incorrect result.");
+            Assert(Source.AsQueryable().All(Value => Value > 0),
+                "IQueryable All returned an incorrect result.");
+            Assert(Source.AsQueryable().Aggregate(0, (Sum, Value) => Sum + Value) == 36,
+                "IQueryable Aggregate returned an incorrect result.");
+
+            var OtherSource = new[] { 2, 4, 6, 8 }.AsQueryable();
+            var CrossProviderJoin = Source.AsQueryable()
+                .Join(OtherSource, Left => Left, Right => Right, (Left, Right) => Left)
+                .ToArray();
+            Assert(CrossProviderJoin.SequenceEqual(new[] { 2, 4, 6, 8 }),
+                "IQueryable join across different providers returned an incorrect result.");
+
+            // AsQueryable has no Enumerable equivalent. It must remain inside
+            // the projection when the projected value itself is IQueryable.
+            var NestedQuery = Source.AsQueryable()
+                .Select(_ => new[] { 10, 20, 30 }.AsQueryable())
+                .First();
+            Assert(NestedQuery.SequenceEqual(new[] { 10, 20, 30 }),
+                "Nested IQueryable projection failed.");
         }
 
         private static void TestPointerArrayQueryable()
@@ -221,6 +281,56 @@ namespace QueryableTests
                 .ToArray();
             Assert(PartRangeResult.SequenceEqual(new[] { 4, 6 }),
                 "PartOfTable primary-key range query returned an incorrect result.");
+        }
+
+        private static Table<PropertyProduct, int> CreatePropertyProductTable()
+        {
+            var StoredItems = new List<(PropertyProduct Value, ulong UpdateCode)>();
+            var Items = new Monsajem_Incs.Collection.Array.Base.DynamicArray<
+                (PropertyProduct Value, ulong UpdateCode)>();
+
+            Items._GetItem = Position => StoredItems[Position];
+            Items._SetItem = (Position, Value) => StoredItems[Position] = Value;
+            Items._DeleteByPosition = Position =>
+            {
+                StoredItems.RemoveAt(Position);
+                Items.Length--;
+            };
+            Items._insert = (Value, Position) =>
+            {
+                StoredItems.Insert(Position, Value);
+                Items.Length++;
+            };
+
+            var Table = new Table<PropertyProduct, int>(
+                Items,
+                new MemoryRegister<ulong>(),
+                Value => Value.Id,
+                false);
+
+            for (int i = 1; i <= 3; i++)
+                Table.Insert(new PropertyProduct(i));
+
+            return Table;
+        }
+
+        private static void TestPropertySelectorFallback()
+        {
+            var Table = CreatePropertyProductTable();
+            PropertyProduct.ThrowOnFirstRead = true;
+
+            try
+            {
+                AssertThrows<InvalidOperationException>(
+                    () => Table.AsQueryable(Value => Value.Id)
+                        .Where(Value => Value.Id >= 2)
+                        .ToArray(),
+                    "A property getter exception was skipped by index pushdown.");
+            }
+            finally
+            {
+                PropertyProduct.ThrowOnFirstRead = false;
+            }
         }
 
         private static void TestTableQuerySafety()
