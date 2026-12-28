@@ -339,14 +339,23 @@ namespace Monsajem_Incs.Views2
                             return ApplyInputs(created, inputs);
                         });
                     }
-
-                    _formHost.InnerHtml = "";
-                    _messageHost.TextContent = editing ? "تغییرات ذخیره شد." : "مورد جدید ثبت شد.";
-                    RefreshList();
                 }
                 catch (Exception error)
                 {
                     _messageHost.TextContent = "ذخیره انجام نشد: " + error.Message;
+                    return;
+                }
+
+                _formHost.InnerHtml = "";
+                _messageHost.TextContent = editing ? "تغییرات ذخیره شد." : "مورد جدید ثبت شد.";
+                try
+                {
+                    RefreshList();
+                }
+                catch (Exception error)
+                {
+                    _messageHost.TextContent =
+                        "ذخیره انجام شد، اما تازه‌سازی فهرست با خطا روبه‌رو شد: " + error.Message;
                 }
             }, "mv2-primary"));
 
@@ -391,13 +400,23 @@ namespace Monsajem_Incs.Views2
                 try
                 {
                     DeleteItem(key);
-                    _formHost.InnerHtml = "";
-                    _messageHost.TextContent = "مورد حذف شد.";
-                    RefreshList();
                 }
                 catch (Exception error)
                 {
                     _messageHost.TextContent = "حذف انجام نشد: " + error.Message;
+                    return;
+                }
+
+                _formHost.InnerHtml = "";
+                _messageHost.TextContent = "مورد حذف شد.";
+                try
+                {
+                    RefreshList();
+                }
+                catch (Exception error)
+                {
+                    _messageHost.TextContent =
+                        "حذف انجام شد، اما تازه‌سازی فهرست با خطا روبه‌رو شد: " + error.Message;
                 }
             }, "mv2-danger"));
 
