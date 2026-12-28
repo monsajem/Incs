@@ -1,12 +1,10 @@
 using Monsajem_Incs.Convertors;
 using Monsajem_Incs.Database.Base;
-using Monsajem_Incs.Serialization;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
-using static Monsajem_Incs.Collection.Array.Extentions;
 using WebAssembly.Browser.DOM;
 using WebAssembly.Browser.MonsajemDomHelpers;
 
@@ -22,7 +20,6 @@ namespace Monsajem_Incs.Views2
         private sealed class FieldDefinition
         {
             public string Title;
-            public string MemberName;
             public Func<ValueType, object> Read;
             public Action<object, object> Write;
             public Func<string, object> Parse;
@@ -32,6 +29,7 @@ namespace Monsajem_Incs.Views2
         private readonly Table<ValueType, KeyType> _table;
         private readonly List<FieldDefinition> _fields = new List<FieldDefinition>();
         private Func<ValueType, string, bool> _search;
+        private Func<ValueType, ValueType> _newItem;
         private string _query = "";
         private string _title = "اطلاعات";
         private HTMLElement _root;
@@ -64,7 +62,9 @@ namespace Monsajem_Incs.Views2
 
             var member = GetDirectMember(selector);
             var memberType = GetMemberType(member);
-            var converter = memberType.GetStringConvertors();
+            var nullableType = Nullable.GetUnderlyingType(memberType);
+            var converterType = nullableType ?? memberType;
+            var converter = converterType.GetStringConvertors();
 
             if (!converter.IsReadableConvertor)
                 throw new NotSupportedException(
@@ -73,17 +73,28 @@ namespace Monsajem_Incs.Views2
 
             EnsureWritable(member);
 
-            var getter = selector.Compile();
             _fields.Add(new FieldDefinition
             {
                 Title = string.IsNullOrWhiteSpace(title) ? member.Name : title,
-                MemberName = member.Name,
-                Read = value => getter(value),
+                Read = value => GetMemberValue(member, value),
                 Write = (target, value) => SetMemberValue(member, target, value),
-                Parse = converter.ConvertorFromString,
+                Parse = text => nullableType != null && string.IsNullOrWhiteSpace(text)
+                    ? null
+                    : converter.ConvertorFromString(text),
                 Format = converter.ConvertorToString
             });
 
+            return this;
+        }
+
+        /// <summary>
+        /// Sets how a new record is initialized before field values are applied.
+        /// Use this to assign a key or default values that are not exposed as form fields.
+        /// </summary>
+        public TableView<ValueType, KeyType> NewItem(
+            Func<ValueType, ValueType> factory)
+        {
+            _newItem = factory ?? throw new ArgumentNullException(nameof(factory));
             return this;
         }
 
@@ -283,24 +294,14 @@ namespace Monsajem_Incs.Views2
                 {
                     if (editing)
                     {
-                        _table.Update(key, old =>
-                        {
-                            object copy = old.Serialize().Deserialize(old);
-                            ApplyInputs(copy, inputs);
-                            var updated = (ValueType)copy;
-                            var subset = _table as PartOfTable<ValueType, KeyType>;
-                            var relationOwner = subset == null ? _table : subset.Parent;
-                            relationOwner.MoveRelations?.Invoke(old, updated);
-                            return updated;
-                        });
+                        _table.Update(key, old => ApplyInputs(old, inputs));
                     }
                     else
                     {
                         _table.Insert(value =>
                         {
-                            object created = value;
-                            ApplyInputs(created, inputs);
-                            return (ValueType)created;
+                            var created = _newItem == null ? value : _newItem(value);
+                            return ApplyInputs(created, inputs);
                         });
                     }
 
@@ -319,16 +320,24 @@ namespace Monsajem_Incs.Views2
             _formHost.AppendChild(form);
         }
 
-        private static void ApplyInputs(
-            object target,
+        private static ValueType ApplyInputs(
+            ValueType target,
             List<(FieldDefinition Field, HTMLInputElement Input)> inputs)
         {
+            // Boxing lets the same implementation update reference and value types.
+            // For structs, unboxing at the end returns the modified value to Table.Update.
+            object boxed = target;
+            if (boxed == null)
+                throw new InvalidOperationException("The record factory returned null.");
+
             foreach (var item in inputs)
             {
                 var text = item.Input.NodeValue ?? "";
                 var value = item.Field.Parse(text);
-                item.Field.Write(target, value);
+                item.Field.Write(boxed, value);
             }
+
+            return (ValueType)boxed;
         }
 
         private void ConfirmDelete(KeyType key)
@@ -383,7 +392,9 @@ namespace Monsajem_Incs.Views2
             result.Type = "button";
             result.TextContent = caption;
             result.SetAttribute("class", cssClass);
-            result.OnClick += (sender, args) => action();
+            // The DOM wrapper currently maps OnClick to the non-standard event name
+            // "onclick". Register the actual DOM event name directly.
+            result.AddEventListener("click", (sender, args) => action(), false);
             return result;
         }
 
@@ -422,6 +433,17 @@ namespace Monsajem_Incs.Views2
                 (property.SetMethod == null || !property.SetMethod.IsPublic || property.GetIndexParameters().Length != 0))
                 throw new ArgumentException(
                     $"Property '{member.Name}' must have a public setter and cannot be an indexer.");
+        }
+
+        private static object GetMemberValue(MemberInfo member, object target)
+        {
+            if (target == null)
+                return null;
+
+            if (member is FieldInfo field)
+                return field.GetValue(target);
+
+            return ((PropertyInfo)member).GetValue(target);
         }
 
         private static void SetMemberValue(MemberInfo member, object target, object value)
