@@ -240,7 +240,7 @@ namespace QueryableTests
 
             // MakeKey tables share the primary Items array but have their own
             // sorted key positions and no key-to-primary-position map.
-            var Secondary = Table.MakeKey<Product, int>(Value => Value.Id % 2);
+            var Secondary = Table.MakeKey<int>(Value => Value.Id % 2);
             AssertThrows<NotSupportedException>(
                 () => Secondary.AsQueryable(),
                 "Secondary-index AsQueryable must reject an unsafe scan.");
