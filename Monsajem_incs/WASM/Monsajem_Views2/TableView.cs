@@ -69,7 +69,7 @@ namespace Monsajem_Incs.Views2
             if (!converter.IsReadableConvertor)
                 throw new NotSupportedException(
                     $"Field '{member.Name}' ({memberType.FullName}) has no readable Monsajem string converter. " +
-                    "Register a converter or omit this field.");
+                    "Use the Field(..., parse, format) overload or omit this field.");
 
             EnsureWritable(member);
 
