@@ -88,6 +88,38 @@ namespace Monsajem_Incs.Views2
         }
 
         /// <summary>
+        /// Adds a field with explicit text parsing and formatting. Use this for enums,
+        /// booleans, dates, custom value types, or culture-specific number formats.
+        /// </summary>
+        public TableView<ValueType, KeyType> Field<TField>(
+            string title,
+            Expression<Func<ValueType, TField>> selector,
+            Func<string, TField> parse,
+            Func<TField, string> format)
+        {
+            if (selector == null)
+                throw new ArgumentNullException(nameof(selector));
+            if (parse == null)
+                throw new ArgumentNullException(nameof(parse));
+            if (format == null)
+                throw new ArgumentNullException(nameof(format));
+
+            var member = GetDirectMember(selector);
+            EnsureWritable(member);
+
+            _fields.Add(new FieldDefinition
+            {
+                Title = string.IsNullOrWhiteSpace(title) ? member.Name : title,
+                Read = value => GetMemberValue(member, value),
+                Write = (target, value) => SetMemberValue(member, target, value),
+                Parse = text => parse(text),
+                Format = value => format((TField)value)
+            });
+
+            return this;
+        }
+
+        /// <summary>
         /// Sets how a new record is initialized before field values are applied.
         /// Use this to assign a key or default values that are not exposed as form fields.
         /// </summary>
