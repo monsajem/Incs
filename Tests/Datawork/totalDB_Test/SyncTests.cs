@@ -40,6 +40,32 @@ internal static class SyncTests
         return receive.Result;
     }
 
+    private static async Task<bool> Exchange(
+        PartOfTable<Row, string> source,
+        PartOfTable<Row, string> target,
+        string stage)
+    {
+        Console.WriteLine($"[SYNC] {stage}: started (PartOfTable overload)");
+        var pipe = CreatePipe();
+        var send = pipe.Sender.SendUpdate(source);
+        var receive = pipe.Receiver.GetUpdate(target);
+        try
+        {
+            await Task.WhenAll(send, receive)
+                .WaitAsync(TimeSpan.FromSeconds(15))
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Console.WriteLine(
+                $"[SYNC] {stage}: timeout; senderCompleted={send.IsCompleted}, receiverCompleted={receive.IsCompleted}");
+            throw;
+        }
+
+        Console.WriteLine($"[SYNC] {stage}: completed (PartOfTable overload)");
+        return receive.Result;
+    }
+
     public static async Task VirtualSocketSync()
     {
         var source = DbFactory.Create<Row, string>(row => row.Id, updateAble: true);
