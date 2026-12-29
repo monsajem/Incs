@@ -515,9 +515,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IArray<ArrayType> PopFrom(int From)
         {
-            if (From < 0 || From > Length)
-                throw new ArgumentOutOfRangeException(nameof(From));
-
+            From = Math.Clamp(From, 0, Length);
             var Result = this.From(From);
             DeleteFrom(From);
             return Result;
@@ -526,9 +524,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IArray<ArrayType> PopTo(int to)
         {
-            if (to < -1 || to >= Length)
-                throw new ArgumentOutOfRangeException(nameof(to));
-
+            to = Math.Clamp(to, -1, Length - 1);
             var Result = To(to);
             if (to >= 0)
                 DeleteTo(to);
