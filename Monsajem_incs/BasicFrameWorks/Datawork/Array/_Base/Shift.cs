@@ -123,7 +123,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         public ArrayType[] shiftExtraEnd(int From, int To, int Count)
         {
             if (Count == 0)
-                return Array.Empty<ArrayType>();
+                return System.Array.Empty<ArrayType>();
             ValidateShiftRange(From, To, Count);
             var ArLen = To - From + 1;
             if (Count == ArLen)
@@ -156,7 +156,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         public ArrayType[] shiftExtraBegin(int From, int To, int Count)
         {
             if (Count == 0)
-                return Array.Empty<ArrayType>();
+                return System.Array.Empty<ArrayType>();
             ValidateShiftRange(From, To, Count);
             var ArLen = To - From + 1;
             if (Count == ArLen)
