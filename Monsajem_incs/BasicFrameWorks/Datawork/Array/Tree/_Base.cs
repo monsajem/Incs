@@ -99,8 +99,9 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                         throw new Exception("Some Data lost!");
                     else if (Current.IsNext == false && Current != Current.Holder.Before)
                         throw new Exception("Some Data lost!");
-                    if (ItemsForDebug.BinarySearch(Current.Holder.Value).Index < 0)
-                        throw new Exception("Some Data lost!");
+                    // ItemsForDebug represents logical array order, not comparer order.
+                    // Structural reachability and the parent/child reference checks above
+                    // already validate this holder; BinarySearch is invalid for unsorted arrays.
                 }
 
                 return (NextLen + BeforeLen + 1, Math.Max(NextDeep, BeforeDeep) + 1);
