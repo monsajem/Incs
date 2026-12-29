@@ -311,17 +311,82 @@ namespace Monsajem_Incs.Net.Base.Service
                    object[] inputs,
                    bool HaveResult) =>
                 {
+#if DEBUG
+                    Console.WriteLine($"[SYNCABLE-REQ] address={Address}; args={inputs?.Length ?? -1}; sending address");
+#endif
                     await Service.Request(Address);
+#if DEBUG
+                    Console.WriteLine($"[SYNCABLE-REQ] address={Address}; sending args");
+#endif
                     _ = await SendData(inputs);
+#if DEBUG
+                    Console.WriteLine($"[SYNCABLE-REQ] address={Address}; args sent");
+#endif
                     return default;
                 };
                 for (int i = 0; i < Fields.SyncFields.Length; i++)
                 {
                     var Field = Fields.SyncFields[i];
-                    var DG = MakeDelegate(Field);
-                    var OldDG = (Delegate)Field.GetValue(obj);
-                    DG = Delegate.Combine(DG, OldDG);
-                    Field.SetValue(obj, DG);
+                    var RemoteDG = MakeDelegate(Field);
+                    var LocalDG = (Delegate)Field.GetValue(obj);
+
+                    if (LocalDG == null)
+                    {
+                        Field.SetValue(obj, RemoteDG);
+                        continue;
+                    }
+
+                    var ReturnType = Field.FieldType.GetMethod("Invoke").ReturnType;
+                    if (ReturnType == typeof(Task))
+                    {
+                        // Delegate.Combine does not await a Task returned by
+                        // the first delegate in a multicast invocation. For
+                        // Syncable delegates this made the remote request
+                        // fire-and-forget while the local receiver started
+                        // reading the response stream. Keep the two sides
+                        // concurrent, but make sure the request and its
+                        // arguments have been sent before the local receive
+                        // operation begins.
+                        var Combined = DynamicAssembly.TypeController.CreateDelegateWrapper(
+                            Field.FieldType,
+                            null,
+                            null,
+                            async (inputs) =>
+                            {
+#if DEBUG
+                                Console.WriteLine($"[SYNCABLE] {Field.Name}: request transmission starting");
+#endif
+                                await ((Task)RemoteDG.DynamicInvoke(inputs))
+                                    .ConfigureAwait(false);
+#if DEBUG
+                                Console.WriteLine($"[SYNCABLE] {Field.Name}: request transmitted; local handler starting");
+#endif
+                                await ((Task)LocalDG.DynamicInvoke(inputs))
+                                    .ConfigureAwait(false);
+#if DEBUG
+                                Console.WriteLine($"[SYNCABLE] {Field.Name}: local handler completed");
+#endif
+                            },
+                            null);
+                        Field.SetValue(obj, Combined);
+                    }
+                    else
+                    {
+                        // Void Syncable delegates use a synchronous request
+                        // wrapper, so invoking the remote side first already
+                        // completes the request transmission before local work.
+                        var Combined = DynamicAssembly.TypeController.CreateDelegateWrapper(
+                            Field.FieldType,
+                            (inputs) =>
+                            {
+                                _ = RemoteDG.DynamicInvoke(inputs);
+                                _ = LocalDG.DynamicInvoke(inputs);
+                            },
+                            null,
+                            null,
+                            null);
+                        Field.SetValue(obj, Combined);
+                    }
                 }
             }
 
@@ -349,6 +414,9 @@ namespace Monsajem_Incs.Net.Base.Service
                     if (Method.ReturnType == typeof(Task))
                         Service.AddService(LocAddress, async () =>
                         {
+#if DEBUG
+                            Console.WriteLine($"[REMOTE-SYNC] dispatch field={Field.Name}; address={LocAddress}");
+#endif
                             await LocHandle(async (Params) =>
                             {
                                 await (Task)((Delegate)Field.GetValue(obj)).DynamicInvoke(Params);
@@ -416,11 +484,24 @@ namespace Monsajem_Incs.Net.Base.Service
             {// Sync
                 Handle = async (ac, HaveResult) =>
                 {
+#if DEBUG
+                    Console.WriteLine("[REMOTE-SYNC] waiting for argument array");
+#endif
                     var Params = await GetData<object[]>();
+#if DEBUG
+                    Console.WriteLine($"[REMOTE-SYNC] received argument array; count={Params?.Length ?? -1}");
+#endif
                     _ = await ac(Params);
+#if DEBUG
+                    Console.WriteLine("[REMOTE-SYNC] handler delegate completed");
+#endif
                 };
                 for (int i = 0; i < Fields.SyncFields.Length; i++)
-                    AddService(Fields.SyncFields[i]);
+                {
+                    var Field = Fields.SyncFields[i];
+                    var FieldAddress = Address;
+                    AddService(Field);
+                }
             }
 
             await Service.Response(255);
