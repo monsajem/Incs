@@ -452,7 +452,12 @@ namespace Monsajem_Incs.Collection.Array.Base
             throw new NotImplementedException($"MakeSameNew in array of {typeof(ArrayType)} not implementd!");
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        protected virtual IArray<ArrayType> _MakeSameNew() => MakeSameNew();
+        protected virtual IArray<ArrayType> _MakeSameNew()
+        {
+            var NewAr = MakeSameNew();
+            NewAr.Comparer = Comparer;
+            return NewAr;
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IArray<ArrayType> Copy()

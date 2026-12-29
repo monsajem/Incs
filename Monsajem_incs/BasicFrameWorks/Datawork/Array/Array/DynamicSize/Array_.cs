@@ -52,6 +52,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize
                 from = 0;
             else if (from >= Length)
                 return;
+            System.Array.Clear(ar, from, Length - from);
             Length = from;
             if (Length < MinLen)
             {

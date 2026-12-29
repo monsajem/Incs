@@ -30,15 +30,10 @@ dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration D
 dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Release
 ```
 
-The program exits with code 0 only when the regression assertions pass. The random
+The program exits with code 0 only when both the regression suite and the
+extended contract audit pass. Audit cases run independently so multiple defects
+are reported in one execution, but any finding fails the process. The random
 seed is fixed so a regression is reproducible on local machines and in CI.
-
-By default, pending diagnostic-audit findings also produce a failing exit code.
-Pass `-- --non-blocking-audit` to keep every audit finding visible while allowing
-the regression assertions to determine the process exit code. GitHub Actions uses
-this mode because the existing 21 audit findings are documented issues outside
-the boundary/no-op changes in this PR; real regression assertion failures still
-fail the job.
 
 ## No-op and clamped boundary contract
 
@@ -67,9 +62,11 @@ for an empty array, so they retain their empty-array failure behavior.
 
 
 
-## Additional defect-audit checks
+## Extended contract audit
 
-The test executable also runs a separate audit pass after the established regression suite. These checks are deliberately diagnostic: they record each failure and continue to the next case. In the default strict mode, pending findings produce a failing exit code. CI passes `-- --non-blocking-audit` so findings remain visible as GitHub Actions warnings without masking failures in the regression assertions.
+After the shared regression suite, the test executable verifies additional
+correctness and resource-lifetime contracts. Every case is reported separately;
+any failed case makes the process exit non-zero, including in CI.
 
 The audit currently probes:
 
@@ -81,4 +78,7 @@ The audit currently probes:
 - Multidimensional `Array.ForEach` behavior for arrays with non-zero lower bounds.
 - Empty raw-array `Pop` behavior.
 
-Production changes are limited to the boundary and no-op rules above. The separate diagnostic audit still reports unrelated pending findings (such as comparer propagation, Tree serialization-cache restoration, reference clearing, and implementation-specific indexer exception consistency) so they remain visible in CI without being silently redefined by this change.
+The audit is intentionally part of the blocking regression contract. It guards
+comparer propagation, serialization-cache restoration, release of references
+from unused storage, and consistent indexer bounds behavior so these defects
+cannot silently return.
