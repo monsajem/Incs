@@ -43,6 +43,9 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public virtual void CopyTo(int sourceIndex, ArrayType[] destination, int destinationIndex, int Length)
         {
+            if (destination == null)
+                throw new System.ArgumentNullException(nameof(destination));
+            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
             for (int i = 0; i < Length; i++)
                 destination[i + destinationIndex] = this[i + sourceIndex];
         }
@@ -50,6 +53,9 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public virtual void CopyTo(int sourceIndex, IArray<ArrayType> destination, int destinationIndex, int Length)
         {
+            if (destination == null)
+                throw new System.ArgumentNullException(nameof(destination));
+            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
             var Ar = new ArrayType[Length];
             CopyTo(sourceIndex, Ar, 0, Length);
             destination.CopyFrom(0, Ar, destinationIndex, Length);
@@ -58,6 +64,12 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public virtual void CopyFrom(int sourceIndex, ArrayType[] sourceArray, int destinationIndex, int Length)
         {
+            if (sourceArray == null)
+                throw new System.ArgumentNullException(nameof(sourceArray));
+            if (Length < 0 || sourceIndex < 0 || destinationIndex < 0 ||
+                sourceIndex > sourceArray.Length || Length > sourceArray.Length - sourceIndex ||
+                destinationIndex > this.Length || Length > this.Length - destinationIndex)
+                throw new System.ArgumentOutOfRangeException(nameof(Length));
             for (int i = 0; i < Length; i++)
                 this[i + destinationIndex] = sourceArray[i + sourceIndex];
         }
