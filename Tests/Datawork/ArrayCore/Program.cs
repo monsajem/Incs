@@ -47,6 +47,7 @@ internal static class Program
 
             RunFixedSizeCapacityGuard();
             RunArrayExtensionOperations();
+            RunEnumerableHelperEdgeCases();
 
             Console.WriteLine($"All array-core tests passed. Assertions: {_assertions}.");
             return 0;
@@ -254,6 +255,59 @@ internal static class Program
         AssertSequence(segmented, Array.Empty<int>(), "Clear removes every segment");
         segmented.Insert(new[] { 100, 101 });
         AssertSequence(segmented, new[] { 100, 101 }, "Insert after Clear");
+    }
+
+    private static void RunEnumerableHelperEdgeCases()
+    {
+        var projectedEnumerations = 0;
+        IEnumerable<int> ProjectionSource()
+        {
+            projectedEnumerations++;
+            if (projectedEnumerations > 1)
+                throw new InvalidOperationException("Browse must only enumerate its source once.");
+            yield return 2;
+            yield return 4;
+            yield return 6;
+        }
+
+        AssertSequence(ProjectionSource().Browse(value => value * 10), new[] { 20, 40, 60 }, "IEnumerable Browse projection");
+        Check(projectedEnumerations == 1, "Browse projection must enumerate its source exactly once.");
+
+        var filteredEnumerations = 0;
+        IEnumerable<int> FilterSource()
+        {
+            filteredEnumerations++;
+            if (filteredEnumerations > 1)
+                throw new InvalidOperationException("Filtered Browse must only enumerate its source once.");
+            yield return 1;
+            yield return 2;
+            yield return 3;
+            yield return 4;
+        }
+
+        AssertSequence(FilterSource().Browse(value => value % 2 == 0), new[] { 2, 4 }, "IEnumerable Browse predicate");
+        Check(filteredEnumerations == 1, "Browse predicate must enumerate its source exactly once.");
+
+        var disposed = false;
+        IEnumerable<int> DisposableSource()
+        {
+            try
+            {
+                yield return 3;
+                yield return 5;
+                yield return 7;
+            }
+            finally
+            {
+                disposed = true;
+            }
+        }
+
+        var aggregate = DisposableSource().Result(
+            value => value,
+            pair => pair.Current + pair.Before);
+        Check(aggregate.Value == 15, "Result aggregate must combine source values.");
+        Check(disposed, "Result must dispose its enumerator.");
     }
 
     private static void RunArrayExtensionOperations()
