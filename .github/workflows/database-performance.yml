@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'Monsajem_incs/BasicFrameWorks/Datawork/DataBase/**'
+      - 'Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/**'
       - 'Benchmarks/Datawork/DatabaseProviders/**'
       - '.github/workflows/database-performance.yml'
   pull_request:
@@ -13,6 +14,7 @@ on:
       - main
     paths:
       - 'Monsajem_incs/BasicFrameWorks/Datawork/DataBase/**'
+      - 'Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/**'
       - 'Benchmarks/Datawork/DatabaseProviders/**'
       - '.github/workflows/database-performance.yml'
   workflow_dispatch:
@@ -24,9 +26,9 @@ permissions:
 
 jobs:
   benchmark:
-    name: ${{ matrix.provider }} provider (4 isolated cases)
+    name: ${{ matrix.provider }} provider
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       max-parallel: 5
@@ -60,7 +62,7 @@ jobs:
           dotnet build $project --configuration Release --no-restore -p:Optimize=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: "Run four isolated cases (hard limit: 120 seconds each)"
+      - name: Run 16 independent CRUD tests (120-second limit per test)
         shell: pwsh
         run: |
           $provider = $env:DB_BENCH_PROVIDER
@@ -68,61 +70,90 @@ jobs:
           if (-not (Test-Path $dll)) { throw "Benchmark assembly not found: $dll" }
 
           $counts = @(100, 1000, 10000, 1000000)
+          $operations = @("insert", "read", "update", "delete")
           $suiteFailed = $false
 
           foreach ($count in $counts) {
-            $output = Join-Path $env:GITHUB_WORKSPACE "result-$provider-$count.json"
-            $stdout = Join-Path $env:RUNNER_TEMP "benchmark-$provider-$count.stdout.txt"
-            $stderr = Join-Path $env:RUNNER_TEMP "benchmark-$provider-$count.stderr.txt"
-            Remove-Item $output, $stdout, $stderr -Force -ErrorAction SilentlyContinue
-            $startedUtc = [DateTimeOffset]::UtcNow
+            foreach ($operation in $operations) {
+              $output = Join-Path $env:GITHUB_WORKSPACE "result-$provider-$count-$operation.json"
+              $stdout = Join-Path $env:RUNNER_TEMP "benchmark-$provider-$count-$operation.stdout.txt"
+              $stderr = Join-Path $env:RUNNER_TEMP "benchmark-$provider-$count-$operation.stderr.txt"
+              Remove-Item $output, $stdout, $stderr -Force -ErrorAction SilentlyContinue
 
-            Write-Host "Starting $provider / $count records (maximum 120 seconds)."
-            $arguments = "$dll --provider $provider --count $count --output $output"
-            $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+              Write-Host "Starting independent test: $provider / $count records / $operation (hard limit: 120 seconds)."
+              $arguments = "$dll --provider $provider --count $count --operation $operation --output $output"
+              $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 
-            $completed = $process.WaitForExit(120000)
-            if (-not $completed) {
-              Write-Warning "$provider / $count exceeded 120 seconds; stopping the process tree."
-              & "$env:WINDIR\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
+              $completed = $process.WaitForExit(120000)
+              if (-not $completed) {
+                Write-Warning "$provider / $count / $operation exceeded 120 seconds; stopping this test only."
+                & "$env:WINDIR\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
 
-              $timeoutResult = [ordered]@{
-                provider = $provider
-                recordCount = [int]$count
-                status = "TimedOut"
-                startedUtc = $startedUtc.ToString("o")
-                completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
-                error = "Hard timeout: the isolated benchmark process was stopped after 120 seconds."
-              }
-              $timeoutResult | ConvertTo-Json -Depth 5 | Set-Content -Path $output -Encoding utf8
-              $suiteFailed = $true
-            }
-            else {
-              $process.Refresh()
-              if (Test-Path $stdout) { Get-Content $stdout -Raw | Write-Host }
-              if (Test-Path $stderr) { Get-Content $stderr -Raw | Write-Host }
-
-              if (-not (Test-Path $output)) {
-                $failedResult = [ordered]@{
-                  provider = $provider
-                  recordCount = [int]$count
-                  status = "Failed"
-                  startedUtc = $startedUtc.ToString("o")
-                  completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
-                  error = "Benchmark process exited with code $($process.ExitCode) without producing a result file."
+                if (Test-Path $output) {
+                  try {
+                    $timeoutResult = Get-Content $output -Raw | ConvertFrom-Json
+                    $timeoutResult.status = "TimedOut"
+                    $timeoutResult.error = "Hard timeout: this provider/count/operation test was stopped after 120 seconds."
+                    $timeoutResult.completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
+                  }
+                  catch {
+                    $timeoutResult = [ordered]@{
+                      provider = $provider
+                      operation = $operation
+                      recordCount = [int]$count
+                      status = "TimedOut"
+                      sampleCount = 0
+                      requestedSamples = 100
+                      windowSize = 20
+                      error = "Hard timeout after 120 seconds; the partial result file could not be parsed."
+                    }
+                  }
                 }
-                $failedResult | ConvertTo-Json -Depth 5 | Set-Content -Path $output -Encoding utf8
-              }
+                else {
+                  $timeoutResult = [ordered]@{
+                    provider = $provider
+                    operation = $operation
+                    recordCount = [int]$count
+                    status = "TimedOut"
+                    sampleCount = 0
+                    requestedSamples = 100
+                    windowSize = 20
+                    error = "Hard timeout after 120 seconds; no partial sample result was written."
+                  }
+                }
 
-              if ($process.ExitCode -ne 0) {
-                Write-Warning "$provider / $count failed with exit code $($process.ExitCode)."
+                $timeoutResult | ConvertTo-Json -Depth 10 | Set-Content -Path $output -Encoding utf8
                 $suiteFailed = $true
+              }
+              else {
+                $process.Refresh()
+                if (Test-Path $stdout) { Get-Content $stdout -Raw | Write-Host }
+                if (Test-Path $stderr) { Get-Content $stderr -Raw | Write-Host }
+
+                if (-not (Test-Path $output)) {
+                  $failedResult = [ordered]@{
+                    provider = $provider
+                    operation = $operation
+                    recordCount = [int]$count
+                    status = "Failed"
+                    sampleCount = 0
+                    requestedSamples = 100
+                    windowSize = 20
+                    error = "Benchmark process exited with code $($process.ExitCode) without producing a result file."
+                  }
+                  $failedResult | ConvertTo-Json -Depth 10 | Set-Content -Path $output -Encoding utf8
+                }
+
+                if ($process.ExitCode -ne 0) {
+                  Write-Warning "$provider / $count / $operation failed with exit code $($process.ExitCode)."
+                  $suiteFailed = $true
+                }
               }
             }
           }
 
           if ($suiteFailed) {
-            Write-Error "At least one $provider benchmark case failed or timed out."
+            Write-Error "At least one independent CRUD benchmark test failed or timed out for $provider."
             exit 1
           }
 

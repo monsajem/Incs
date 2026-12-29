@@ -1,42 +1,108 @@
 #!/usr/bin/env python3
-"""Merge isolated GitHub Actions database benchmark runs into one Markdown report."""
+"""Build a Markdown report from the independent CRUD benchmark result files."""
 
 from __future__ import annotations
 
 import json
 import os
+import statistics
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-PROVIDERS = [
-    ("array-table", "ArrayTable — in-memory array-backed table"),
-    ("directory-table", "DirectoryTable — file-backed StreamCollection"),
-    ("keyvalue-dirbased", "KeyValue.DirBased.Table — one file per key"),
-    ("stream-table", "StreamTable — caller-supplied FileStream"),
-    ("cdn-table", "CDNTable — local table with an in-memory update register"),
-]
+REPOSITORY = "https://github.com/rootflood/Incs"
+BENCHMARK_PROJECT = f"{REPOSITORY}/tree/main/Benchmarks/Datawork/DatabaseProviders"
+BENCHMARK_RUNNER = f"{REPOSITORY}/blob/main/Benchmarks/Datawork/DatabaseProviders/Program.cs"
 COUNTS = [100, 1_000, 10_000, 1_000_000]
+OPERATIONS = [
+    ("insert", "Insert"),
+    ("read", "Read and verify"),
+    ("update", "Update"),
+    ("delete", "Delete"),
+]
+PROVIDERS = [
+    (
+        "array-table",
+        "ArrayTable",
+        "In-memory tree-based table",
+        f"{REPOSITORY}/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/ArrayDatabase.cs",
+    ),
+    (
+        "directory-table",
+        "DirectoryTable",
+        "Directory-backed StreamCollection",
+        f"{REPOSITORY}/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/FileDatabase/DirectoryTable.cs",
+    ),
+    (
+        "keyvalue-dirbased",
+        "KeyValue.DirBased.Table",
+        "One serialized file per key",
+        f"{REPOSITORY}/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs",
+    ),
+    (
+        "stream-table",
+        "StreamTable",
+        "Caller-supplied local FileStream",
+        f"{REPOSITORY}/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs",
+    ),
+    (
+        "cdn-table",
+        "CDNTable",
+        "CDN table using an in-memory DataRegister in this benchmark",
+        f"{REPOSITORY}/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs",
+    ),
+]
 
 
-def load_result(folder: Path, provider: str, count: int):
-    path = folder / f"result-{provider}-{count}.json"
+def result_path(folder: Path, provider: str, count: int, operation: str) -> Path:
+    return folder / f"result-{provider}-{count}-{operation}.json"
+
+
+def load_result(folder: Path, provider: str, count: int, operation: str):
+    path = result_path(folder, provider, count, operation)
     if not path.exists():
         return None
+
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception as exc:
         return {"status": "Invalid result JSON", "error": str(exc)}
 
 
-def formatted(result, key, decimals=2):
-    value = result.get(key)
+def number(value, decimals=2):
     if value is None:
         return "—"
     try:
         return f"{float(value):,.{decimals}f}"
     except (TypeError, ValueError):
         return "—"
+
+
+def compute_window(result):
+    samples = result.get("samplesMilliseconds") or []
+    window_size = int(result.get("windowSize") or 20)
+    selected = samples[-window_size:]
+    if not selected:
+        return None, None, 0, len(samples)
+
+    return min(selected), statistics.median(selected), len(selected), len(samples)
+
+
+def load_operation(folder: Path, provider: str, count: int, operation: str):
+    result = load_result(folder, provider, count, operation)
+    if result is None:
+        return None
+
+    minimum, median, selected_count, sample_count = compute_window(result)
+    if selected_count == 0:
+        minimum = None
+        median = None
+    else:
+        if minimum is None:
+            minimum = result.get("minimumMilliseconds")
+        if median is None:
+            median = result.get("medianMilliseconds")
+    return result, minimum, median, selected_count, sample_count
 
 
 def main() -> int:
@@ -57,103 +123,193 @@ def main() -> int:
         "# Database performance results",
         "",
         f"- **Generated:** {generated}",
-        f"- **Commit:** {commit}",
-        f"- **GitHub Actions run:** {run_id} ({event})",
-        "- **Runner OS:** Windows Server (GitHub-hosted windows-latest)",
+        f"- **Commit:** [{commit}]({REPOSITORY}/commit/{commit})" if commit != "local" else "- **Commit:** local",
+        f"- **GitHub Actions run:** [{run_id}]({REPOSITORY}/actions/runs/{run_id}) ({event})" if run_id != "local" else "- **GitHub Actions run:** local",
+        "- **Runner OS:** Windows Server (windows-latest)",
         "- **Target runtime:** .NET 8, Release configuration",
-        "- **Per-case hard timeout:** 120 seconds",
+        "- **Independent test limit:** 120 seconds per provider + record count + CRUD operation",
+        "- **Maximum samples per independent test:** 100",
+        "- **Official measurement:** minimum time among the last up to 20 completed samples",
         "",
-        "> This file is generated by the database-performance.yml workflow. "
-        "It is replaced after each scheduled, manual, or main-branch benchmark run.",
+        "> This report is generated by GitHub Actions. Setup/seeding is excluded from the measured operation time, but it is included in the 120-second wall-clock limit for that independent test.",
         "",
-        "## Workload",
+        "## Benchmark project and tested providers",
         "",
-        "The workflow starts one job per provider. Each job builds the benchmark project once, "
-        "then runs the four record-count cases (100, 1,000, 10,000, and 1,000,000) sequentially. "
-        "Every case runs in its own process and has a hard 120-second wall-clock limit. "
-        "A timed-out process is stopped and a TimedOut result is retained; later cases still run.",
+        f"- **Benchmark harness:** [DatabaseProviders project]({BENCHMARK_PROJECT})",
+        f"- **Exact executed code:** [Program.cs]({BENCHMARK_RUNNER})",
         "",
-        "Each case performs N inserts, N key lookups with value verification, N updates, and N deletes. "
-        "Keys are inserted, read, and updated in ascending order; deletes run in descending order so "
-        "array-backed providers do not incur avoidable element shifts. Each case performs a small "
-        "unmeasured warm-up first.",
+        "| Provider | Storage / scope | Provider source |",
+        "|---|---|---|",
+    ]
+
+    for provider_id, title, description, source_url in PROVIDERS:
+        lines.append(f"| {title} | {description} | [Source]({source_url}) |")
+
+    lines.extend([
         "",
-        "Times exclude provider construction and filesystem setup. Throughput is shown as operations "
-        "per second for each individual operation phase. Results are single-run measurements, not "
-        "statistical averages; hosted-runner load and hardware can vary.",
+        "## Measurement method",
+        "",
+        "Each provider, record-count, and operation combination is launched as a separate operating-system process. The workflow applies a hard 120-second limit to each such test. A timeout in one operation does not cancel the other operation tests or the remaining record counts.",
+        "",
+        "Each independent test attempts up to 100 samples. A sample is one complete pass over the requested number of records for the selected operation. Warm-up uses a separate 16-record table and is not included in the samples. For read, update, and delete, a fresh dataset is seeded before each sample; seed/setup time is excluded from the operation stopwatch and reported separately as preparation time.",
+        "",
+        "The official value is the **minimum of the last up to 20 completed samples**. The report also shows the median of that same tail window and the number of completed samples. If a test times out before reaching 20 samples, the calculation uses all available completed samples and clearly shows the smaller window. If it produces no completed sample, no timing value is reported.",
+        "",
+        "Using a fresh dataset per sample avoids measuring a progressively modified table. Taking the best value from a trailing window reduces the effect of transient runner contention and background activity. It is an estimate of best observed throughput, not a typical-latency guarantee; the median is included as a stability reference. All tests are isolated in separate GitHub-hosted runners per provider job, with up to five provider jobs running in parallel.",
+        "",
+        "For read, each sample reads and validates all records after seeding the same sample's table. It therefore measures a recently populated/readable dataset, not a cold-start disk read. CDNTable uses an in-memory DataRegister in this desktop benchmark, so its result is not a measurement of network/CDN latency.",
+        "",
+        "## CRUD code executed",
+        "",
+        "The snippets below are the same operations called by the benchmark harness. The real source also includes record verification and per-sample setup.",
+        "",
+        "### Insert",
+        "",
+        "```csharp",
+        "private static void InsertRecords(Table<BenchmarkRecord, int> table, int count)",
+        "{",
+        "    for (var key = 0; key < count; key++)",
+        "    {",
+        "        var currentKey = key;",
+        "        table.Insert(value =>",
+        "        {",
+        "            value.Id = currentKey;",
+        "            value.Payload = InitialPayload;",
+        "        });",
+        "    }",
+        "}",
+        "```",
+        "",
+        "### Read and verify",
+        "",
+        "```csharp",
+        "private static long ReadAndVerifyRecords(Table<BenchmarkRecord, int> table, int count)",
+        "{",
+        "    long checksum = 0;",
+        "    for (var key = 0; key < count; key++)",
+        "    {",
+        "        var value = table.GetItem(key).Value;",
+        "        if (value.Id != key || value.Payload != InitialPayload)",
+        "            throw new InvalidOperationException($\"Read verification failed for key {key}.\");",
+        "        checksum += value.Id;",
+        "    }",
+        "    return checksum;",
+        "}",
+        "```",
+        "",
+        "### Update",
+        "",
+        "```csharp",
+        "private static void UpdateRecords(Table<BenchmarkRecord, int> table, int count)",
+        "{",
+        "    for (var key = 0; key < count; key++)",
+        "        table.Update(key, value => value.Payload = UpdatedPayload);",
+        "}",
+        "```",
+        "",
+        "### Delete",
+        "",
+        "```csharp",
+        "private static void DeleteRecords(Table<BenchmarkRecord, int> table, int count)",
+        "{",
+        "    // Descending deletes avoid unnecessary shifting in array-backed providers.",
+        "    for (var key = count - 1; key >= 0; key--)",
+        "        table.Delete(key);",
+        "}",
+        "```",
+        "",
+        f"These methods are maintained in the [executed benchmark source]({BENCHMARK_RUNNER}).",
         "",
         "## Results",
         "",
-    ]
+    ])
 
-    failures = []
     missing = 0
     timed_out = 0
+    failed = 0
+    passed = 0
+    rows = 0
+    failure_details = []
 
-    for provider, title in PROVIDERS:
+    for provider_id, title, _description, _source_url in PROVIDERS:
         lines.extend([
             f"### {title}",
             "",
-            "| Records | Status | Insert ms | Insert ops/s | Read ms | Read ops/s | Update ms | Update ops/s | Delete ms | Delete ops/s |",
-            "|---:|:---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "| Records | Operation | Status | Samples | Tail window | Minimum ms | Median ms | Ops/s at minimum | Avg preparation ms/sample |",
+            "|---:|---|:---:|---:|---:|---:|---:|---:|---:|",
         ])
 
         for count in COUNTS:
-            result = load_result(results_dir, provider, count)
-            if result is None:
-                missing += 1
-                lines.append(f"| {count:,} | Missing | — | — | — | — | — | — | — | — |")
-                failures.append(f"- {provider} / {count:,}: no result artifact was produced.")
-                continue
+            for operation, operation_title in OPERATIONS:
+                rows += 1
+                item = load_operation(results_dir, provider_id, count, operation)
+                if item is None:
+                    missing += 1
+                    failure_details.append(f"- {title} / {count:,} / {operation_title}: no result file was produced.")
+                    lines.append(
+                        f"| {count:,} | {operation_title} | Missing | 0 | 0 | — | — | — | — |"
+                    )
+                    continue
 
-            status = result.get("status", "Unknown")
-            if status == "TimedOut":
-                timed_out += 1
-            lines.append(
-                f"| {count:,} | {status} | "
-                f"{formatted(result, 'insertMilliseconds')} | {formatted(result, 'insertOperationsPerSecond', 0)} | "
-                f"{formatted(result, 'readMilliseconds')} | {formatted(result, 'readOperationsPerSecond', 0)} | "
-                f"{formatted(result, 'updateMilliseconds')} | {formatted(result, 'updateOperationsPerSecond', 0)} | "
-                f"{formatted(result, 'deleteMilliseconds')} | {formatted(result, 'deleteOperationsPerSecond', 0)} |"
-            )
+                result, minimum, median, selected_count, sample_count = item
+                status = result.get("status", "Unknown")
+                if status == "Passed":
+                    passed += 1
+                elif status == "TimedOut":
+                    timed_out += 1
+                else:
+                    failed += 1
 
-            if status != "Passed":
-                error = str(result.get("error") or status)
-                error = error.replace(chr(10), " ").replace(chr(13), " ")
-                failures.append(f"- {provider} / {count:,}: {error[:700]}")
+                ops_per_second = result.get("operationsPerSecond") if sample_count else None
+                if minimum is not None and float(minimum) > 0:
+                    ops_per_second = count / (float(minimum) / 1000.0)
+
+                preparation_total = float(result.get("preparationMillisecondsTotal") or 0)
+                preparation_avg = preparation_total / sample_count if sample_count else None
+
+                lines.append(
+                    f"| {count:,} | {operation_title} | {status} | {sample_count}/{int(result.get('requestedSamples') or 100)} | "
+                    f"{selected_count} | {number(minimum)} | {number(median)} | "
+                    f"{number(ops_per_second, 0)} | {number(preparation_avg)} |"
+                )
+
+                if status != "Passed":
+                    error = str(result.get("error") or status)
+                    error = error.replace("\r", " ").replace("\n", " ")
+                    failure_details.append(
+                        f"- {title} / {count:,} / {operation_title} ({status}, {sample_count} samples): {error[:700]}"
+                    )
 
         lines.append("")
 
     lines.extend([
-        "## Providers not run by this desktop .NET workflow",
-        "",
-        "- **KeyValue.WebStorageBased.Table:** requires a browser WebAssembly DOM Storage instance; "
-        "it cannot be exercised by this desktop .NET runner. It needs a dedicated browser/WebAssembly test.",
-        "- **DatabaseInterface:** this is the shared table abstraction, not a standalone storage provider.",
-        "- **Register implementations:** these are persistence components used by providers rather than independent table types. "
-        "The current runs exercise the memory register through ArrayTable, StreamTable, and CDNTable, and the file register through DirectoryTable.",
-        "- **CDNTable scope:** the benchmark uses an in-memory DataRegister; it measures local table operations, not network/CDN transfer throughput.",
-        "",
-        "## Runner details",
-        "",
-        "Runner details are stored in the per-case JSON artifacts. Use those artifacts when investigating an individual measurement. "
-        "Do not compare reports from different operating systems, runtime versions, or materially different runner configurations as if they were controlled experiments.",
-        "",
         "## Run completeness",
         "",
-        f"- Expected cases: **{len(PROVIDERS) * len(COUNTS)}**",
-        f"- Missing cases: **{missing}**",
-        f"- Timed-out cases: **{timed_out}**",
-        f"- Failed, timed-out, or missing cases: **{len(failures)}**",
+        f"- **Expected independent tests:** {len(PROVIDERS) * len(COUNTS) * len(OPERATIONS)}",
+        f"- **Passed:** {passed}",
+        f"- **Timed out:** {timed_out}",
+        f"- **Failed:** {failed}",
+        f"- **Missing:** {missing}",
+        f"- **Rows in this report:** {rows}",
         "",
     ])
 
-    if failures:
-        lines.extend(["### Failed, timed out, or missing cases", ""])
-        lines.extend(failures)
+    if failure_details:
+        lines.extend(["### Failed, timed-out, or missing tests", ""])
+        lines.extend(failure_details)
         lines.append("")
     else:
-        lines.extend(["All expected provider/count combinations produced successful results within the 120-second per-case limit.", ""])
+        lines.extend(["All independent CRUD tests completed successfully.", ""])
+
+    lines.extend([
+        "## Scope notes",
+        "",
+        "- KeyValue.WebStorageBased.Table is not executed by this desktop .NET workflow because it requires browser WebAssembly DOM Storage. It needs a dedicated browser/WebAssembly benchmark.",
+        "- DatabaseInterface is a shared table abstraction, not a standalone storage provider.",
+        "- Register implementations are supporting persistence components, not independent table providers.",
+        "- These are best-of-tail single-runner measurements, not BenchmarkDotNet confidence intervals. Hardware/runner image, runtime, commit, record shape, and workload should be held constant when comparing reports.",
+        "",
+    ])
 
     output.write_text("\n".join(lines), encoding="utf-8")
     print(f"Generated {output}")
