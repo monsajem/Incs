@@ -29,28 +29,30 @@ namespace Monsajem_Incs.Collection.Array.Base
             this IEnumerable<ArrayType> IE,
             Func<ArrayType, t> Selector)
         {
-            var Result = new t[IE.Count()];
-            var E = IE.GetEnumerator();
-            for (int i = 0; E.MoveNext(); i++)
-                Result[i] = Selector(E.Current);
-            return Result;
+            if (IE == null)
+                throw new ArgumentNullException(nameof(IE));
+            if (Selector == null)
+                throw new ArgumentNullException(nameof(Selector));
+
+            var Result = new List<t>();
+            foreach (var Value in IE)
+                Result.Add(Selector(Value));
+            return Result.ToArray();
         }
         public static ArrayType[] Browse<ArrayType>(
             this IEnumerable<ArrayType> IE,
             Func<ArrayType, bool> Selector)
         {
-            var Result = new ArrayType[IE.Count()];
-            var Count = 0;
+            if (IE == null)
+                throw new ArgumentNullException(nameof(IE));
+            if (Selector == null)
+                throw new ArgumentNullException(nameof(Selector));
+
+            var Result = new List<ArrayType>();
             foreach (var Value in IE)
-            {
                 if (Selector(Value))
-                {
-                    Result[Count] = Value;
-                    Count++;
-                }
-            }
-            System.Array.Resize(ref Result, Count);
-            return Result;
+                    Result.Add(Value);
+            return Result.ToArray();
         }
         public static void Browse<ArrayType>(
             this IEnumerable<ArrayType> IE,
@@ -65,15 +67,14 @@ namespace Monsajem_Incs.Collection.Array.Base
             Func<t, r> GetValue,
             Func<(r Current, r Before), r> MakeResult)
         {
-            var Browser = IE.GetEnumerator();
+            using var Browser = IE.GetEnumerator();
             if (Browser.MoveNext() == false)
                 return null;
 
             var Value = GetValue(Browser.Current);
             while (Browser.MoveNext())
-            {
                 Value = MakeResult((GetValue(Browser.Current), Value));
-            }
+
             return new ValueOf<r>() { Value = Value };
         }
         public static ValueOf<r> Result<t, r>(
@@ -81,9 +82,10 @@ namespace Monsajem_Incs.Collection.Array.Base
             Func<t, r> GetValue,
             Func<(r Current, r Before), bool> MakeResult)
         {
-            var Browser = IE.GetEnumerator();
+            using var Browser = IE.GetEnumerator();
             if (Browser.MoveNext() == false)
                 return null;
+
             var Value = GetValue(Browser.Current);
             while (Browser.MoveNext())
             {
