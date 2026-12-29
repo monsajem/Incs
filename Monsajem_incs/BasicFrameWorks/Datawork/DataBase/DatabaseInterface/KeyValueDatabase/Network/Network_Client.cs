@@ -216,7 +216,7 @@ namespace Monsajem_Incs.Database.Base
                 {
                     // Reconcile the current local keys against the full server snapshot.
                     for (int i = 0; i < Table.UpdateAble.UpdateCodes.Length; i++)
-                        _ = ShouldDelete.BinaryInsert(Table.UpdateAble.UpdateCodes[i].Key);
+                        AddShouldDelete(Table.UpdateAble.UpdateCodes[i].Key);
 
                     Table.UpdateAble.Clear();
                     StartPos = 0;
@@ -267,7 +267,7 @@ namespace Monsajem_Incs.Database.Base
                 Table.UpdateAble.UpdateCode.Save(ServerLastUpCode);
 
                 if (IsPartOfTable)
-                    PartTable.SaveToParent();
+                    PartTable.SaveToParent?.Invoke();
 #if DEBUG_UpdateAble
                 await Debuger();
 #endif
