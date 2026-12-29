@@ -3,6 +3,8 @@ using Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize;
 using Monsajem_Incs.Net.Base;
 using Monsajem_Incs.Net.Base.Service;
 using System;
+using System.Collections.Concurrent;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Monsajem_Incs.Net.Virtual
@@ -13,6 +15,46 @@ namespace Monsajem_Incs.Net.Virtual
         public readonly Socket OtherSide;
         private AsyncLocker<Array<object>> Data =
             new() { Value = new Array<object>(10) };
+
+#if DEBUG
+        // Control messages are deliberately separate from payloads. The
+        // virtual transport supports full-duplex operations, so a parity
+        // reader must never consume another operation's control message.
+        private sealed class AsyncQueue<t>
+        {
+            private readonly ConcurrentQueue<t> Items = new();
+            private readonly SemaphoreSlim Available = new(0);
+
+            public void Enqueue(t Item)
+            {
+                Items.Enqueue(Item);
+                Available.Release();
+            }
+
+            public async Task<t> Dequeue()
+            {
+                await Available.WaitAsync().ConfigureAwait(false);
+                if (Items.TryDequeue(out var Item))
+                    return Item;
+                throw new InvalidOperationException("Virtual socket parity queue became inconsistent.");
+            }
+        }
+
+        private readonly AsyncQueue<OprationType> ParityOperations = new();
+        private readonly AsyncQueue<OprationType> ParityResponses = new();
+
+        internal void SendParityOperation(OprationType Type) =>
+            OtherSide.ParityOperations.Enqueue(Type);
+
+        internal Task<OprationType> ReceiveParityOperation() =>
+            ParityOperations.Dequeue();
+
+        internal void SendParityResponse(OprationType Type) =>
+            OtherSide.ParityResponses.Enqueue(Type);
+
+        internal Task<OprationType> ReceiveParityResponse() =>
+            ParityResponses.Dequeue();
+#endif
 
         public Socket()
         {
@@ -61,6 +103,12 @@ namespace Monsajem_Incs.Net.Virtual
         IDisposable, IAsyncOprations
     {
         private Socket Socket;
+#if DEBUG
+        // Preserve FIFO ordering within each direction, while allowing
+        // independent send and receive operations to run at the same time.
+        private readonly SemaphoreSlim SendLock = new(1, 1);
+        private readonly SemaphoreSlim ReceiveLock = new(1, 1);
+#endif
         public AsyncOprations(Socket Socket)
         {
             this.Socket = Socket;
@@ -69,18 +117,38 @@ namespace Monsajem_Incs.Net.Virtual
         public async Task<t> SendData<t>(t Data)
         {
 #if DEBUG
-            await SendParity(OprationType.SendData, OprationType.GetData);
-#endif
+            await SendLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await SendParity(OprationType.SendData, OprationType.GetData);
+                await Socket.Send(Data);
+            }
+            finally
+            {
+                SendLock.Release();
+            }
+#else
             await Socket.Send(Data);
+#endif
             return Data;
         }
 
         public async Task<t> GetData<t>()
         {
 #if DEBUG
-            await GetParity(OprationType.GetData, OprationType.SendData);
-#endif
+            await ReceiveLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await GetParity(OprationType.GetData, OprationType.SendData);
+                return await Socket.Recive<t>();
+            }
+            finally
+            {
+                ReceiveLock.Release();
+            }
+#else
             return await Socket.Recive<t>();
+#endif
         }
 
 
@@ -96,10 +164,9 @@ namespace Monsajem_Incs.Net.Virtual
 
         private async Task SendParity(OprationType ThisType, OprationType ThatType)
         {
+            Socket.SendParityOperation(ThisType);
 
-            await Socket.Send(ThisType);
-
-            var Status = await Socket.Recive<OprationType>();
+            var Status = await Socket.ReceiveParityResponse();
             if (Status != ThatType)
             {
                 var EX = "Wrong opration, This side is '" + ThisType.ToString() + "'" +
@@ -113,8 +180,8 @@ namespace Monsajem_Incs.Net.Virtual
                       OprationType ThisType,
                       OprationType ThatType)
         {
-            var Status = await Socket.Recive<OprationType>();
-            await Socket.Send(ThisType);
+            var Status = await Socket.ReceiveParityOperation();
+            Socket.SendParityResponse(ThisType);
             if (Status != ThatType)
             {
                 var EX = "Wrong opration, This side is '" + ThisType.ToString() + "'" +

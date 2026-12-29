@@ -28,6 +28,7 @@ internal static class Program
 
         suite.Add("Deterministic randomized CRUD invariant test", StressTests.RandomizedStateMachine);
         suite.Add("Parallel distinct-key operations and duplicate-key race", StressTests.ParallelOperations);
+        suite.Add("Virtual socket full-duplex Debug parity", SyncTests.VirtualSocketDuplexParity);
         suite.Add("Virtual socket initial and incremental synchronization", SyncTests.VirtualSocketSync);
         suite.Add("Synchronization preconditions", SyncTests.Preconditions);
 

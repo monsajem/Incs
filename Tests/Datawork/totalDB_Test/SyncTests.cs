@@ -83,6 +83,42 @@ internal static class SyncTests
         Check.True(targetPart.IsExist("c"));
     }
 
+    public static async Task VirtualSocketDuplexParity()
+    {
+        var socket = new Socket();
+        var left = new AsyncOprations(socket);
+        var right = new AsyncOprations(socket.OtherSide);
+
+        static async Task SendTwo(AsyncOprations operations, string prefix)
+        {
+            await operations.SendData(prefix + "-1").ConfigureAwait(false);
+            await operations.SendData(prefix + "-2").ConfigureAwait(false);
+        }
+
+        static async Task<string[]> ReceiveTwo(AsyncOprations operations)
+        {
+            var first = await operations.GetData<string>().ConfigureAwait(false);
+            var second = await operations.GetData<string>().ConfigureAwait(false);
+            return new[] { first, second };
+        }
+
+        // Exercise both directions simultaneously. The debug parity protocol
+        // must not allow a receive to consume the other direction's response.
+        var leftToRight = SendTwo(left, "left");
+        var rightToLeft = SendTwo(right, "right");
+        var receivedAtRight = ReceiveTwo(right);
+        var receivedAtLeft = ReceiveTwo(left);
+
+        await Task.WhenAll(
+            leftToRight,
+            rightToLeft,
+            receivedAtRight,
+            receivedAtLeft).ConfigureAwait(false);
+
+        Check.SequenceEqual(new[] { "left-1", "left-2" }, receivedAtRight.Result);
+        Check.SequenceEqual(new[] { "right-1", "right-2" }, receivedAtLeft.Result);
+    }
+
     public static async Task Preconditions()
     {
         var noTracking = DbFactory.Create<Row, string>(row => row.Id);
