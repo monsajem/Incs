@@ -248,7 +248,8 @@ namespace Monsajem_Incs.Database.Base
                 {
                     foreach (var Delete in ShouldDelete.ToArray())
                     {
-                        if (await IsExistAtParent(Delete))
+                        if (await IsExistAtParent(Delete) ||
+                            PartTable.Parent is PartOfTable<ValueType, KeyType>)
                             PartTable.Ignore(Delete);
                         else
                             PartTable.DeleteUnderlyingRecord(Delete);
