@@ -25,6 +25,9 @@ namespace Monsajem_Incs.Database.Base
         public PartOfTable(KeyType[] NewKEys, Table<ValueType, KeyType> Parent)
         {
             this.Parent = Parent ?? throw new ArgumentNullException(nameof(Parent));
+            if (Parent.KeyPosition != 0)
+                throw new NotSupportedException(
+                    "PartOfTable views require a primary-key table. Secondary-key indexes are read-only and do not provide a unique record identity.");
 
             base.BasicActions = new BasicActions<ValueType>();
             base.Events = new Events<ValueType>();
