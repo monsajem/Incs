@@ -466,13 +466,13 @@ internal static class Program
         AssertSequence(insertedScalar, new[] { 1, 2, 8, 3, 4, 5 }, "Pointer scalar Insert");
         var insertedAtStart = pointer.Insert(0, new[] { 8, 9 }.ToPointer());
         AssertSequence(insertedAtStart, new[] { 8, 9, 1, 2, 3, 4, 5 }, "Pointer Insert at start");
-        var insertedAtEnd = pointer.Insert(5, 6);
+        var insertedAtEnd = pointer.Insert(6, 5);
         AssertSequence(insertedAtEnd, new[] { 1, 2, 3, 4, 5, 6 }, "Pointer scalar Insert at end");
         var insertedRange = pointer.Insert(2, new[] { 7, 8, 9, 10 }, 1, 2);
         AssertSequence(insertedRange, new[] { 1, 2, 8, 9, 3, 4, 5 }, "Pointer Insert array range");
         var insertedEnumerable = pointer.Insert(2, (IEnumerable<int>)new List<int> { 7, 8, 9 });
         AssertSequence(insertedEnumerable, new[] { 1, 2, 7, 8, 9, 3, 4, 5 }, "Pointer Insert enumerable");
-        var appendedValues = pointer.Insert(6, 7);
+        var appendedValues = pointer.Insert(6);
         AssertSequence(appendedValues, new[] { 1, 2, 3, 4, 5, 6, 7 }, "Pointer scalar append");
         AssertSequence(pointer, new[] { 1, 2, 3, 4, 5 }, "Pointer insert must not mutate its source");
 
