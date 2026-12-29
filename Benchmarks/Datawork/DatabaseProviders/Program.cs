@@ -154,7 +154,10 @@ internal static class Program
             }
             finally
             {
-                TryDeleteDirectory(sampleRoot);
+                // KeyValue.DirBased saves its key index from a background loop.
+                // Keep its temporary directory alive until this isolated process exits.
+                if (result.Provider != "keyvalue-dirbased")
+                    TryDeleteDirectory(sampleRoot);
             }
         }
     }
@@ -174,7 +177,10 @@ internal static class Program
         }
         finally
         {
-            TryDeleteDirectory(root);
+            // KeyValue.DirBased owns a periodic background save loop; deleting this
+            // directory here can race with its final index write.
+            if (provider != "keyvalue-dirbased")
+                TryDeleteDirectory(root);
         }
     }
 
