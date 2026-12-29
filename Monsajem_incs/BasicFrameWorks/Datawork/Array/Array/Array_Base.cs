@@ -34,27 +34,42 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
             int destinationIndex,
             int length)
         {
-            int Source_From; int Source_Len;
-            var Source_Ar = sourceArray.GetArrayFrom(sourceIndex, out Source_From, out Source_Len);
-            if (Source_Len >= length)
+            try
             {
-                destinationArray.SetFromTo(destinationIndex, Source_Ar, Source_From, length);
-                return;
-            }
-            else
-                destinationArray.SetFromTo(destinationIndex, Source_Ar, Source_From, Source_Len);
-            var Ar_Pos = 1;
-            while (true)
-            {
-                length -= Source_Len;
-                destinationIndex += Source_Len;
-                Source_Ar = sourceArray.GetArrayPos(Ar_Pos++, out Source_From, out Source_Len);
+                int Source_From; int Source_Len;
+                var Source_Ar = sourceArray.GetArrayFrom(sourceIndex, out Source_From, out Source_Len);
                 if (Source_Len >= length)
                 {
                     destinationArray.SetFromTo(destinationIndex, Source_Ar, Source_From, length);
                     return;
                 }
-                destinationArray.SetFromTo(destinationIndex, Source_Ar, Source_From, Source_Len);
+                else
+                    destinationArray.SetFromTo(destinationIndex, Source_Ar, Source_From, Source_Len);
+                var Ar_Pos = 1;
+                while (true)
+                {
+                    length -= Source_Len;
+                    destinationIndex += Source_Len;
+                    Source_Ar = sourceArray.GetArrayPos(Ar_Pos++, out Source_From, out Source_Len);
+                    if (Source_Len >= length)
+                    {
+                        destinationArray.SetFromTo(destinationIndex, Source_Ar, Source_From, length);
+                        return;
+                    }
+                    destinationArray.SetFromTo(destinationIndex, Source_Ar, Source_From, Source_Len);
+                }
+            }
+            catch (NotSupportedException)
+            {
+                // Some layouts (for example segmented arrays) do not expose
+                // contiguous backing-array segments through GetArrayFrom.
+                // Keep Copy correct for those layouts through indexed access.
+                // Buffer first so overlapping copies within the same array work.
+                var Values = new ArrayType[length];
+                for (int i = 0; i < length; i++)
+                    Values[i] = sourceArray[sourceIndex + i];
+                for (int i = 0; i < length; i++)
+                    destinationArray[destinationIndex + i] = Values[i];
             }
         }
 
@@ -66,27 +81,37 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
             int destinationIndex,
             int length)
         {
-            int Source_From; int Source_Len;
-            var Source_Ar = sourceArray.GetArrayFrom(sourceIndex, out Source_From, out Source_Len);
-            if (Source_Len >= length)
+            try
             {
-                System.Array.Copy(Source_Ar, Source_From, destinationArray, destinationIndex, length);
-                return;
-            }
-            else
-                System.Array.Copy(Source_Ar, Source_From, destinationArray, destinationIndex, Source_Len);
-            var Ar_Pos = 1;
-            while (true)
-            {
-                length -= Source_Len;
-                destinationIndex += Source_Len;
-                Source_Ar = sourceArray.GetArrayPos(Ar_Pos++, out Source_From, out Source_Len);
+                int Source_From; int Source_Len;
+                var Source_Ar = sourceArray.GetArrayFrom(sourceIndex, out Source_From, out Source_Len);
                 if (Source_Len >= length)
                 {
                     System.Array.Copy(Source_Ar, Source_From, destinationArray, destinationIndex, length);
                     return;
                 }
-                System.Array.Copy(Source_Ar, Source_From, destinationArray, destinationIndex, Source_Len);
+                else
+                    System.Array.Copy(Source_Ar, Source_From, destinationArray, destinationIndex, Source_Len);
+                var Ar_Pos = 1;
+                while (true)
+                {
+                    length -= Source_Len;
+                    destinationIndex += Source_Len;
+                    Source_Ar = sourceArray.GetArrayPos(Ar_Pos++, out Source_From, out Source_Len);
+                    if (Source_Len >= length)
+                    {
+                        System.Array.Copy(Source_Ar, Source_From, destinationArray, destinationIndex, length);
+                        return;
+                    }
+                    System.Array.Copy(Source_Ar, Source_From, destinationArray, destinationIndex, Source_Len);
+                }
+            }
+            catch (NotSupportedException)
+            {
+                var Values = new ArrayType[length];
+                for (int i = 0; i < length; i++)
+                    Values[i] = sourceArray[sourceIndex + i];
+                System.Array.Copy(Values, 0, destinationArray, destinationIndex, length);
             }
         }
 
