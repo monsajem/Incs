@@ -33,6 +33,32 @@ dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration R
 The program exits with code 0 only when all assertions pass. The random seed is
 fixed so a regression is reproducible on local machines and in CI.
 
+## No-op and clamped boundary contract
+
+The harness verifies these API rules against all six active implementations and
+the raw-array extension methods:
+
+- Range reads clamp to the available range: negative starts become zero,
+  ends beyond the array become the last element, and non-overlapping/reversed
+  ranges produce an empty result.
+- `First(count)` and `Last(count)` clamp the count to `[0, Length]`.
+- Range deletion and extraction mutate or return only the intersection with
+  the array. A range with no intersection is a no-op.
+- Zero-length copy, insertion, and shift operations do not validate otherwise
+  unused positions and do not mutate the source or destination.
+- Skipping a position outside an `IPointerArray<T>` leaves the view unchanged.
+- Missing-key `BinaryDelete` returns the negative insertion index; missing-key
+  `BinaryPop` returns `default`; missing-key `BinaryUpdate` returns the
+  negative old index and `NewIndex == -1`. All leave the data unchanged.
+- Empty raw-array `Pop` returns `default` without mutation.
+- Multidimensional `Array.ForEach` uses each dimension's actual lower bound.
+
+Null collections and negative operation lengths remain invalid arguments. A
+single-element indexer access or item deletion still requires an existing
+position. Ref-returning `first()` and `Last()` cannot provide a valid reference
+for an empty array, so they retain their empty-array failure behavior.
+
+
 
 ## Additional defect-audit checks
 
@@ -48,4 +74,4 @@ The audit currently probes:
 - Multidimensional `Array.ForEach` behavior for arrays with non-zero lower bounds.
 - Empty raw-array `Pop` behavior.
 
-These tests do not alter production array code. Some findings are potential API-contract questions (notably missing-key `BinaryDelete` behavior and reference clearing); their expected behavior should be agreed before deciding whether to fix or revise those tests.
+Production changes are limited to the boundary and no-op rules above. The separate diagnostic audit still reports unrelated pending findings (such as comparer propagation, Tree serialization-cache restoration, reference clearing, and implementation-specific indexer exception consistency) so they remain visible in CI without being silently redefined by this change.
