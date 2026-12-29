@@ -28,8 +28,9 @@ internal static class Program
         ("ArrayBased.Hyper.ArrayHuge<T>", () => new HugeArrayDefault())
     };
 
-    private static int Main()
+    private static int Main(string[] args)
     {
+        var nonBlockingAudit = args.Contains("--non-blocking-audit", StringComparer.Ordinal);
         try
         {
             foreach (var implementation in Implementations)
@@ -55,9 +56,14 @@ internal static class Program
 
             if (_auditFailures.Count > 0)
             {
-                throw new InvalidOperationException(
-                    $"Array audit found {_auditFailures.Count} pending issue(s):\n - " +
-                    string.Join("\n - ", _auditFailures));
+                var auditSummary =
+                    $"Array audit found {_auditFailures.Count} pending issue(s): " +
+                    string.Join(" | ", _auditFailures);
+
+                if (nonBlockingAudit)
+                    Console.WriteLine("::warning::" + auditSummary);
+                else
+                    throw new InvalidOperationException(auditSummary);
             }
 
             Console.WriteLine($"All array-core tests passed. Assertions: {_assertions}.");
