@@ -466,7 +466,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             int Pos;
             var Item = Find(Value, out _, out _, out Pos);
             if (Item == null)
-                throw new KeyNotFoundException($"The value '{Value}' was not found.");
+                return (~Pos, default(ValueType));
             var Result = (Pos, Item.Value);
             Drop(Item);
             Length--;

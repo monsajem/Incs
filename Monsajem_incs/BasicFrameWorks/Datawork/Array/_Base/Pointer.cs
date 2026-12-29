@@ -113,8 +113,9 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipPosition(int Position)
         {
+            // Skipping a non-existent position leaves the view unchanged.
             if (Position < 0 || Position >= Length)
-                throw new ArgumentOutOfRangeException(nameof(Position));
+                return this;
             return new IPointerArray<ArrayType>
             {
                 GetValue = (Pos) =>
@@ -277,7 +278,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             var Result = BinarySearch(Key);
             if (Result.Index < 0)
-                throw new KeyNotFoundException($"The value '{Key}' was not found.");
+                return (default, this);
             return (Result.Value, SkipPosition(Result.Index));
         }
 
