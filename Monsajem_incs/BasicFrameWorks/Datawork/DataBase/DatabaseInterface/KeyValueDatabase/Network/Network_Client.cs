@@ -104,10 +104,6 @@ namespace Monsajem_Incs.Database.Base
             private async Task UpdateNextItems()
             {
                 var Len = await Client.GetData<int>();
-#if DEBUG
-                if (IsPartOfTable)
-                    Console.WriteLine($"[DBSYNC-C] received {Len} PartOfTable update entries");
-#endif
                 var ServerUpCodes = new ulong[Len];
                 ulong[] ServerUpCodes_Parent = null;
                 if (IsPartOfTable)
@@ -118,22 +114,13 @@ namespace Monsajem_Incs.Database.Base
                     if (IsPartOfTable)
                     {
                         var ParentUpCode = await Client.GetData<ulong>();
-#if DEBUG
-                        Console.WriteLine($"[DBSYNC-C] entry {i}: partCode={UpCode}, parentCode={ParentUpCode}");
-#endif
                         if (ParentTable.UpdateAble.IsExist(ParentUpCode))
                         {
                             var ParentUpDate = ParentTable.UpdateAble[ParentUpCode];
-#if DEBUG
-                            Console.WriteLine($"[DBSYNC-C] parent code found: key={ParentUpDate.Key}; accepting={PartTable.IsExist(ParentUpDate.Key) == false}");
-#endif
                             if (PartTable.IsExist(ParentUpDate.Key) == false)
                                 _ = PartTable.Accept(ParentUpDate.Key);
                             Added(ParentUpDate.Key, UpCode, ParentUpCode);
                             _ = await Client.SendData(false);
-#if DEBUG
-                            Console.WriteLine($"[DBSYNC-C] entry {i}: sent include=false");
-#endif
                             StartPos++;
                             Len--;
                             i--;
@@ -141,9 +128,6 @@ namespace Monsajem_Incs.Database.Base
                         else
                         {
                             _ = await Client.SendData(true);
-#if DEBUG
-                            Console.WriteLine($"[DBSYNC-C] entry {i}: sent include=true");
-#endif
                             ServerUpCodes[i] = UpCode;
                             ServerUpCodes_Parent[i] = ParentUpCode;
                         }
@@ -154,10 +138,6 @@ namespace Monsajem_Incs.Database.Base
                         ServerUpCodes[i] = UpCode;
                     }
                 }
-#if DEBUG
-                if (IsPartOfTable)
-                    Console.WriteLine($"[DBSYNC-C] metadata processed; requesting {Len} values");
-#endif
                 for (int i = 0; i < Len; i++)
                 {
                     var Value = await Client.GetData<ValueType>();
