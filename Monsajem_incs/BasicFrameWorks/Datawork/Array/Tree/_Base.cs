@@ -266,6 +266,9 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
         {
             get
             {
+                if (Position < 0 || Position >= Length)
+                    throw new ArgumentOutOfRangeException(nameof(Position));
+
                 var Data = CacheData[Position];
                 if (Data != null)
                     if (Data.UpdateCode == CacheUpdateCode && Data.UpdatePosition == Position)
@@ -274,6 +277,9 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             }
             set
             {
+                if (Position < 0 || Position >= Length)
+                    throw new ArgumentOutOfRangeException(nameof(Position));
+
                 GetItem(Position, out var x, out var y).Value = value;
 #if DEBUG
                 ItemsForDebug[Position] = value;
@@ -431,6 +437,9 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
         public override void DeleteByPosition(int Position)
         {
+            if (Position < 0 || Position >= Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
+
             var Item = GetItem(Position, out _, out _);
 
             Node BeforeSequnce = default;
