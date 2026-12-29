@@ -337,7 +337,16 @@ internal static class Program
             {
                 var value = random.Next(-10000, 10001);
                 var position = random.Next(expected.Count + 1);
-                array.Insert(value, position);
+                try
+                {
+                    array.Insert(value, position);
+                }
+                catch (Exception exception)
+                {
+                    throw new InvalidOperationException(
+                        $"Randomized insert failed at operation {operation}, length {expected.Count}, position {position}, value {value}.",
+                        exception);
+                }
                 expected.Insert(position, value);
             }
             else if (action < 72)
