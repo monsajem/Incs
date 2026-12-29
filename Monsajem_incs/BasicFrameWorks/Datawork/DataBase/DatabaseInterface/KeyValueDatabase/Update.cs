@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using static Monsajem_Incs.Database.Base.Runer;
 using static System.Runtime.Serialization.FormatterServices;
 
@@ -134,13 +135,13 @@ namespace Monsajem_Incs.Database.Base
 
         public void Update(Action<ValueType> NewValueCreator)
         {
-            foreach (var OldKey in KeysInfo.Keys)
+            foreach (var OldKey in KeysInfo.Keys.ToArray())
                 _ = I_Update(OldKey, (c) => { NewValueCreator(c); return c; });
         }
 
         public void Update(Table<ValueType, KeyType> Values, Action<ValueType> NewValueCreator)
         {
-            foreach (var Key in Values.KeysInfo.Keys)
+            foreach (var Key in Values.KeysInfo.Keys.ToArray())
             {
                 _ = I_Update(Key, (c) => { NewValueCreator(c); return c; });
             }
