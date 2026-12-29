@@ -35,6 +35,10 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
         private void CheckBugs()
         {
+            // The debug mirror must use the same ordering as the tree. Use
+            // binary lookup below so invariant checks remain practical for
+            // large collections.
+            SyncDebugComparer();
 
             (int Len, int Deep) CheckInners(Node Current)
             {
@@ -95,7 +99,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                         throw new Exception("Some Data lost!");
                     else if (Current.IsNext == false && Current != Current.Holder.Before)
                         throw new Exception("Some Data lost!");
-                    if (ItemsForDebug.Count((c) => Comparer.Compare(c, Current.Holder.Value) == 0) == 0)
+                    if (ItemsForDebug.BinarySearch(Current.Holder.Value).Index < 0)
                         throw new Exception("Some Data lost!");
                 }
 
