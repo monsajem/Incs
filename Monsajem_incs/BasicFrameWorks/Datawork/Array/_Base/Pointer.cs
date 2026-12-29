@@ -228,6 +228,12 @@ namespace Monsajem_Incs.Collection.Array.Base
 
             return SkipFrom(From) + SkipTo(To);
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Clear()
+        {
+            return DeleteFrom(0);
+        }
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipFirst(int Length)
         {
