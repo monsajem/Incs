@@ -323,9 +323,11 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                 }, arPos);
             }
 
+            var Values = new ArrayType[Ar_Len];
+            System.Array.Copy(Ar, Ar_From, Values, 0, Ar_Len);
             var Instance = new ArrayInstance()
             {
-                ar = new FixedSize.Array<ArrayType>((ArrayType[])Ar),
+                ar = new FixedSize.Array<ArrayType>(Values),
                 FromPos = From
             };
 
