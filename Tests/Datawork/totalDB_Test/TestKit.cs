@@ -92,9 +92,10 @@ internal sealed class TestSuite
 
         foreach (var test in _tests)
         {
+            Console.WriteLine($"[RUN ] {test.Name}");
             try
             {
-                await test.Run().ConfigureAwait(false);
+                await test.Run().WaitAsync(TimeSpan.FromSeconds(45)).ConfigureAwait(false);
                 passed++;
                 Console.WriteLine($"[PASS] {test.Name}");
             }
@@ -102,6 +103,12 @@ internal sealed class TestSuite
             {
                 failed.Add((test.Name, error));
                 Console.WriteLine($"[FAIL] {test.Name}: {error.GetType().Name}: {error.Message}");
+
+                // A stuck asynchronous test must not leave the entire CI job
+                // waiting indefinitely. Stop after a timeout so any pending
+                // background operation cannot contaminate later test groups.
+                if (error is TimeoutException)
+                    break;
             }
         }
 

@@ -12,8 +12,10 @@ dotnet run --project Tests/Datawork/totalDB_Test/totalDB_Test.csproj
 ```
 
 The program exits with code `0` only when every test group passes and with
-code `1` when one or more groups fail. Each group reports its own exception
-and the final summary lists all failures.
+code `1` when one or more groups fail. Each group reports when it starts,
+its own exception, and the final summary. Every group has a 45-second timeout;
+the suite stops after a timeout to prevent a hung asynchronous test from
+blocking CI indefinitely.
 
 ## Coverage
 
