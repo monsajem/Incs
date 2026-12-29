@@ -282,7 +282,15 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         internal override void AddLength(int Count)
         {
-            throw new NotImplementedException();
+            if (Count < 0)
+                throw new ArgumentOutOfRangeException(nameof(Count));
+            if (Count == 0)
+                return;
+
+            // Reserve logical space by appending a default-valued segment.
+            // The caller can then shift existing items and populate that space
+            // using the normal indexer, just as the one-array implementations do.
+            AddFromTo(Length, new ArrayType[Count], 0, Count);
         }
 
         public override void DeleteFrom(int from)
