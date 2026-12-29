@@ -14,39 +14,45 @@ internal static class SyncTests
         return (new AsyncOprations(socket), new AsyncOprations(socket.OtherSide));
     }
 
+    private static async Task<bool> Exchange(
+        Table<Row, string> source,
+        Table<Row, string> target)
+    {
+        var pipe = CreatePipe();
+        var send = pipe.Sender.SendUpdate(source);
+        var receive = pipe.Receiver.GetUpdate(target);
+        await Task.WhenAll(send, receive).ConfigureAwait(false);
+        return receive.Result;
+    }
+
     public static async Task VirtualSocketSync()
     {
         var source = DbFactory.Create<Row, string>(row => row.Id, updateAble: true);
         var target = DbFactory.Create<Row, string>(row => row.Id, updateAble: true);
 
         source.Insert(new[] { R("a", "initial-a"), R("b", "initial-b") });
-        var pipe = CreatePipe();
-        var send = pipe.Sender.SendUpdate(source);
-        var receive = pipe.Receiver.GetUpdate(target);
-        await Task.WhenAll(send, receive).ConfigureAwait(false);
-
+        Check.True(await Exchange(source, target).ConfigureAwait(false));
         Check.SequenceEqual(new[] { "a", "b" }, target.KeysInfo.Keys.ToArray());
         Check.Equal("initial-a", target.GetItem("a").Value.Name);
         Check.Equal("initial-b", target.GetItem("b").Value.Name);
 
         // A second exchange without changes must be a no-op on the receiver.
-        pipe = CreatePipe();
-        send = pipe.Sender.SendUpdate(source);
-        receive = pipe.Receiver.GetUpdate(target);
-        await Task.WhenAll(send, receive).ConfigureAwait(false);
-        Check.False(await receive.ConfigureAwait(false));
+        Check.False(await Exchange(source, target).ConfigureAwait(false));
 
+        // Sync the update separately from deletion and insertion. This isolates
+        // the update-code path so a failure cannot be hidden by later deltas.
         source.Update("a", row => row.Name = "changed-a");
-        source.Delete("b");
-        source.Insert(R("c", "new-c"));
-
-        pipe = CreatePipe();
-        send = pipe.Sender.SendUpdate(source);
-        receive = pipe.Receiver.GetUpdate(target);
-        await Task.WhenAll(send, receive).ConfigureAwait(false);
-
-        Check.SequenceEqual(new[] { "a", "c" }, target.KeysInfo.Keys.ToArray());
+        Check.True(await Exchange(source, target).ConfigureAwait(false));
         Check.Equal("changed-a", target.GetItem("a").Value.Name);
+
+        source.Delete("b");
+        Check.True(await Exchange(source, target).ConfigureAwait(false));
+        Check.SequenceEqual(new[] { "a" }, target.KeysInfo.Keys.ToArray());
+        Check.True(target.IsExist("a"));
+
+        source.Insert(R("c", "new-c"));
+        Check.True(await Exchange(source, target).ConfigureAwait(false));
+        Check.SequenceEqual(new[] { "a", "c" }, target.KeysInfo.Keys.ToArray());
         Check.Equal("new-c", target.GetItem("c").Value.Name);
 
         // A new PartOfTable has its own update counter. Add members through
@@ -56,9 +62,9 @@ internal static class SyncTests
         sourcePart.Accept("c");
         var targetPart = target.GetItems(Array.Empty<string>());
 
-        pipe = CreatePipe();
-        send = pipe.Sender.SendUpdate(sourcePart);
-        receive = pipe.Receiver.GetUpdate(targetPart);
+        var pipe = CreatePipe();
+        var send = pipe.Sender.SendUpdate(sourcePart);
+        var receive = pipe.Receiver.GetUpdate(targetPart);
         await Task.WhenAll(send, receive).ConfigureAwait(false);
 
         Check.SequenceEqual(new[] { "a", "c" }, targetPart.KeysInfo.Keys.ToArray());

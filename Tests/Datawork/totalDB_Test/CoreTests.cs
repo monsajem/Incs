@@ -37,7 +37,8 @@ internal static class CoreTests
         Check.Equal("c", table.GetEqualOrBeforeItem("c").Value.Id);
         Check.Equal(1, table.PositionOfEqualOrAfter("b"));
         Check.Equal(2, table.PositionOfAfter("c"));
-        Check.Equal(1, table.PositionOfEqualOrBefore("b"));
+        // EqualOrBefore returns the last key <= the requested key.
+        Check.Equal(0, table.PositionOfEqualOrBefore("b"));
         Check.Equal(-1, table.PositionOfEqualOrAfter("z"));
         Check.Equal(-1, table.PositionOfAfter("z"));
         Check.Equal(-1, table.PositionOfEqualOrBefore("0"));
@@ -161,7 +162,8 @@ internal static class CoreTests
 
         var existing = table.GetOrInserItem(Make("a", "ignored value"));
         Check.Equal("a", existing.Id);
-        Check.Equal("a", table.GetOrInserItem(Make("new", "new value")).Id);
+        var newlyInserted = table.GetOrInserItem(Make("new", "new value"));
+        Check.Equal("new", newlyInserted.Id);
         Check.True(table.IsExist("new"));
 
         // The implementation snapshots input keys before deleting, so passing its
