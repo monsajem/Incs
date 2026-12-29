@@ -91,6 +91,11 @@ internal static class Program
                 failed++;
                 Console.WriteLine("[FAIL] " + test.Name);
                 Console.WriteLine(error);
+
+                // Do not continue with shared provider state after a test
+                // timeout; the timed-out worker may still be unwinding.
+                if (error is TimeoutException)
+                    break;
             }
         }
 
@@ -101,8 +106,9 @@ internal static class Program
 
     private static Task RunSync(Action action)
     {
-        action();
-        return Task.CompletedTask;
+        // Run synchronous provider tests on a worker so the per-test
+        // WaitAsync timeout in Main can also protect synchronous code.
+        return Task.Run(action);
     }
 
     private static SerializerEnvelope CreateEnvelope()
