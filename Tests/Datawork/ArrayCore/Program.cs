@@ -244,6 +244,16 @@ internal static class Program
         var invalidShift = CreateWithValues(create, 0, 1, 2, 3, 4);
         CheckThrows<ArgumentOutOfRangeException>(() => invalidShift.shiftEnd(1, 3, 4), "Shift count greater than range");
         AssertSequence(invalidShift, new[] { 0, 1, 2, 3, 4 }, "Invalid shift leaves array unchanged");
+
+        var segmented = create();
+        var longValues = Enumerable.Range(0, 96).ToArray();
+        segmented.Insert(longValues);
+        segmented.DeleteFrom(37);
+        AssertSequence(segmented, longValues.Take(37), "DeleteFrom removes every trailing segment");
+        segmented.Clear();
+        AssertSequence(segmented, Array.Empty<int>(), "Clear removes every segment");
+        segmented.Insert(new[] { 100, 101 });
+        AssertSequence(segmented, new[] { 100, 101 }, "Insert after Clear");
     }
 
     private static void RunArrayExtensionOperations()
