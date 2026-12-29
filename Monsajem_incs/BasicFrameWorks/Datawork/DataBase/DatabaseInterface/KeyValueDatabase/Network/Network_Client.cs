@@ -118,10 +118,24 @@ namespace Monsajem_Incs.Database.Base
                     ServerUpCodes_Parent = new ulong[Len];
                 for (int i = 0; i < Len; i++)
                 {
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine($"[DBSYNC-C] waiting partCode[{i}]");
+#endif
                     var UpCode = await Client.GetData<ulong>();
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine($"[DBSYNC-C] received partCode[{i}]={UpCode}");
+#endif
                     if (IsPartOfTable)
                     {
+#if DEBUG
+                        Console.WriteLine($"[DBSYNC-C] waiting parentCode[{i}]");
+#endif
                         var ParentUpCode = await Client.GetData<ulong>();
+#if DEBUG
+                        Console.WriteLine($"[DBSYNC-C] received parentCode[{i}]={ParentUpCode}");
+#endif
 #if DEBUG
                         Console.WriteLine($"[DBSYNC-C] entry {i}: part={UpCode}, parent={ParentUpCode}");
 #endif

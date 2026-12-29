@@ -58,6 +58,10 @@ namespace Monsajem_Incs.Database.Base
                     for (int i = 0; i < len; i++)
                     {
                         var MyUpCode = MyUpCodes[i];
+#if DEBUG
+                        if (IsPartOfTable)
+                            Console.WriteLine($"[DBSYNC-S] sending row {i}: key={MyUpCode.Key}, partCode={MyUpCode.UpdateCode}");
+#endif
                         await Client.SendData(MyUpCode.UpdateCode);
                         if (IsPartOfTable)
                         {
@@ -65,6 +69,9 @@ namespace Monsajem_Incs.Database.Base
                             if (ParentUpdate == null)
                                 throw new InvalidOperationException(
                                     $"Parent update tracking does not contain key '{MyUpCode.Key}'.");
+#if DEBUG
+                            Console.WriteLine($"[DBSYNC-S] sending row {i}: parentCode={ParentUpdate.UpdateCode}");
+#endif
                             await Client.SendData(ParentUpdate.UpdateCode);
                         }
                     }
@@ -74,6 +81,10 @@ namespace Monsajem_Incs.Database.Base
 #endif
                     for (int i = 0; i < len; i++)
                     {
+#if DEBUG
+                        if (IsPartOfTable)
+                            Console.WriteLine($"[DBSYNC-S] waiting include[{i}]");
+#endif
                         var Include = await Client.GetData<bool>();
 #if DEBUG
                         if (IsPartOfTable)
