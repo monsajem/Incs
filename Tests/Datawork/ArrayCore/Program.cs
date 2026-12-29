@@ -363,7 +363,7 @@ internal static class Program
 
         var boundedArray = System.Array.CreateInstance(typeof(int), new[] { 2 }, new[] { 5 });
         CheckThrows<ArgumentOutOfRangeException>(
-            () => boundedArray.ForEach(new[] { 8 }, _ => { }),
+            () => Monsajem_Incs.Collection.Array.Extentions.ForEach(boundedArray, new[] { 8 }, _ => { }),
             "ForEach rejects an exclusive end beyond the array's actual upper bound");
 
         var pointer = original.ToPointer();
