@@ -41,7 +41,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
         {
             if (MinCount < 3)
                 throw new ArgumentOutOfRangeException(nameof(MinCount), "MinCount must be at least 3 for segment splitting.");
-            if (Sub < 0 || MinSub < 0)
+            if (Sub < 0 || Sub == 1 || MinSub < 0)
                 throw new ArgumentOutOfRangeException(nameof(Sub));
             if (Sub == 0)
                 Sub = MinCount + 1;
@@ -389,9 +389,15 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
             var Values = new ArrayType[Ar_Len];
             System.Array.Copy(Ar, Ar_From, Values, 0, Ar_Len);
+
+            // Every segment must use the configured inner implementation.
+            // Using a FixedSize array sized to the current data length leaves
+            // no room for positional inserts after later splits.
+            var Segment = MakeInner();
+            Segment.Insert(Values);
             var Instance = new ArrayInstance()
             {
-                ar = new FixedSize.Array<ArrayType>(Values),
+                ar = Segment,
                 FromPos = From
             };
 
