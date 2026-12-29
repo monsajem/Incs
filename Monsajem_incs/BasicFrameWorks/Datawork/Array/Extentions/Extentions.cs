@@ -286,7 +286,7 @@ namespace Monsajem_Incs.Collection.Array
             BinaryUpdate<t>(t[] ar, t OldValue, t NewValue, int OldPlace, int NewPlace)
         {
             if (OldPlace < 0)
-                throw new KeyNotFoundException($"The value '{OldValue}' was not found.");
+                return (OldPlace, -1);
             if (NewPlace < 0)
                 NewPlace = (NewPlace * -1) - 1;
 
