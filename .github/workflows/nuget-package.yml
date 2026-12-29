@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - fix/arraycore-audit-defects
     tags:
       - 'v*'
       - '20[0-9][0-9]/**'
