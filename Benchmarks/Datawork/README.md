@@ -20,7 +20,7 @@ For example:
 
     dotnet run --project Benchmarks/Datawork/FileDatabase/Test/Program.csproj -c Release
 
-For the automated database-provider suite, see DatabaseProviders/README.md. Its GitHub Actions workflow runs the 100, 1,000, 10,000, and 1,000,000 record cases separately and writes one consolidated report under Benchmarks/Results/DataBase/latest.md.
+For the automated database-provider suite, see DatabaseProviders/README.md. GitHub Actions runs five provider jobs; each builds once and then attempts the 100, 1,000, 10,000, and 1,000,000 record cases in separate processes. Every individual case has a hard 120-second time limit. Results are consolidated under Benchmarks/Results/DataBase/latest.md.
 
 Each folder has its own solution or executable project. Run only the workload you intend to measure.
 

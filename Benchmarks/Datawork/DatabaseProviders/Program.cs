@@ -12,6 +12,7 @@ internal static class Program
 {
     private const string InitialPayload = "Incs database benchmark payload 000000000000000000000000";
     private const string UpdatedPayload = "Incs database benchmark updated payload 000000000000000000";
+    private static readonly TimeSpan TestTimeLimit = TimeSpan.FromSeconds(120);
 
     private static int Main(string[] args)
     {
@@ -36,11 +37,18 @@ internal static class Program
             Machine = Environment.MachineName,
             Commit = Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local"
         };
+        var testTimer = Stopwatch.StartNew();
 
         try
         {
-            RunBenchmark(result);
+            RunBenchmark(result, testTimer);
             result.Status = "Passed";
+        }
+        catch (TimeoutException exception)
+        {
+            result.Status = "TimedOut";
+            result.Error = exception.ToString();
+            Console.Error.WriteLine(exception);
         }
         catch (Exception exception)
         {
@@ -79,9 +87,11 @@ internal static class Program
         return args[index + 1];
     }
 
-    private static void RunBenchmark(BenchmarkResult result)
+    private static void RunBenchmark(BenchmarkResult result, Stopwatch testTimer)
     {
         ValidateProvider(result.Provider);
+        EnsureWithinTimeLimit(testTimer, result);
+
         var root = Path.Combine(Path.GetTempPath(), "Monsajem-Incs-DatabaseBenchmarks", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
 
@@ -94,6 +104,8 @@ internal static class Program
         }
 
         WarmUp(result.Provider, Path.Combine(root, "warmup"));
+        EnsureWithinTimeLimit(testTimer, result);
+
         using var lease = CreateTable(result.Provider, Path.Combine(root, "measured"));
         var table = lease.Table;
         var count = result.RecordCount;
@@ -102,6 +114,9 @@ internal static class Program
         {
             for (var key = 0; key < count; key++)
             {
+                if ((key & 255) == 0)
+                    EnsureWithinTimeLimit(testTimer, result);
+
                 var currentKey = key;
                 table.Insert(value =>
                 {
@@ -110,24 +125,35 @@ internal static class Program
                 });
             }
         });
+        EnsureWithinTimeLimit(testTimer, result);
 
         long checksum = 0;
         result.ReadMilliseconds = Measure(() =>
         {
             for (var key = 0; key < count; key++)
             {
+                if ((key & 255) == 0)
+                    EnsureWithinTimeLimit(testTimer, result);
+
                 var value = table.GetItem(key).Value;
                 if (value.Id != key || value.Payload != InitialPayload)
                     throw new InvalidOperationException($"Read verification failed for key {key}.");
                 checksum += value.Id;
             }
         });
+        EnsureWithinTimeLimit(testTimer, result);
 
         result.UpdateMilliseconds = Measure(() =>
         {
             for (var key = 0; key < count; key++)
+            {
+                if ((key & 255) == 0)
+                    EnsureWithinTimeLimit(testTimer, result);
+
                 table.Update(key, value => value.Payload = UpdatedPayload);
+            }
         });
+        EnsureWithinTimeLimit(testTimer, result);
 
         var lastValue = table.GetItem(count - 1).Value;
         if (lastValue.Id != count - 1 || lastValue.Payload != UpdatedPayload)
@@ -137,8 +163,14 @@ internal static class Program
         result.DeleteMilliseconds = Measure(() =>
         {
             for (var key = count - 1; key >= 0; key--)
+            {
+                if ((key & 255) == 0)
+                    EnsureWithinTimeLimit(testTimer, result);
+
                 table.Delete(key);
+            }
         });
+        EnsureWithinTimeLimit(testTimer, result);
 
         if (table.KeysInfo.Keys.Length != 0)
             throw new InvalidOperationException("Delete verification failed: table is not empty.");
@@ -173,6 +205,16 @@ internal static class Program
             table.Update(key, value => value.Payload = UpdatedPayload);
         for (var key = warmupCount - 1; key >= 0; key--)
             table.Delete(key);
+    }
+
+    private static void EnsureWithinTimeLimit(Stopwatch testTimer, BenchmarkResult result)
+    {
+        if (testTimer.Elapsed >= TestTimeLimit)
+        {
+            throw new TimeoutException(
+                $"{result.Provider} / {result.RecordCount:N0} exceeded the hard " +
+                $"{TestTimeLimit.TotalSeconds:N0}-second test limit.");
+        }
     }
 
     private static ProviderLease CreateTable(string provider, string root)

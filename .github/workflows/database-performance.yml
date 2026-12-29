@@ -24,12 +24,12 @@ permissions:
 
 jobs:
   benchmark:
-    name: ${{ matrix.provider }} / ${{ matrix.count }} records
+    name: ${{ matrix.provider }} provider (4 isolated cases)
     runs-on: windows-latest
-    timeout-minutes: 360
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 5
       matrix:
         provider:
           - array-table
@@ -37,16 +37,10 @@ jobs:
           - keyvalue-dirbased
           - stream-table
           - cdn-table
-        count:
-          - 100
-          - 1000
-          - 10000
-          - 1000000
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: 'true'
       DB_BENCH_PROVIDER: ${{ matrix.provider }}
-      DB_BENCH_COUNT: ${{ matrix.count }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -56,25 +50,95 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Run isolated provider benchmark
+      - name: Restore and build once
         shell: pwsh
         run: |
-          $output = "result-$env:DB_BENCH_PROVIDER-$env:DB_BENCH_COUNT.json"
-          dotnet run --project Benchmarks/Datawork/DatabaseProviders/DatabaseProviders.csproj --configuration Release -p:Optimize=true -- --provider $env:DB_BENCH_PROVIDER --count $env:DB_BENCH_COUNT --output $output
+          $project = "Benchmarks/Datawork/DatabaseProviders/DatabaseProviders.csproj"
+          dotnet restore $project
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload case result
+          dotnet build $project --configuration Release --no-restore -p:Optimize=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run four isolated cases (hard limit: 120 seconds each)
+        shell: pwsh
+        run: |
+          $provider = $env:DB_BENCH_PROVIDER
+          $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\DatabaseProviders\bin\Release\net8.0\DatabaseProviders.dll"
+          if (-not (Test-Path $dll)) { throw "Benchmark assembly not found: $dll" }
+
+          $counts = @(100, 1000, 10000, 1000000)
+          $suiteFailed = $false
+
+          foreach ($count in $counts) {
+            $output = Join-Path $env:GITHUB_WORKSPACE "result-$provider-$count.json"
+            $stdout = Join-Path $env:RUNNER_TEMP "benchmark-$provider-$count.stdout.txt"
+            $stderr = Join-Path $env:RUNNER_TEMP "benchmark-$provider-$count.stderr.txt"
+            Remove-Item $output, $stdout, $stderr -Force -ErrorAction SilentlyContinue
+            $startedUtc = [DateTimeOffset]::UtcNow
+
+            Write-Host "Starting $provider / $count records (maximum 120 seconds)."
+            $arguments = "$dll --provider $provider --count $count --output $output"
+            $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+            $completed = $process.WaitForExit(120000)
+            if (-not $completed) {
+              Write-Warning "$provider / $count exceeded 120 seconds; stopping the process tree."
+              & "$env:WINDIR\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
+
+              $timeoutResult = [ordered]@{
+                provider = $provider
+                recordCount = [int]$count
+                status = "TimedOut"
+                startedUtc = $startedUtc.ToString("o")
+                completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
+                error = "Hard timeout: the isolated benchmark process was stopped after 120 seconds."
+              }
+              $timeoutResult | ConvertTo-Json -Depth 5 | Set-Content -Path $output -Encoding utf8
+              $suiteFailed = $true
+            }
+            else {
+              $process.Refresh()
+              if (Test-Path $stdout) { Get-Content $stdout -Raw | Write-Host }
+              if (Test-Path $stderr) { Get-Content $stderr -Raw | Write-Host }
+
+              if (-not (Test-Path $output)) {
+                $failedResult = [ordered]@{
+                  provider = $provider
+                  recordCount = [int]$count
+                  status = "Failed"
+                  startedUtc = $startedUtc.ToString("o")
+                  completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
+                  error = "Benchmark process exited with code $($process.ExitCode) without producing a result file."
+                }
+                $failedResult | ConvertTo-Json -Depth 5 | Set-Content -Path $output -Encoding utf8
+              }
+
+              if ($process.ExitCode -ne 0) {
+                Write-Warning "$provider / $count failed with exit code $($process.ExitCode)."
+                $suiteFailed = $true
+              }
+            }
+          }
+
+          if ($suiteFailed) {
+            Write-Error "At least one $provider benchmark case failed or timed out."
+            exit 1
+          }
+
+      - name: Upload provider results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: database-benchmark-${{ matrix.provider }}-${{ matrix.count }}
-          path: result-${{ matrix.provider }}-${{ matrix.count }}.json
+          name: database-benchmark-${{ matrix.provider }}
+          path: result-${{ matrix.provider }}-*.json
           if-no-files-found: warn
           retention-days: 30
 
   report:
     name: Generate consolidated Markdown report
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: benchmark
     if: always()
     steps:
