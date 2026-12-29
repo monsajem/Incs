@@ -475,10 +475,19 @@ internal static class Program
         rawDelete = new[] { 1, 2, 3 };
         ArrayUtilities.DeleteFromTo(ref rawDelete, -100, 0);
         AssertSequence(rawDelete, new[] { 2, 3 }, "Raw array DeleteFromTo clamps lower boundary");
+        AssertSequence(ArrayUtilities.DeleteFrom(new[] { 1, 2, 3 }, -100), Array.Empty<int>(), "Returned raw DeleteFrom clamps below zero");
+        AssertSequence(ArrayUtilities.DeleteTo(new[] { 1, 2, 3 }, 100), Array.Empty<int>(), "Returned raw DeleteTo clamps beyond end");
+        AssertSequence(ArrayUtilities.DeleteFromTo(new[] { 1, 2, 3 }, -100, 0), new[] { 2, 3 }, "Returned raw DeleteFromTo clamps lower boundary");
 
         var rawPop = new[] { 1, 2, 3 };
         AssertSequence(ArrayUtilities.PopFromTo(ref rawPop, -100, 1), new[] { 1, 2 }, "Raw array PopFromTo clamps lower boundary");
         AssertSequence(rawPop, new[] { 3 }, "Raw array PopFromTo removes only intersecting range");
+        var rawPopFrom = ArrayUtilities.PopFrom(new[] { 1, 2, 3 }, -100);
+        AssertSequence(rawPopFrom.Poped, new[] { 1, 2, 3 }, "Returned raw PopFrom clamps below zero");
+        AssertSequence(rawPopFrom.Array, Array.Empty<int>(), "Returned raw PopFrom removes clamped range");
+        var rawPopTo = ArrayUtilities.PopTo(new[] { 1, 2, 3 }, 100);
+        AssertSequence(rawPopTo.Poped, new[] { 1, 2, 3 }, "Returned raw PopTo clamps beyond end");
+        AssertSequence(rawPopTo.Array, Array.Empty<int>(), "Returned raw PopTo removes clamped range");
         rawPop = Array.Empty<int>();
         Check(ArrayUtilities.Pop(ref rawPop) == default && rawPop.Length == 0, "Empty raw Pop returns default without mutation.");
         var emptyTuplePop = ArrayUtilities.Pop(Array.Empty<int>());
