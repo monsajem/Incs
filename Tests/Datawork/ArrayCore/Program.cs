@@ -654,6 +654,8 @@ internal static class Program
             "Pointer DeleteTo clamps past end");
         AssertSequence(pointer.DeleteByPosition(-1), new[] { 1, 2, 3, 4, 5 },
             "Pointer DeleteByPosition invalid position is a no-op");
+        AssertSequence(pointer.Clear(), Array.Empty<int>(), "Pointer Clear returns an empty view");
+        AssertSequence(pointer, new[] { 1, 2, 3, 4, 5 }, "Pointer Clear must not mutate its source");
 
         var (poppedFrom, afterPopFrom) = pointer.PopFrom(2);
         AssertSequence(poppedFrom, new[] { 3, 4, 5 }, "Pointer PopFrom extracted segment");
