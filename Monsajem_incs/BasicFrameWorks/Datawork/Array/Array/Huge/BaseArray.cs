@@ -39,8 +39,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         public Array(int MinCount, int Sub, int MinSub)
         {
-            if (MinCount <= 0)
-                throw new ArgumentOutOfRangeException(nameof(MinCount));
+            if (MinCount < 3)
+                throw new ArgumentOutOfRangeException(nameof(MinCount), "MinCount must be at least 3 for segment splitting.");
             if (Sub < 0 || MinSub < 0)
                 throw new ArgumentOutOfRangeException(nameof(Sub));
             if (Sub == 0)
@@ -137,9 +137,22 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
         private int Optimization(DynamicSize.Array<ArrayInstance> ar, int Pos)
         {
             var OldAr = ar[Pos];
+
+            Base.IArray<ArrayType> MergeSegments(ArrayInstance First, ArrayInstance Second)
+            {
+                // A segment may be a FixedSize array created by an earlier split
+                // and may not have spare capacity. Rebuild the merged segment
+                // through MakeInner instead of growing either source in place.
+                var Merged = MakeInner();
+                Merged.Insert(First.ar.ToArray());
+                Merged.Insert(Second.ar.ToArray());
+                return Merged;
+            }
+
             if (OldAr.ar.Length > MaxLen)
             {
-                var NewAr = (Base.IArray<ArrayType>)OldAr.ar.PopFrom(MaxLen_Div2);
+                var SplitPosition = Math.Max(1, MaxLen_Div2);
+                var NewAr = (Base.IArray<ArrayType>)OldAr.ar.PopFrom(SplitPosition);
                 ar.Insert(new ArrayInstance()
                 {
                     FromPos = OldAr.FromPos + OldAr.ar.Length,
@@ -152,7 +165,6 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
             {
                 if (ar.Length > 1)
                 {
-
                     ar.DeleteByPosition(Pos);
                     return -1;
                 }
@@ -166,9 +178,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                         var NextAr = ar[1];
                         if ((NextAr.ar.Length + OldAr.ar.Length) < MaxLen_Div2)
                         {
-                            NextAr.ar.Insert(0, OldAr.ar.ToArray());
-                            NextAr.FromPos = 0;
-                            ar.DeleteByPosition(0);
+                            NextAr.ar = MergeSegments(OldAr, NextAr);
+                            NextAr.FromPos = OldAr.FromPos;
+                            ar.DeleteByPosition(Pos);
                             return -1;
                         }
                     }
@@ -178,7 +190,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                     var BeforeAr = ar[Pos - 1];
                     if ((BeforeAr.ar.Length + OldAr.ar.Length) < MaxLen_Div2)
                     {
-                        BeforeAr.ar.Insert(OldAr.ar.ToArray());
+                        BeforeAr.ar = MergeSegments(BeforeAr, OldAr);
                         ar.DeleteByPosition(Pos);
                         return -1;
                     }
@@ -188,7 +200,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                     var NextAr = ar[Pos + 1];
                     if ((NextAr.ar.Length + OldAr.ar.Length) < MaxLen_Div2)
                     {
-                        NextAr.ar.Insert(0, OldAr.ar.ToArray());
+                        NextAr.ar = MergeSegments(OldAr, NextAr);
                         NextAr.FromPos = OldAr.FromPos;
                         ar.DeleteByPosition(Pos);
                         return -1;
@@ -198,7 +210,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                         var BeforeAr = ar[Pos - 1];
                         if ((BeforeAr.ar.Length + OldAr.ar.Length) < MaxLen_Div2)
                         {
-                            BeforeAr.ar.Insert(OldAr.ar.ToArray());
+                            BeforeAr.ar = MergeSegments(BeforeAr, OldAr);
                             ar.DeleteByPosition(Pos);
                             return -1;
                         }
@@ -375,16 +387,11 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                 }, arPos);
             }
 
-            // Keep only the spare capacity needed by the merge rule below.
-            // Optimization merges segments only while their combined length is
-            // less than MaxLen_Div2, so allocating MinCount here would waste
-            // substantial memory for ArrayHuge's default large segment size.
-            var SegmentCapacity = Math.Max(MaxLen_Div2, Ar_Len);
-            var Values = new ArrayType[SegmentCapacity];
+            var Values = new ArrayType[Ar_Len];
             System.Array.Copy(Ar, Ar_From, Values, 0, Ar_Len);
             var Instance = new ArrayInstance()
             {
-                ar = new FixedSize.Array<ArrayType>(Values, Ar_Len),
+                ar = new FixedSize.Array<ArrayType>(Values),
                 FromPos = From
             };
 
