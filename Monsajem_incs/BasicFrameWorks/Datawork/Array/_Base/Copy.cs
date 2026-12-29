@@ -45,7 +45,10 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             if (destination == null)
                 throw new System.ArgumentNullException(nameof(destination));
-            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
+            if (Length < 0 || sourceIndex < 0 || destinationIndex < 0 ||
+                sourceIndex > this.Length || Length > this.Length - sourceIndex ||
+                destinationIndex > destination.Length || Length > destination.Length - destinationIndex)
+                throw new System.ArgumentOutOfRangeException(nameof(Length));
             for (int i = 0; i < Length; i++)
                 destination[i + destinationIndex] = this[i + sourceIndex];
         }
@@ -55,7 +58,10 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             if (destination == null)
                 throw new System.ArgumentNullException(nameof(destination));
-            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
+            if (Length < 0 || sourceIndex < 0 || destinationIndex < 0 ||
+                sourceIndex > this.Length || Length > this.Length - sourceIndex ||
+                destinationIndex > destination.Length || Length > destination.Length - destinationIndex)
+                throw new System.ArgumentOutOfRangeException(nameof(Length));
             var Ar = new ArrayType[Length];
             CopyTo(sourceIndex, Ar, 0, Length);
             destination.CopyFrom(0, Ar, destinationIndex, Length);
