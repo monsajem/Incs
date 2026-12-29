@@ -39,6 +39,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.FixedSize
                 from = 0;
             else if (from >= Length)
                 return;
+            System.Array.Clear(ar, from, Length - from);
             Length = from;
         }
         internal override void AddLength(int Count)

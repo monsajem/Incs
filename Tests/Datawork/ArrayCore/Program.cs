@@ -30,7 +30,6 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        var nonBlockingAudit = args.Contains("--non-blocking-audit", StringComparer.Ordinal);
         try
         {
             foreach (var implementation in Implementations)
@@ -60,10 +59,7 @@ internal static class Program
                     $"Array audit found {_auditFailures.Count} pending issue(s): " +
                     string.Join(" | ", _auditFailures);
 
-                if (nonBlockingAudit)
-                    Console.WriteLine("::warning::" + auditSummary);
-                else
-                    throw new InvalidOperationException(auditSummary);
+                throw new InvalidOperationException(auditSummary);
             }
 
             Console.WriteLine($"All array-core tests passed. Assertions: {_assertions}.");
@@ -872,9 +868,8 @@ internal static class Program
     }
 
 
-    // These checks intentionally describe suspected defects that have not been
-    // triaged yet. A failure is reported but does not stop the remaining audit
-    // cases, so CI can show several independent findings in one run.
+    // Each contract is checked independently so one defect does not hide later
+    // findings. Every collected failure makes the test executable fail.
     private static void RunKnownDefectAudit()
     {
         Console.WriteLine("[RUN] Additional array defect audit");
@@ -887,6 +882,9 @@ internal static class Program
                 CheckThrows<ArgumentOutOfRangeException>(
                     () => _ = array[-1],
                     "Indexer must reject a negative index with ArgumentOutOfRangeException.");
+                CheckThrows<ArgumentOutOfRangeException>(
+                    () => array[-1] = 20,
+                    "Indexer setter must reject a negative index with ArgumentOutOfRangeException.");
             });
 
             Audit($"{implementation.Name}: indexer upper-bound validation", () =>
@@ -895,6 +893,9 @@ internal static class Program
                 CheckThrows<ArgumentOutOfRangeException>(
                     () => _ = array[array.Length],
                     "Indexer must reject Length with ArgumentOutOfRangeException.");
+                CheckThrows<ArgumentOutOfRangeException>(
+                    () => array[array.Length] = 20,
+                    "Indexer setter must reject Length with ArgumentOutOfRangeException.");
             });
 
             Audit($"{implementation.Name}: Copy preserves comparer", () =>
