@@ -318,10 +318,57 @@ namespace Monsajem_Incs.Net.Base.Service
                 for (int i = 0; i < Fields.SyncFields.Length; i++)
                 {
                     var Field = Fields.SyncFields[i];
-                    var DG = MakeDelegate(Field);
-                    var OldDG = (Delegate)Field.GetValue(obj);
-                    DG = Delegate.Combine(DG, OldDG);
-                    Field.SetValue(obj, DG);
+                    var RemoteDG = MakeDelegate(Field);
+                    var LocalDG = (Delegate)Field.GetValue(obj);
+
+                    if (LocalDG == null)
+                    {
+                        Field.SetValue(obj, RemoteDG);
+                        continue;
+                    }
+
+                    var ReturnType = Field.FieldType.GetMethod("Invoke").ReturnType;
+                    if (ReturnType == typeof(Task))
+                    {
+                        // Delegate.Combine does not await a Task returned by
+                        // the first delegate in a multicast invocation. For
+                        // Syncable delegates this made the remote request
+                        // fire-and-forget while the local receiver started
+                        // reading the response stream. Keep the two sides
+                        // concurrent, but make sure the request and its
+                        // arguments have been sent before the local receive
+                        // operation begins.
+                        var Combined = DynamicAssembly.TypeController.CreateDelegateWrapper(
+                            Field.FieldType,
+                            null,
+                            null,
+                            async (inputs) =>
+                            {
+                                await (Task)RemoteDG.DynamicInvoke(inputs)
+                                    .ConfigureAwait(false);
+                                await (Task)LocalDG.DynamicInvoke(inputs)
+                                    .ConfigureAwait(false);
+                            },
+                            null);
+                        Field.SetValue(obj, Combined);
+                    }
+                    else
+                    {
+                        // Void Syncable delegates use a synchronous request
+                        // wrapper, so invoking the remote side first already
+                        // completes the request transmission before local work.
+                        var Combined = DynamicAssembly.TypeController.CreateDelegateWrapper(
+                            Field.FieldType,
+                            (inputs) =>
+                            {
+                                _ = RemoteDG.DynamicInvoke(inputs);
+                                _ = LocalDG.DynamicInvoke(inputs);
+                            },
+                            null,
+                            null,
+                            null);
+                        Field.SetValue(obj, Combined);
+                    }
                 }
             }
 

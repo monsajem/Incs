@@ -82,6 +82,26 @@ internal static class SyncTests
         Check.True(target.IsExist("a"),
             "A synchronized PartOfTable membership removal must not delete its parent record.");
         Check.True(targetPart.IsExist("c"));
+
+        // Repeat initial membership synchronization using fresh views. This
+        // exercises the Syncable request/receiver ordering under different
+        // scheduler interleavings, rather than relying on one lucky run.
+        for (var iteration = 0; iteration < 8; iteration++)
+        {
+            var repeatedSourcePart = source.GetItems(Array.Empty<string>());
+            repeatedSourcePart.Accept("a");
+            repeatedSourcePart.Accept("c");
+            var repeatedTargetPart = target.GetItems(Array.Empty<string>());
+
+            Check.True(await Exchange(
+                repeatedSourcePart,
+                repeatedTargetPart,
+                $"repeated PartOfTable membership {iteration + 1}")
+                .ConfigureAwait(false));
+            Check.SequenceEqual(
+                new[] { "a", "c" },
+                repeatedTargetPart.KeysInfo.Keys.ToArray());
+        }
     }
 
     public static async Task VirtualSocketDuplexParity()
