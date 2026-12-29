@@ -344,9 +344,9 @@ namespace Monsajem_Incs.Net.Base.Service
                             null,
                             async (inputs) =>
                             {
-                                await (Task)RemoteDG.DynamicInvoke(inputs)
+                                await ((Task)RemoteDG.DynamicInvoke(inputs))
                                     .ConfigureAwait(false);
-                                await (Task)LocalDG.DynamicInvoke(inputs)
+                                await ((Task)LocalDG.DynamicInvoke(inputs))
                                     .ConfigureAwait(false);
                             },
                             null);
