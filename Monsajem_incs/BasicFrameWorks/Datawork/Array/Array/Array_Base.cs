@@ -347,6 +347,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override void Insert(ArrayType Value, int Position)
         {
+            if (Position < 0 || Position > Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
+
             AddLength(1);
             if (Position == Length)
                 this[Position] = Value;
