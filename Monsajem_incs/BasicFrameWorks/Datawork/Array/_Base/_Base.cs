@@ -54,7 +54,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         public IPointerArray<ArrayType> ToPointer() => new IPointerArray<ArrayType>()
         {
             GetValue = (pos) => this[pos],
-            GetLength = Length
+            GetLength = Length,
+            Comparer = Comparer
         };
 
         public virtual IEnumerator<ArrayType> GetEnumerator()

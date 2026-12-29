@@ -622,6 +622,108 @@ internal static class Program
         var appended = pointer.Insert(new[] { 6, 7 }.ToPointer());
         AssertSequence(appended, new[] { 1, 2, 3, 4, 5, 6, 7 }, "Pointer Insert at end");
 
+        // Insert/delete on Pointer create lazy views; they must never mutate the source.
+        var insertedScalar = pointer.Insert(8, 2);
+        AssertSequence(insertedScalar, new[] { 1, 2, 8, 3, 4, 5 }, "Pointer scalar Insert");
+        var insertedAtStart = pointer.Insert(0, new[] { 8, 9 }.ToPointer());
+        AssertSequence(insertedAtStart, new[] { 8, 9, 1, 2, 3, 4, 5 }, "Pointer Insert at start");
+        var insertedAtEnd = pointer.Insert(6, 5);
+        AssertSequence(insertedAtEnd, new[] { 1, 2, 3, 4, 5, 6 }, "Pointer scalar Insert at end");
+        var insertedRange = pointer.Insert(2, new[] { 7, 8, 9, 10 }.ToPointer(), 1, 2);
+        AssertSequence(insertedRange, new[] { 1, 2, 8, 9, 3, 4, 5 }, "Pointer Insert Pointer range");
+        var insertedEnumerable = pointer.Insert(2, (IEnumerable<int>)new List<int> { 7, 8, 9 });
+        AssertSequence(insertedEnumerable, new[] { 1, 2, 7, 8, 9, 3, 4, 5 }, "Pointer Insert enumerable");
+        var insertedEnumerableRange = pointer.Insert(2, (IEnumerable<int>)new[] { 7, 8, 9, 10 }, 1, 2);
+        AssertSequence(insertedEnumerableRange, new[] { 1, 2, 8, 9, 3, 4, 5 }, "Pointer Insert enumerable range");
+        AssertSequence(pointer.Insert(6), new[] { 1, 2, 3, 4, 5, 6 }, "Pointer scalar append");
+        AssertSequence(pointer.Insert(pointer.Length + 4, Array.Empty<int>().ToPointer()),
+            new[] { 1, 2, 3, 4, 5 }, "Pointer empty insertion is a no-op");
+        AssertSequence(pointer.Insert(pointer.Length + 4, Array.Empty<int>(), 0, 0),
+            new[] { 1, 2, 3, 4, 5 }, "Pointer empty range insertion is a no-op");
+        AssertSequence(pointer, new[] { 1, 2, 3, 4, 5 }, "Pointer insert must not mutate its source");
+
+        AssertSequence(pointer.DeleteByPosition(2), new[] { 1, 2, 4, 5 }, "Pointer DeleteByPosition");
+        AssertSequence(pointer.DeleteFrom(2), new[] { 1, 2 }, "Pointer DeleteFrom");
+        AssertSequence(pointer.DeleteTo(1), new[] { 3, 4, 5 }, "Pointer DeleteTo");
+        AssertSequence(pointer.DeleteFromTo(1, 3), new[] { 1, 5 }, "Pointer DeleteFromTo");
+        AssertSequence(pointer.DeleteFromTo(3, 2), new[] { 1, 2, 3, 4, 5 }, "Pointer empty DeleteFromTo");
+        AssertSequence(pointer.DeleteFrom(-5), Array.Empty<int>(), "Pointer DeleteFrom clamps before start");
+        AssertSequence(pointer.DeleteFrom(pointer.Length + 4), new[] { 1, 2, 3, 4, 5 },
+            "Pointer DeleteFrom clamps past end");
+        AssertSequence(pointer.DeleteTo(pointer.Length + 4), Array.Empty<int>(),
+            "Pointer DeleteTo clamps past end");
+        AssertSequence(pointer.DeleteByPosition(-1), new[] { 1, 2, 3, 4, 5 },
+            "Pointer DeleteByPosition invalid position is a no-op");
+        AssertSequence(pointer.Clear(), Array.Empty<int>(), "Pointer Clear returns an empty view");
+        AssertSequence(pointer, new[] { 1, 2, 3, 4, 5 }, "Pointer Clear must not mutate its source");
+
+        var (poppedFrom, afterPopFrom) = pointer.PopFrom(2);
+        AssertSequence(poppedFrom, new[] { 3, 4, 5 }, "Pointer PopFrom extracted segment");
+        AssertSequence(afterPopFrom, new[] { 1, 2 }, "Pointer PopFrom result");
+        var (poppedTo, afterPopTo) = pointer.PopTo(1);
+        AssertSequence(poppedTo, new[] { 1, 2 }, "Pointer PopTo extracted segment");
+        AssertSequence(afterPopTo, new[] { 3, 4, 5 }, "Pointer PopTo result");
+        var (poppedRange, afterPopRange) = pointer.PopFromTo(1, 3);
+        AssertSequence(poppedRange, new[] { 2, 3, 4 }, "Pointer PopFromTo extracted segment");
+        AssertSequence(afterPopRange, new[] { 1, 5 }, "Pointer PopFromTo result");
+
+        AssertSequence(pointer.BinaryDelete(new[] { 2, 4 }), new[] { 1, 3, 5 }, "Pointer BinaryDelete enumerable");
+        var missingDelete = pointer.BinaryDelete(99);
+        Check(missingDelete.Index < 0 && missingDelete.Value == default &&
+            ReferenceEquals(missingDelete.ArrayResult, pointer),
+            "Pointer BinaryDelete missing key must preserve its source and return default.");
+
+        var binaryInserted = pointer.BinaryInsert(6);
+        Check(binaryInserted.Index == 5, "Pointer BinaryInsert must return the insertion index.");
+        AssertSequence(binaryInserted.ArrayResult, new[] { 1, 2, 3, 4, 5, 6 }, "Pointer BinaryInsert result");
+        AssertSequence(pointer.BinaryInsert(new[] { 7, 0 }), new[] { 0, 1, 2, 3, 4, 5, 7 },
+            "Pointer BinaryInsert multiple values");
+        var existingValue = 3;
+        var existingRefInsert = pointer.BinaryInsert(ref existingValue);
+        Check(existingRefInsert.Index == 2 && existingValue == 3 &&
+            ReferenceEquals(existingRefInsert.ArrayResult, pointer),
+            "Pointer BinaryInsert(ref) must return the existing value without changing the source.");
+        var missingValue = 0;
+        var missingRefInsert = pointer.BinaryInsert(ref missingValue);
+        Check(missingRefInsert.Index == -1, "Pointer BinaryInsert(ref) must return the complemented insertion index.");
+        AssertSequence(missingRefInsert.ArrayResult, new[] { 0, 1, 2, 3, 4, 5 },
+            "Pointer BinaryInsert(ref) result");
+
+        var binaryUpdated = pointer.BinaryUpdate(2, 6);
+        Check(binaryUpdated.OldIndex == 1 && binaryUpdated.NewIndex == 4,
+            "Pointer BinaryUpdate must report the original and new sorted indices.");
+        AssertSequence(binaryUpdated.ArrayResult, new[] { 1, 3, 4, 5, 6 }, "Pointer BinaryUpdate result");
+        var missingUpdate = pointer.BinaryUpdate(99, 6);
+        Check(missingUpdate.OldIndex < 0 && missingUpdate.NewIndex == -1 &&
+            ReferenceEquals(missingUpdate.ArrayResult, pointer),
+            "Pointer BinaryUpdate missing old value must preserve the source.");
+        AssertSequence(pointer, new[] { 1, 2, 3, 4, 5 },
+            "Pointer delete and update operations must not mutate their source");
+
+        AssertSequence(pointer.DropFromInsertTo(1, 3), new[] { 1, 3, 4, 2, 5 },
+            "Pointer DropFromInsertTo existing value");
+        AssertSequence(pointer.DropFromInsertTo(1, 3, 99), new[] { 1, 3, 4, 99, 5 },
+            "Pointer DropFromInsertTo replacement value");
+        AssertSequence(pointer.First(3), new[] { 1, 2, 3 }, "Pointer First range alias");
+        AssertSequence(pointer.Last(2), new[] { 4, 5 }, "Pointer Last range alias");
+
+        var comparerArray = CreateWithValues(create, 9, 7, 5);
+        comparerArray.Comparer = Comparer<int>.Create((left, right) => right.CompareTo(left));
+        var comparerPointer = comparerArray.ToPointer();
+        Check(comparerPointer.BinarySearch(7).Index == 1,
+            "IArray.ToPointer must preserve the source comparer.");
+        IPointerArray<int> implicitComparerPointer = comparerArray;
+        Check(implicitComparerPointer.BinarySearch(7).Index == 1,
+            "Implicit IArray-to-Pointer conversion must preserve the source comparer.");
+        var comparerInsert = comparerPointer.Insert(11, 0);
+        AssertSequence(comparerInsert, new[] { 11, 9, 7, 5 }, "Pointer insert at zero preserves sequence");
+        Check(comparerInsert.BinarySearch(7).Index == 2,
+            "Pointer Insert at zero must preserve the original comparer.");
+        var comparerBinaryInsert = comparerPointer.BinaryInsert(8);
+        Check(comparerBinaryInsert.Index == 1 &&
+            comparerBinaryInsert.ArrayResult.BinarySearch(8).Index == 1,
+            "Pointer BinaryInsert must preserve a custom comparer.");
+
         var (poppedValue, remaining) = pointer.Pop(2);
         Check(poppedValue == 3, "Pointer Pop(position) must return the selected item.");
         AssertSequence(remaining, new[] { 1, 2, 4, 5 }, "Pointer Pop(position) result");
