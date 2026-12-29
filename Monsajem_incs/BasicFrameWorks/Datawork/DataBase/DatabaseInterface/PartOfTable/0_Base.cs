@@ -112,6 +112,26 @@ namespace Monsajem_Incs.Database.Base
             base.Events.loading = Parent.Events.loading;
             base.Events.Saving = Parent.Events.Saving;
 
+            // Notify observers before a root-table key change, then keep
+            // this view aligned after the update has been committed.
+            RootParent.SecurityEvents.Updating += (info) =>
+            {
+                var MyInfo = info.Info[KeyPos];
+                var OldKey = (KeyType)MyInfo.OldKey;
+                var NewKey = (KeyType)MyInfo.Key;
+
+                if (OldKey.CompareTo(NewKey) != 0 &&
+                    KeysInfo.Keys.BinarySearch(OldKey).Index >= 0)
+                {
+                    KeyChanging?.Invoke(new KeyChangeInfo
+                    {
+                        OldKey = OldKey,
+                        NewKey = NewKey,
+                        Value = info.Value
+                    });
+                }
+            };
+
             // Keep this view aligned when a record is updated directly through
             // the root table, not only when the update originates from this view.
             RootParent.Events.Updated += (info) =>
