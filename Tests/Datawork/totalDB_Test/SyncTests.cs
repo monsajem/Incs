@@ -23,9 +23,19 @@ internal static class SyncTests
         var pipe = CreatePipe();
         var send = pipe.Sender.SendUpdate(source);
         var receive = pipe.Receiver.GetUpdate(target);
-        await Task.WhenAll(send, receive)
-            .WaitAsync(TimeSpan.FromSeconds(15))
-            .ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(send, receive)
+                .WaitAsync(TimeSpan.FromSeconds(15))
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Console.WriteLine(
+                $"[SYNC] {stage}: timeout; senderCompleted={send.IsCompleted}, receiverCompleted={receive.IsCompleted}");
+            throw;
+        }
+
         Console.WriteLine($"[SYNC] {stage}: completed");
         return receive.Result;
     }
@@ -66,6 +76,14 @@ internal static class SyncTests
         sourcePart.Accept("a");
         sourcePart.Accept("c");
         var targetPart = target.GetItems(Array.Empty<string>());
+
+        foreach (var PartUpdate in sourcePart.UpdateAble.UpdateCodes)
+        {
+            var SourceParentUpdate = source.UpdateAble[PartUpdate.Key];
+            var TargetParentUpdate = target.UpdateAble[PartUpdate.Key];
+            Console.WriteLine(
+                $"[SYNC-PARENT] key={PartUpdate.Key}; partCode={PartUpdate.UpdateCode}; sourceParentCode={SourceParentUpdate?.UpdateCode}; targetParentCode={TargetParentUpdate?.UpdateCode}; targetHasSourceCode={SourceParentUpdate != null && target.UpdateAble.IsExist(SourceParentUpdate.UpdateCode)}");
+        }
 
         Check.True(await Exchange(sourcePart, targetPart, "initial PartOfTable membership")
             .ConfigureAwait(false));
