@@ -29,6 +29,11 @@ namespace Monsajem_Incs.Database.Base
 
         private void IDelete(ValueType Value, KeyType Key, int Pos)
         {
+            if (KeyPos != 0 &&
+                this is not PartOfTable<ValueType, KeyType>)
+                throw new NotSupportedException(
+                    "Secondary key indexes are read-only. Delete records through the primary table.");
+
             lock (this)
             {
                 using (Run.UseBlock())
