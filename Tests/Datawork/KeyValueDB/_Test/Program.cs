@@ -42,6 +42,7 @@ namespace _Test
                 Environment.CurrentDirectory + "\\tbl_Peson", (c) => c.Name, true);
             tbl.Insert((c) => c.Name = "ali");
             var Result2 = tbl[0].Value.Name;
+            tbl.AsQueryable().Where((c) => c.Value.Name == "ali").ToArray();
         }
 
         static void Main(string[] args)
