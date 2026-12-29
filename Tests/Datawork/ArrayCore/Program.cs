@@ -361,6 +361,11 @@ internal static class Program
         Check(binaryUpdate.OldIndex == ~2 && binaryUpdate.NewIndex == -1, "BinaryUpdate missing key reports no new position.");
         AssertSequence(sorted, new[] { 1, 3, 5 }, "Missing binary operations leave array unchanged");
 
+        var boundedArray = System.Array.CreateInstance(typeof(int), new[] { 2 }, new[] { 5 });
+        CheckThrows<ArgumentOutOfRangeException>(
+            () => boundedArray.ForEach(new[] { 8 }, _ => { }),
+            "ForEach rejects an exclusive end beyond the array's actual upper bound");
+
         var pointer = original.ToPointer();
         AssertSequence(pointer.SkipPosition(-1), original, "SkipPosition negative is a no-op");
         AssertSequence(pointer.SkipPosition(pointer.Length), original, "SkipPosition at Length is a no-op");

@@ -51,6 +51,12 @@ namespace Monsajem_Incs.Collection.Array
             {
                 Starts[i] = array.GetLowerBound(i);
                 Currents[i] = Starts[i];
+
+                var EndExclusive = array.GetUpperBound(i) + 1;
+                if (Ends[i] > EndExclusive)
+                    throw new ArgumentOutOfRangeException(nameof(Ends),
+                        $"End for dimension {i} exceeds the array's exclusive upper bound.");
+
                 if (Currents[i] >= Ends[i])
                     return;
             }
