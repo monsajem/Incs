@@ -38,6 +38,7 @@ internal static class Program
 
                 RunCoreOperations(implementation.Create);
                 RunCoreEdgeCases(implementation.Create);
+                RunNoOpBoundaryContracts(implementation.Create);
                 RunShiftOperations(implementation.Create);
                 RunBinaryOperations(implementation.Create);
                 RunPointerOperations(implementation.Create);
@@ -242,13 +243,16 @@ internal static class Program
         AssertSequence(emptyRanges.PopFromTo(1, 0), Array.Empty<int>(), "PopFromTo empty range");
         AssertSequence(emptyRanges, new[] { 1, 2, 3 }, "PopFromTo empty range does not mutate");
 
-        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.From(-1), "From negative");
-        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.To(3), "To past end");
-        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.FromTo(2, 0), "FromTo reversed non-empty range");
-        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.First(4), "First past end");
-        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.Last(-1), "Last negative");
-        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.DeleteFrom(-1), "DeleteFrom negative");
-        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.DeleteFromTo(2, 0), "DeleteFromTo invalid range");
+        AssertSequence(emptyRanges.From(-1), new[] { 1, 2, 3 }, "From negative clamps to zero");
+        AssertSequence(emptyRanges.To(3), new[] { 1, 2, 3 }, "To past end clamps to last item");
+        AssertSequence(emptyRanges.FromTo(2, 0), Array.Empty<int>(), "Reversed FromTo is empty");
+        AssertSequence(emptyRanges.First(4), new[] { 1, 2, 3 }, "First past end clamps to full array");
+        AssertSequence(emptyRanges.Last(-1), Array.Empty<int>(), "Last negative count is empty");
+        emptyRanges.DeleteFrom(-1);
+        AssertSequence(emptyRanges, Array.Empty<int>(), "DeleteFrom negative clears from beginning");
+        emptyRanges = CreateWithValues(create, 1, 2, 3);
+        emptyRanges.DeleteFromTo(2, 0);
+        AssertSequence(emptyRanges, new[] { 1, 2, 3 }, "Reversed DeleteFromTo is a no-op");
         CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.Insert(4, 9), "Insert past end");
         CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.CopyTo(0, new int[2], 0, 4), "CopyTo source range past end");
 
@@ -265,6 +269,104 @@ internal static class Program
         AssertSequence(segmented, Array.Empty<int>(), "Clear removes every segment");
         segmented.Insert(new[] { 100, 101 });
         AssertSequence(segmented, new[] { 100, 101 }, "Insert after Clear");
+    }
+
+
+    private static void RunNoOpBoundaryContracts(Func<CoreArray> create)
+    {
+        var original = new[] { 11, 22, 33 };
+        var array = CreateWithValues(create, original);
+
+        AssertSequence(array.From(-100), original, "From below zero clamps to first element");
+        AssertSequence(array.From(100), Array.Empty<int>(), "From beyond end is empty");
+        AssertSequence(array.To(-100), Array.Empty<int>(), "To below zero is empty");
+        AssertSequence(array.To(100), original, "To beyond end clamps to last element");
+        AssertSequence(array.FromTo(-100, 1), new[] { 11, 22 }, "FromTo clamps lower boundary");
+        AssertSequence(array.FromTo(1, 100), new[] { 22, 33 }, "FromTo clamps upper boundary");
+        AssertSequence(array.FromTo(100, 200), Array.Empty<int>(), "FromTo entirely beyond end is empty");
+        AssertSequence(array.FromTo(-200, -100), Array.Empty<int>(), "FromTo entirely before start is empty");
+        AssertSequence(array.First(-1), Array.Empty<int>(), "First negative count is empty");
+        AssertSequence(array.First(100), original, "First overlong count clamps to full array");
+        AssertSequence(array.Last(-1), Array.Empty<int>(), "Last negative count is empty");
+        AssertSequence(array.Last(100), original, "Last overlong count clamps to full array");
+
+        var destination = CreateWithValues(create, 7);
+        array.CopyTo(-100, new int[0], 100, 0);
+        array.CopyTo(-100, destination, 100, 0);
+        destination.CopyFrom(-100, Array.Empty<int>(), 100, 0);
+        AssertSequence(destination, new[] { 7 }, "Zero-length copy operations do not validate or mutate ranges");
+
+        array.Insert(int.MaxValue, array, int.MaxValue, 0);
+        array.Insert(int.MaxValue, Array.Empty<int>(), int.MaxValue, 0);
+        array.Insert(int.MaxValue, (IEnumerable<int>)Array.Empty<int>());
+        array.Insert(int.MaxValue, (IEnumerable<int>)new[] { 1, 2 }, int.MaxValue, 0);
+        AssertSequence(array, original, "Zero-length insert operations do not validate or mutate ranges");
+
+        var shiftTarget = CreateWithValues(create, original);
+        shiftTarget.shiftEnd(-1, int.MaxValue, 0);
+        shiftTarget.shiftBegin(-1, int.MaxValue, 0);
+        shiftTarget.shiftRollEnd(-1, int.MaxValue, 0);
+        shiftTarget.shiftRollBegin(-1, int.MaxValue, 0);
+        AssertSequence(shiftTarget.shiftExtraEnd(-1, int.MaxValue, 0), Array.Empty<int>(), "Zero shiftExtraEnd returns empty");
+        AssertSequence(shiftTarget.shiftExtraBegin(-1, int.MaxValue, 0), Array.Empty<int>(), "Zero shiftExtraBegin returns empty");
+        AssertSequence(shiftTarget, original, "Zero-count shifts do not mutate the array");
+
+        var deleteFrom = CreateWithValues(create, original);
+        deleteFrom.DeleteFrom(-100);
+        AssertSequence(deleteFrom, Array.Empty<int>(), "DeleteFrom before start clears all");
+        deleteFrom = CreateWithValues(create, original);
+        deleteFrom.DeleteFrom(100);
+        AssertSequence(deleteFrom, original, "DeleteFrom beyond end is a no-op");
+
+        var deleteTo = CreateWithValues(create, original);
+        deleteTo.DeleteTo(-100);
+        AssertSequence(deleteTo, original, "DeleteTo before start is a no-op");
+        deleteTo.DeleteTo(100);
+        AssertSequence(deleteTo, Array.Empty<int>(), "DeleteTo beyond end clears all");
+
+        var deleteRange = CreateWithValues(create, original);
+        deleteRange.DeleteFromTo(-100, -1);
+        AssertSequence(deleteRange, original, "DeleteFromTo before start is a no-op");
+        deleteRange.DeleteFromTo(-100, 0);
+        AssertSequence(deleteRange, new[] { 22, 33 }, "DeleteFromTo clamps lower boundary");
+        deleteRange = CreateWithValues(create, original);
+        deleteRange.DeleteFromTo(2, 100);
+        AssertSequence(deleteRange, new[] { 11, 22 }, "DeleteFromTo clamps upper boundary");
+
+        var popFrom = CreateWithValues(create, original);
+        AssertSequence(popFrom.PopFrom(-100), original, "PopFrom before start returns full array");
+        AssertSequence(popFrom, Array.Empty<int>(), "PopFrom before start removes full array");
+        popFrom = CreateWithValues(create, original);
+        AssertSequence(popFrom.PopFrom(100), Array.Empty<int>(), "PopFrom beyond end returns empty");
+        AssertSequence(popFrom, original, "PopFrom beyond end does not mutate");
+
+        var popTo = CreateWithValues(create, original);
+        AssertSequence(popTo.PopTo(-100), Array.Empty<int>(), "PopTo before start returns empty");
+        AssertSequence(popTo, original, "PopTo before start does not mutate");
+        AssertSequence(popTo.PopTo(100), original, "PopTo beyond end returns full array");
+        AssertSequence(popTo, Array.Empty<int>(), "PopTo beyond end removes full array");
+
+        var popRange = CreateWithValues(create, original);
+        AssertSequence(popRange.PopFromTo(-100, 1), new[] { 11, 22 }, "PopFromTo clamps lower boundary");
+        AssertSequence(popRange, new[] { 33 }, "PopFromTo removes only intersecting range");
+        popRange = CreateWithValues(create, original);
+        AssertSequence(popRange.PopFromTo(100, 200), Array.Empty<int>(), "PopFromTo outside array returns empty");
+        AssertSequence(popRange, original, "PopFromTo outside array does not mutate");
+
+        var sorted = CreateWithValues(create, 1, 3, 5);
+        var binaryDelete = sorted.BinaryDelete(4);
+        Check(binaryDelete.Index == ~2 && binaryDelete.Value == default, "BinaryDelete missing key returns insertion position and default.");
+        Check(sorted.BinaryPop(4) == default, "BinaryPop missing key returns default.");
+        var binaryUpdate = sorted.BinaryUpdate(4, 6);
+        Check(binaryUpdate.OldIndex == ~2 && binaryUpdate.NewIndex == -1, "BinaryUpdate missing key reports no new position.");
+        AssertSequence(sorted, new[] { 1, 3, 5 }, "Missing binary operations leave array unchanged");
+
+        var pointer = original.ToPointer();
+        AssertSequence(pointer.SkipPosition(-1), original, "SkipPosition negative is a no-op");
+        AssertSequence(pointer.SkipPosition(pointer.Length), original, "SkipPosition at Length is a no-op");
+        var missingPointerPop = pointer.BinaryPop(99);
+        Check(missingPointerPop.Poped == default, "Pointer BinaryPop missing key returns default.");
+        Check(ReferenceEquals(missingPointerPop.ArrayResult, pointer), "Pointer BinaryPop missing key returns the original view.");
     }
 
     private static void RunEnumerableHelperEdgeCases()
@@ -421,8 +523,9 @@ internal static class Program
         var insideRange = bounded.BinarySearch(30, 2, 2);
         Check(insideRange.Index == 2 && insideRange.Value == 30, "BinarySearch must find a value inside its requested range.");
 
-        CheckThrows<KeyNotFoundException>(() => bounded.BinaryPop(99), "BinaryPop missing key");
-        CheckThrows<KeyNotFoundException>(() => bounded.BinaryUpdate(99, 100), "BinaryUpdate missing old value");
+        Check(bounded.BinaryPop(99) == default, "BinaryPop missing key returns default.");
+        var missingUpdate = bounded.BinaryUpdate(99, 100);
+        Check(missingUpdate.OldIndex < 0 && missingUpdate.NewIndex == -1, "BinaryUpdate missing old value reports a missing index and does not insert.");
         AssertSequence(bounded, new[] { 10, 20, 30, 40, 50 }, "Missing binary operations must not mutate the array.");
     }
 
@@ -746,12 +849,12 @@ internal static class Program
                 "ForEach must visit every valid non-zero-based array index exactly once.");
         });
 
-        Audit("Array.Pop on an empty raw array has a controlled empty-state exception", () =>
+        Audit("Array.Pop on an empty raw array is a no-op", () =>
         {
             var empty = System.Array.Empty<int>();
-            CheckThrows<InvalidOperationException>(
-                () => ArrayUtilities.Pop(ref empty),
-                "Pop on an empty raw array must throw InvalidOperationException.");
+            Check(
+                ArrayUtilities.Pop(ref empty) == default && empty.Length == 0,
+                "Pop on an empty raw array must return default and leave the array empty.");
         });
     }
 
