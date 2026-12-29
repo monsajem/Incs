@@ -6,6 +6,20 @@ namespace Monsajem_Incs.Database.Base
 {
     public partial class DatabaseUpgrider
     {
+        private static Type FindClosedTableType(Type Candidate)
+        {
+            while (Candidate != null)
+            {
+                if (Candidate.IsGenericType &&
+                    Candidate.GetGenericTypeDefinition() == typeof(Table<,>))
+                    return Candidate;
+
+                Candidate = Candidate.BaseType;
+            }
+
+            throw new InvalidOperationException("The selected field is not a Table<TValue,TKey>.");
+        }
+
         internal static FieldInfo[] GetFields(Type typeToReflect, BindingFlags bindingFlags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.FlattenHierarchy, Func<FieldInfo, bool> filter = null)
         {
             var fiels = typeToReflect.GetFields(bindingFlags);
@@ -27,35 +41,45 @@ namespace Monsajem_Incs.Database.Base
 
             {
 
-                static bool IsAssignableToGenericType(Type givenType, Type genericType)
+                static Type FindTableType(Type Candidate)
                 {
-                    var interfaceTypes = givenType.GetInterfaces();
-
-                    foreach (var it in interfaceTypes)
+                    while (Candidate != null)
                     {
-                        if (it.IsGenericType && it.GetGenericTypeDefinition() == genericType)
-                            return true;
+                        if (Candidate.IsGenericType &&
+                            Candidate.GetGenericTypeDefinition() == typeof(Table<,>))
+                            return Candidate;
+
+                        Candidate = Candidate.BaseType;
                     }
 
-                    if (givenType.IsGenericType && givenType.GetGenericTypeDefinition() == genericType)
-                        return true;
-
-                    Type baseType = givenType.BaseType;
-                    return baseType == null ? false : IsAssignableToGenericType(baseType, genericType);
+                    return null;
                 }
 
                 var OldFields = GetFields(OldDataBase.GetType());
                 var NewFields = GetFields(NewDatabase.GetType());
                 foreach (var OldField in OldFields)
                 {
-                    var NewField = NewFields.Where((c) => c.Name == OldField.Name)
-                                            .Where((c) => c.FieldType.IsGenericType == true)
-                                            .Where((c) => c.FieldType.GetGenericTypeDefinition() == typeof(Table<,>))
-                                            .FirstOrDefault();
-                    if (NewField != null)
-                    {
-                        Collection.Array.Extentions.Insert(ref Fields, (OldField, NewField));
-                    }
+                    var OldTableType = FindTableType(OldField.FieldType);
+                    if (OldTableType == null)
+                        continue;
+
+                    var NewField = NewFields
+                        .Where((c) => c.Name == OldField.Name)
+                        .FirstOrDefault();
+                    if (NewField == null)
+                        continue;
+
+                    var NewTableType = FindTableType(NewField.FieldType);
+                    if (NewTableType == null)
+                        continue;
+
+                    var OldArguments = OldTableType.GetGenericArguments();
+                    var NewArguments = NewTableType.GetGenericArguments();
+                    if (OldArguments[1] != NewArguments[1])
+                        throw new InvalidOperationException(
+                            $"Cannot upgrade table field '{OldField.Name}' because its key type changed from '{OldArguments[1]}' to '{NewArguments[1]}'.");
+
+                    Collection.Array.Extentions.Insert(ref Fields, (OldField, NewField));
                 }
             }
 
@@ -72,9 +96,9 @@ namespace Monsajem_Incs.Database.Base
             {
                 var Upgrader = UpgradeValues_Generic.
                         MakeGenericMethod(
-                            FieldInfo.OldField.FieldType.GetGenericArguments()[0],
-                            FieldInfo.OldField.FieldType.GetGenericArguments()[1],
-                            FieldInfo.NewField.FieldType.GetGenericArguments()[0]);
+                            FindClosedTableType(FieldInfo.OldField.FieldType).GetGenericArguments()[0],
+                            FindClosedTableType(FieldInfo.OldField.FieldType).GetGenericArguments()[1],
+                            FindClosedTableType(FieldInfo.NewField.FieldType).GetGenericArguments()[0]);
                 _ = Upgrader.Invoke(null,
                     new object[]{
                         FieldInfo.OldField.GetValue(OldDataBase),
@@ -85,9 +109,9 @@ namespace Monsajem_Incs.Database.Base
             {
                 var Upgrader = UpgradeRelations_Generic.
                         MakeGenericMethod(
-                            FieldInfo.OldField.FieldType.GetGenericArguments()[0],
-                            FieldInfo.OldField.FieldType.GetGenericArguments()[1],
-                            FieldInfo.NewField.FieldType.GetGenericArguments()[0]);
+                            FindClosedTableType(FieldInfo.OldField.FieldType).GetGenericArguments()[0],
+                            FindClosedTableType(FieldInfo.OldField.FieldType).GetGenericArguments()[1],
+                            FindClosedTableType(FieldInfo.NewField.FieldType).GetGenericArguments()[0]);
                 _ = Upgrader.Invoke(null,
                     new object[]{
                         FieldInfo.OldField.GetValue(OldDataBase),
