@@ -310,6 +310,22 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
         {
             if (from < 0 || from > Length)
                 throw new ArgumentOutOfRangeException(nameof(from));
+            if (from == Length)
+                return;
+
+            if (from == 0)
+            {
+                // Keep one empty segment so later insertions still have a
+                // valid segment at logical position zero.
+                ar = new DynamicSize.Array<ArrayInstance>();
+                ar.Insert(new ArrayInstance()
+                {
+                    ar = MakeInner(),
+                    FromPos = 0
+                }, 0);
+                Length = 0;
+                return;
+            }
 
             var arPos = ar.BinarySearch(new ArrayInstance() { FromPos = from }).Index;
             if (arPos < 0)
@@ -317,14 +333,16 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                 arPos = (arPos * -1) - 2;
                 var MyAr = ar[arPos];
                 MyAr.ar.DeleteFrom(from - MyAr.FromPos);
+                // The logical suffix may span multiple segments. Remove all
+                // segments after the one that contains the truncation point.
+                ar.DeleteFrom(arPos + 1);
             }
             else
             {
-                if (arPos == 0)
-                    ar[0].ar.DeleteFrom(0);
-                else
-                    ar.DeleteFrom(arPos);
+                // The truncation starts exactly at a segment boundary.
+                ar.DeleteFrom(arPos);
             }
+
             Length = from;
         }
 
