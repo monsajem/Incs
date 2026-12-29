@@ -54,6 +54,7 @@ namespace Monsajem_Incs.Database.Base
                         Value = Item.Value,
                         UpdateCode = Item.UpdateCode,
                         Pos = Position,
+                        Key = KeysInfo.Keys[Position],
                         Parent = this
                     };
                 }
