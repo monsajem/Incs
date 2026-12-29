@@ -73,6 +73,7 @@ namespace Monsajem_Incs.Database.Base
         }
 
         protected int KeyPos;
+        internal int KeyPosition => KeyPos;
 
         internal Table(BasicActions<ValueType> BasicActions,
                        Func<ValueType, KeyType> GetKey,
