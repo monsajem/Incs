@@ -48,8 +48,11 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize
 
         public override void DeleteFrom(int from)
         {
-            if (from < 0 || from > Length)
-                throw new ArgumentOutOfRangeException(nameof(from));
+            if (from <= 0)
+                from = 0;
+            else if (from >= Length)
+                return;
+            System.Array.Clear(ar, from, Length - from);
             Length = from;
             if (Length < MinLen)
             {

@@ -23,9 +23,27 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.OneArrayBase
         public override ArrayType this[int Pos]
         {
             [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-            get => ar[Pos];
+            get
+            {
+                if (Pos < 0 || Pos >= Length)
+                    throw new ArgumentOutOfRangeException(nameof(Pos));
+                return ar[Pos];
+            }
             [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-            set => ar[Pos] = value;
+            set
+            {
+                if (Pos < 0 || Pos >= Length)
+                    throw new ArgumentOutOfRangeException(nameof(Pos));
+                ar[Pos] = value;
+            }
+        }
+
+        public override void Clear()
+        {
+            if (ar != null)
+                System.Array.Clear(ar, 0, ar.Length);
+            if (Length > 0)
+                DeleteFrom(0);
         }
 
         internal override System.Array GetArrayFrom(int From, out int Ar_From, out int Ar_Len)
@@ -61,6 +79,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.OneArrayBase
         {
             if (sourceArray == null)
                 throw new ArgumentNullException(nameof(sourceArray));
+            if (Length == 0)
+                return;
             if (sourceIndex < 0 || destinationIndex < 0 || Length < 0 ||
                 sourceIndex > sourceArray.Length || Length > sourceArray.Length - sourceIndex ||
                 destinationIndex > this.Length || Length > this.Length - destinationIndex)

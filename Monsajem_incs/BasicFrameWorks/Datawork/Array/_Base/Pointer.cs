@@ -53,7 +53,8 @@ namespace Monsajem_Incs.Collection.Array.Base
             return new IPointerArray<ArrayType>()
             {
                 GetValue = (pos) => ar[pos],
-                GetLength = ar.Length
+                GetLength = ar.Length,
+                Comparer = ar.Comparer
             };
         }
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
@@ -113,8 +114,9 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipPosition(int Position)
         {
+            // Skipping a non-existent position leaves the view unchanged.
             if (Position < 0 || Position >= Length)
-                throw new ArgumentOutOfRangeException(nameof(Position));
+                return this;
             return new IPointerArray<ArrayType>
             {
                 GetValue = (Pos) =>
@@ -194,6 +196,44 @@ namespace Monsajem_Incs.Collection.Array.Base
 
             return SkipFrom(fromPosition) + SkipTo(ToPosition);
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> DeleteByPosition(int Position)
+        {
+            // SkipPosition already defines out-of-range deletion as a no-op.
+            return SkipPosition(Position);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> DeleteFrom(int From)
+        {
+            From = Math.Clamp(From, 0, Length);
+            return SkipFrom(From);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> DeleteTo(int To)
+        {
+            To = Math.Clamp(To, -1, Length - 1);
+            return To < 0 ? this : SkipTo(To);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> DeleteFromTo(int From, int To)
+        {
+            From = Math.Clamp(From, 0, Length);
+            To = Math.Clamp(To, -1, Length - 1);
+            if (To < From)
+                return this;
+
+            return SkipFrom(From) + SkipTo(To);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Clear()
+        {
+            return DeleteFrom(0);
+        }
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> SkipFirst(int Length)
         {
@@ -260,7 +300,29 @@ namespace Monsajem_Incs.Collection.Array.Base
         public (ArrayType Poped,IPointerArray<ArrayType> ArrayResult) Pop()
         {
             var Item = this[Length - 1];
-            return(Item, SkipFrom(Length - 1));
+            return (Item, DeleteFrom(Length - 1));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public (IPointerArray<ArrayType> Poped, IPointerArray<ArrayType> ArrayResult) PopFrom(int From)
+        {
+            From = Math.Clamp(From, 0, Length);
+            return (this.From(From), DeleteFrom(From));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public (IPointerArray<ArrayType> Poped, IPointerArray<ArrayType> ArrayResult) PopTo(int To)
+        {
+            To = Math.Clamp(To, -1, Length - 1);
+            return (this.To(To), DeleteTo(To));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public (IPointerArray<ArrayType> Poped, IPointerArray<ArrayType> ArrayResult) PopFromTo(int From, int To)
+        {
+            From = Math.Clamp(From, 0, Length);
+            To = Math.Clamp(To, -1, Length - 1);
+            return (this.FromTo(From, To), DeleteFromTo(From, To));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
@@ -277,14 +339,14 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             var Result = BinarySearch(Key);
             if (Result.Index < 0)
-                throw new KeyNotFoundException($"The value '{Key}' was not found.");
+                return (default, this);
             return (Result.Value, SkipPosition(Result.Index));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> Insert(IPointerArray<ArrayType> Value)
         {
-            return this+Value;
+            return Insert(Length, Value);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
@@ -292,15 +354,180 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             if (sourceArray == null)
                 throw new ArgumentNullException(nameof(sourceArray));
+            // An empty insertion is a no-op, even when From is outside the range.
+            if (sourceArray.Length == 0)
+                return this;
             if (From < 0 || From > Length)
                 throw new ArgumentOutOfRangeException(nameof(From));
 
-            if(From==0)
-               return sourceArray + this;
+            IPointerArray<ArrayType> Result;
+            if (From == 0)
+                Result = sourceArray + this;
             else if (From < Length)
-                return this.SkipFrom(From) + sourceArray + this.SkipTo(From - 1);
+                Result = this.SkipFrom(From) + sourceArray + this.SkipTo(From - 1);
             else
-                return this + sourceArray;
+                Result = this + sourceArray;
+
+            // Inserted data does not redefine the ordering policy of this Pointer.
+            Result.Comparer = Comparer;
+            return Result;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Insert(ArrayType Value)
+        {
+            return Insert(Length, (IPointerArray<ArrayType>)Value);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Insert(ArrayType Value, int Position)
+        {
+            return Insert(Position, (IPointerArray<ArrayType>)Value);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Insert(int From, IPointerArray<ArrayType> sourceArray,
+            int sourceIndex, int length)
+        {
+            if (sourceArray == null)
+                throw new ArgumentNullException(nameof(sourceArray));
+            if (length < 0)
+                throw new ArgumentOutOfRangeException(nameof(length));
+            if (length == 0)
+                return this;
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (sourceIndex < 0 ||
+                sourceIndex > sourceArray.Length || length > sourceArray.Length - sourceIndex)
+                throw new ArgumentOutOfRangeException(nameof(sourceIndex));
+
+            return Insert(From, sourceArray.From(sourceIndex).TakeFirst(length));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Insert(IEnumerable<ArrayType> Values)
+        {
+            return Insert(Length, Values);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Insert(int From, IEnumerable<ArrayType> Values)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+
+            // Enumerables are snapshotted once: their source may be stateful or one-shot.
+            var Snapshot = Values.ToArray();
+            if (Snapshot.Length == 0)
+                return this;
+            return Insert(From, Snapshot.ToPointer());
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Insert(int From, IEnumerable<ArrayType> Values,
+            int sourceIndex, int length)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            if (length < 0)
+                throw new ArgumentOutOfRangeException(nameof(length));
+            if (length == 0)
+                return this;
+
+            var Snapshot = Values.ToArray();
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (sourceIndex < 0 ||
+                sourceIndex > Snapshot.Length || length > Snapshot.Length - sourceIndex)
+                throw new ArgumentOutOfRangeException(nameof(sourceIndex));
+
+            var Segment = new ArrayType[length];
+            System.Array.Copy(Snapshot, sourceIndex, Segment, 0, length);
+            return Insert(From, Segment.ToPointer());
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Insert(params ArrayType[] Values)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            return Insert(Length, Values.ToPointer());
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Insert(int From, ArrayType[] Values)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            return Insert(From, Values.ToPointer());
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Insert(int From, ArrayType[] Values,
+            int Values_From, int ValuesLen)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            if (ValuesLen < 0)
+                throw new ArgumentOutOfRangeException(nameof(ValuesLen));
+            if (ValuesLen == 0)
+                return this;
+            if (Values_From < 0 ||
+                Values_From > Values.Length || ValuesLen > Values.Length - Values_From)
+                throw new ArgumentOutOfRangeException(nameof(Values_From));
+
+            var Segment = new ArrayType[ValuesLen];
+            System.Array.Copy(Values, Values_From, Segment, 0, ValuesLen);
+            return Insert(From, Segment.ToPointer());
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> DropFromInsertTo(int From, int To, ArrayType Value)
+        {
+            if (From < 0 || From >= Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (To < 0 || To >= Length)
+                throw new ArgumentOutOfRangeException(nameof(To));
+
+            return new IPointerArray<ArrayType>
+            {
+                GetValue = (Position) =>
+                {
+                    if (From < To)
+                    {
+                        if (Position < From)
+                            return this[Position];
+                        if (Position < To)
+                            return this[Position + 1];
+                        if (Position == To)
+                            return Value;
+                        return this[Position];
+                    }
+
+                    if (From > To)
+                    {
+                        if (Position < To)
+                            return this[Position];
+                        if (Position == To)
+                            return Value;
+                        if (Position <= From)
+                            return this[Position - 1];
+                        return this[Position];
+                    }
+
+                    return Position == To ? Value : this[Position];
+                },
+                GetLength = Length,
+                Comparer = Comparer
+            };
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> DropFromInsertTo(int From, int To)
+        {
+            if (From < 0 || From >= Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            return DropFromInsertTo(From, To, this[From]);
         }
 
 
@@ -362,67 +589,74 @@ namespace Monsajem_Incs.Collection.Array.Base
             {
                return(Place.Index,Place.Value, SkipPosition(Index));
             }
-            return (Place.Index,Value,this);
+            return (Place.Index, Place.Value, this);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> BinaryDelete(IEnumerable<ArrayType> Values)
         {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+
             var Result = this;
             foreach (var Value in Values)
                 Result = Result.BinaryDelete(Value).ArrayResult;
             return Result;
         }
 
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public virtual int BinaryInsert(ArrayType Value)
-        //{
-        //    var Place = BinarySearch(Value, 0, Length).Index;
-        //    if (Place < 0)
-        //        Place = ~Place;
-        //    Insert(Value, Place);
-        //    return Place;
-        //}
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public (int Index, IPointerArray<ArrayType> ArrayResult) BinaryInsert(ArrayType Value)
+        {
+            var Place = BinarySearch(Value).Index;
+            var Index = Place < 0 ? ~Place : Place;
+            return (Index, Insert(Value, Index));
+        }
 
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public int BinaryInsert(ref ArrayType Value)
-        //{
-        //    var Place = BinarySearch(Value, 0, Length);
-        //    var Index = Place.Index;
-        //    if (Index < 0)
-        //    {
-        //        Insert(Value, ~Index);
-        //        return Index;
-        //    }
-        //    Value = Place.Value;
-        //    return Index;
-        //}
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public (int Index, IPointerArray<ArrayType> ArrayResult) BinaryInsert(ref ArrayType Value)
+        {
+            var Place = BinarySearch(Value);
+            if (Place.Index < 0)
+                return (Place.Index, Insert(Value, ~Place.Index));
 
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public void BinaryInsert(params ArrayType[] Values)
-        //{
-        //    for (int i = 0; i < Values.Length; i++)
-        //    {
-        //        _ = BinaryInsert(Values[i]);
-        //    }
-        //}
+            Value = Place.Value;
+            return (Place.Index, this);
+        }
 
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public void BinaryInsert(IEnumerable<ArrayType> Values)
-        //{
-        //    foreach (var Value in Values)
-        //    {
-        //        _ = BinaryInsert(Value);
-        //    }
-        //}
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> BinaryInsert(params ArrayType[] Values)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            return BinaryInsert((IEnumerable<ArrayType>)Values);
+        }
 
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public virtual (int OldIndex, int NewIndex) BinaryUpdate(ArrayType OldValue, ArrayType NewValue)
-        //{
-        //    var OldIndex = BinaryDelete(OldValue).Index;
-        //    var NewIndex = BinaryInsert(NewValue);
-        //    return (OldIndex, NewIndex);
-        //}
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> BinaryInsert(IEnumerable<ArrayType> Values)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+
+            var Result = this;
+            foreach (var Value in Values)
+                Result = Result.BinaryInsert(Value).ArrayResult;
+            return Result;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public (int OldIndex, int NewIndex, IPointerArray<ArrayType> ArrayResult) BinaryUpdate(
+            ArrayType OldValue, ArrayType NewValue)
+        {
+            var OldIndex = BinarySearch(OldValue).Index;
+            if (OldIndex < 0)
+                return (OldIndex, -1, this);
+
+            var WithoutOldValue = DeleteByPosition(OldIndex);
+            var Inserted = WithoutOldValue.BinaryInsert(NewValue);
+            return (OldIndex, Inserted.Index, Inserted.ArrayResult);
+        }
+
+
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public (int Index, ArrayType Value) BinarySearch(ArrayType key)
@@ -509,6 +743,9 @@ namespace Monsajem_Incs.Collection.Array.Base
 
             return FromTo(0, Length - 1);
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> First(int Length) => TakeFirst(Length);
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> TakeLast(int Length)
         {
@@ -520,6 +757,9 @@ namespace Monsajem_Incs.Collection.Array.Base
 
             return this.FromTo(this.Length - Length, this.Length - 1);
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
+        public IPointerArray<ArrayType> Last(int Length) => TakeLast(Length);
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> TakeFirstWhile(Func<ArrayType,bool> Condition)

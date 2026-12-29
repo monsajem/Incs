@@ -122,9 +122,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         {
             if (destination == null)
                 throw new ArgumentNullException(nameof(destination));
-            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
             if (Length == 0)
                 return;
+            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
             Copy(this, sourceIndex, destination, destinationIndex, Length);
         }
 
@@ -132,9 +132,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         {
             if (destination == null)
                 throw new ArgumentNullException(nameof(destination));
-            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
             if (Length == 0)
                 return;
+            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
             if (destination.GetType().IsAssignableTo(typeof(IArray<ArrayType>)))
                 CopyTo(sourceIndex, (IArray<ArrayType>)destination, destinationIndex, Length);
             else
@@ -145,9 +145,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         {
             if (destination == null)
                 throw new ArgumentNullException(nameof(destination));
-            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
             if (Length == 0)
                 return;
+            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
             Copy(this, sourceIndex, destination, destinationIndex, Length);
         }
 
@@ -249,13 +249,15 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         {
             if (sourceArray == null)
                 throw new ArgumentNullException(nameof(sourceArray));
-            if (From < 0 || From > Length)
-                throw new ArgumentOutOfRangeException(nameof(From));
-            if (sourceIndex < 0 || length < 0 ||
-                sourceIndex > sourceArray.Length || length > sourceArray.Length - sourceIndex)
-                throw new ArgumentOutOfRangeException(nameof(sourceIndex));
+            if (length < 0)
+                throw new ArgumentOutOfRangeException(nameof(length));
             if (length == 0)
                 return;
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (sourceIndex < 0 ||
+                sourceIndex > sourceArray.Length || length > sourceArray.Length - sourceIndex)
+                throw new ArgumentOutOfRangeException(nameof(sourceIndex));
 
             if (sourceArray is IArray<ArrayType> ArraySource)
                 Insert(From, ArraySource, sourceIndex, length);
@@ -268,13 +270,15 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         {
             if (sourceArray == null)
                 throw new ArgumentNullException(nameof(sourceArray));
-            if (From < 0 || From > Length)
-                throw new ArgumentOutOfRangeException(nameof(From));
-            if (sourceIndex < 0 || length < 0 ||
-                sourceIndex > sourceArray.Length || length > sourceArray.Length - sourceIndex)
-                throw new ArgumentOutOfRangeException(nameof(sourceIndex));
+            if (length < 0)
+                throw new ArgumentOutOfRangeException(nameof(length));
             if (length == 0)
                 return;
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (sourceIndex < 0 ||
+                sourceIndex > sourceArray.Length || length > sourceArray.Length - sourceIndex)
+                throw new ArgumentOutOfRangeException(nameof(sourceIndex));
 
             if (ReferenceEquals(sourceArray, this))
             {
@@ -327,9 +331,13 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         {
             if (Values == null)
                 throw new ArgumentNullException(nameof(Values));
+            if (ValuesLen < 0)
+                throw new ArgumentOutOfRangeException(nameof(ValuesLen));
+            if (ValuesLen == 0)
+                return;
             if (From < 0 || From > Length)
                 throw new ArgumentOutOfRangeException(nameof(From));
-            if (Values_From < 0 || ValuesLen < 0 ||
+            if (Values_From < 0 ||
                 Values_From > Values.Length || ValuesLen > Values.Length - Values_From)
                 throw new ArgumentOutOfRangeException(nameof(Values_From));
             AddFromTo(From, Values, Values_From, ValuesLen);
@@ -341,6 +349,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
             if (Values == null)
                 throw new ArgumentNullException(nameof(Values));
             var Snapshot = Values.ToArray();
+            if (Snapshot.Length == 0)
+                return;
             Insert(From, Snapshot, 0, Snapshot.Length);
         }
 
@@ -412,7 +422,12 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         protected abstract new OwnerType MakeSameNew();
 
-        protected override IArray<ArrayType> _MakeSameNew() => MakeSameNew();
+        protected override IArray<ArrayType> _MakeSameNew()
+        {
+            var NewAr = MakeSameNew();
+            NewAr.Comparer = Comparer;
+            return NewAr;
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public new OwnerType Copy() => (OwnerType)base.Copy();

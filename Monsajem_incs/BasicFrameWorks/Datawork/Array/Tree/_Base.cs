@@ -129,6 +129,18 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
         public List<Node> CacheData = new List<Node>();
         private UInt64 CacheUpdateCode;
 
+        private void ResetCache()
+        {
+            CacheData = new List<Node>(Length);
+            for (int i = 0; i < Length; i++)
+                CacheData.Add(null);
+
+            unchecked
+            {
+                CacheUpdateCode++;
+            }
+        }
+
         public class Node
         {
             public Node(ValueType Value, Array<ValueType> Collector)
@@ -466,7 +478,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             int Pos;
             var Item = Find(Value, out _, out _, out Pos);
             if (Item == null)
-                throw new KeyNotFoundException($"The value '{Value}' was not found.");
+                return (~Pos, default(ValueType));
             var Result = (Pos, Item.Value);
             Drop(Item);
             Length--;
@@ -881,6 +893,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             Root = Data.Root;
             Length = Data.Len;
             ItemsForDebug = Data.ItemsForDebug;
+            ResetCache();
             return;
         }
 #else
@@ -894,6 +907,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             Comparer = Comparer<ValueType>.Default;
             this.Root = Data.Root;
             this.Length = Data.Len;
+            ResetCache();
         }
 #endif
 

@@ -320,9 +320,11 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         public override void DeleteFrom(int from)
         {
-            if (from < 0 || from > Length)
-                throw new ArgumentOutOfRangeException(nameof(from));
-            if (from == Length)
+            // Negative truncation positions clear the array; positions at
+            // or beyond Length do not change it.
+            if (from < 0)
+                from = 0;
+            if (from >= Length)
                 return;
 
             if (from == 0)

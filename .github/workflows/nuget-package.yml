@@ -44,7 +44,7 @@ jobs:
       - name: Run DatabaseInterface totalDB tests (Debug)
         run: dotnet run --project Tests/Datawork/totalDB_Test/totalDB_Test.csproj --configuration Debug
 
-      - name: Run array core tests (Debug)
+      - name: Run ArrayCore regression and contract audit (Debug)
         run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Debug
 
   pack:
@@ -71,7 +71,7 @@ jobs:
       - name: Run DatabaseInterface totalDB tests
         run: dotnet run --project Tests/Datawork/totalDB_Test/totalDB_Test.csproj --configuration Release
 
-      - name: Run array core tests (Release)
+      - name: Run ArrayCore regression and contract audit (Release)
         run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Release
 
       - name: Pack
