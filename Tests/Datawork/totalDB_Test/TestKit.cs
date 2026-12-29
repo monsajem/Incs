@@ -130,8 +130,27 @@ internal static class DbFactory
         bool updateAble = false)
         where TKey : IComparable<TKey>
     {
+        // DynamicArray is a callback-backed adapter, not an owning collection.
+        // Match the existing Queryable test fixture: keep records in a List and
+        // explicitly connect read/write/insert/delete operations to that storage.
+        var storage = new List<(TValue Value, ulong UpdateCode)>();
+        var items = new DynamicArray<(TValue Value, ulong UpdateCode)>();
+
+        items._GetItem = position => storage[position];
+        items._SetItem = (position, value) => storage[position] = value;
+        items._DeleteByPosition = position =>
+        {
+            storage.RemoveAt(position);
+            items.Length--;
+        };
+        items._insert = (value, position) =>
+        {
+            storage.Insert(position, value);
+            items.Length++;
+        };
+
         return new Table<TValue, TKey>(
-            new DynamicArray<(TValue Value, ulong UpdateCode)>(),
+            items,
             new MemoryRegister<ulong>(),
             getKey,
             updateAble);
