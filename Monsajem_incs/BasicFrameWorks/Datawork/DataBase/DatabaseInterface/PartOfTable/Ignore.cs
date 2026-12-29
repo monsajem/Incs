@@ -94,7 +94,11 @@ namespace Monsajem_Incs.Database.Base
                 throw new ArgumentOutOfRangeException(nameof(Key), Key,
                     "Key is not a member of this PartOfTable.");
 
-            GetUnderlyingTable().Delete(Key);
+            var Underlying = GetUnderlyingTable();
+            if (Underlying.IsExist(Key))
+                Underlying.Delete(Key);
+            else
+                _ = Ignore(Key);
         }
 
         public void DeleteUnderlyingRecord(ValueType Value)
@@ -108,7 +112,7 @@ namespace Monsajem_Incs.Database.Base
         public void DeleteUnderlyingRecord()
         {
             foreach (var Key in KeysInfo.Keys.ToArray())
-                GetUnderlyingTable().Delete(Key);
+                DeleteUnderlyingRecord(Key);
         }
 
         public void DeleteUnderlyingRecord(IEnumerable<KeyType> Keys)
