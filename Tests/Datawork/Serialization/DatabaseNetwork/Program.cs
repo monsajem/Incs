@@ -58,6 +58,7 @@ internal static class Program
         {
             ("Legacy and runtime Serializer round-trip", () => RunSync(TestSerializer)),
             ("MemoryRegister and FileRegister serialization", () => RunSync(() => TestRegisters(root))),
+            ("ArrayTable in-memory provider serialization", () => RunSync(TestArrayTable)),
             ("StreamTable record serialization", () => RunSync(TestStreamTable)),
             ("CDNTable register serialization", () => RunSync(() => TestCdnTable(root))),
             ("TCP NetworkService serialization and database synchronization", TestTcpNetwork)
@@ -175,6 +176,31 @@ internal static class Program
         var reader = new FileRegister<SerializerEnvelope>(registerPath);
         reader.Load();
         AssertEnvelope(expected, reader.Value, "FileRegister");
+    }
+
+    private static void TestArrayTable()
+    {
+        var table = new Monsajem_Incs.Database.ArrayTable<DatabaseRow, int>(
+            row => row.Id,
+            IsUpdateAble: true);
+
+        table.Insert(row =>
+        {
+            row.Id = 5;
+            row.Name = "array-record";
+            row.Amount = 5.25m;
+        });
+
+        var inserted = table.GetItem(5).Value;
+        Assert(inserted.Name == "array-record" && inserted.Amount == 5.25m,
+            "ArrayTable did not restore its serialized record.");
+
+        table.Update(5, row => row.Name = "updated-array-record");
+        Assert(table.GetItem(5).Value.Name == "updated-array-record",
+            "ArrayTable did not restore the updated record.");
+
+        table.Delete(5);
+        Assert(!table.IsExist(5), "ArrayTable did not delete the requested record.");
     }
 
     private static void TestStreamTable()
@@ -325,7 +351,7 @@ internal static class Program
     {
         var listener = new TcpServerSocket();
         TcpClientSocket clientSocket = null;
-        TcpClientSocket acceptedSocket = null;
+        Monsajem_Incs.Net.Base.Socket.ClientSocket<EndPoint> acceptedSocket = null;
 
         try
         {
