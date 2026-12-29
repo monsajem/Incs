@@ -27,43 +27,22 @@ namespace Monsajem_Incs.Net.Base.Service
         {
             while (true)
             {
-#if DEBUG
-                Console.WriteLine("[SERVICE] waiting for request address");
-#endif
                 var ServiceAddress = await Link.GetData<AddressType>();
-#if DEBUG
-                Console.WriteLine($"[SERVICE] received request address={ServiceAddress}");
-#endif
                 if (ServiceAddress.Equals(EndResponse))
                 {
-#if DEBUG
-                    Console.WriteLine("[SERVICE] received end marker");
-#endif
                     return;
                 }
-#if DEBUG
-                Console.WriteLine($"[SERVICE] dispatching address={ServiceAddress}");
-#endif
                 await Services[ServiceAddress]();
-#if DEBUG
-                Console.WriteLine($"[SERVICE] handler completed address={ServiceAddress}");
-#endif
             }
         }
 
         public async Task Request(AddressType ServiceAddress)
         {
-#if DEBUG
-            Console.WriteLine($"[SERVICE] sending request address={ServiceAddress}");
-#endif
             _ = await Link.SendData(ServiceAddress);
         }
 
         public async Task EndService(AddressType EndResponse)
         {
-#if DEBUG
-            Console.WriteLine($"[SERVICE] sending end marker={EndResponse}");
-#endif
             _ = await Link.SendData(EndResponse);
         }
     }

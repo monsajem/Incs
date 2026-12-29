@@ -311,17 +311,8 @@ namespace Monsajem_Incs.Net.Base.Service
                    object[] inputs,
                    bool HaveResult) =>
                 {
-#if DEBUG
-                    Console.WriteLine($"[SYNCABLE-REQ] address={Address}; args={inputs?.Length ?? -1}; sending address");
-#endif
                     await Service.Request(Address);
-#if DEBUG
-                    Console.WriteLine($"[SYNCABLE-REQ] address={Address}; sending args");
-#endif
                     _ = await SendData(inputs);
-#if DEBUG
-                    Console.WriteLine($"[SYNCABLE-REQ] address={Address}; args sent");
-#endif
                     return default;
                 };
                 for (int i = 0; i < Fields.SyncFields.Length; i++)
@@ -353,19 +344,10 @@ namespace Monsajem_Incs.Net.Base.Service
                             null,
                             async (inputs) =>
                             {
-#if DEBUG
-                                Console.WriteLine($"[SYNCABLE] {Field.Name}: request transmission starting");
-#endif
                                 await ((Task)RemoteDG.DynamicInvoke(inputs))
                                     .ConfigureAwait(false);
-#if DEBUG
-                                Console.WriteLine($"[SYNCABLE] {Field.Name}: request transmitted; local handler starting");
-#endif
                                 await ((Task)LocalDG.DynamicInvoke(inputs))
                                     .ConfigureAwait(false);
-#if DEBUG
-                                Console.WriteLine($"[SYNCABLE] {Field.Name}: local handler completed");
-#endif
                             },
                             null);
                         Field.SetValue(obj, Combined);
@@ -414,9 +396,6 @@ namespace Monsajem_Incs.Net.Base.Service
                     if (Method.ReturnType == typeof(Task))
                         Service.AddService(LocAddress, async () =>
                         {
-#if DEBUG
-                            Console.WriteLine($"[REMOTE-SYNC] dispatch field={Field.Name}; address={LocAddress}");
-#endif
                             await LocHandle(async (Params) =>
                             {
                                 await (Task)((Delegate)Field.GetValue(obj)).DynamicInvoke(Params);
@@ -484,22 +463,12 @@ namespace Monsajem_Incs.Net.Base.Service
             {// Sync
                 Handle = async (ac, HaveResult) =>
                 {
-#if DEBUG
-                    Console.WriteLine("[REMOTE-SYNC] waiting for argument array");
-#endif
                     var Params = await GetData<object[]>();
-#if DEBUG
-                    Console.WriteLine($"[REMOTE-SYNC] received argument array; count={Params?.Length ?? -1}");
-#endif
                     _ = await ac(Params);
-#if DEBUG
-                    Console.WriteLine("[REMOTE-SYNC] handler delegate completed");
-#endif
                 };
                 for (int i = 0; i < Fields.SyncFields.Length; i++)
                 {
                     var Field = Fields.SyncFields[i];
-                    var FieldAddress = Address;
                     AddService(Field);
                 }
             }
