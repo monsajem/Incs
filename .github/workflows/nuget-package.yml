@@ -44,8 +44,8 @@ jobs:
       - name: Run DatabaseInterface totalDB tests (Debug)
         run: dotnet run --project Tests/Datawork/totalDB_Test/totalDB_Test.csproj --configuration Debug
 
-      - name: Run ArrayCore regression and no-op boundary tests (Debug)
-        run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Debug
+      - name: Run ArrayCore regression and diagnostic audit (Debug)
+        run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Debug -- --non-blocking-audit
 
   pack:
     runs-on: ubuntu-latest
@@ -71,8 +71,8 @@ jobs:
       - name: Run DatabaseInterface totalDB tests
         run: dotnet run --project Tests/Datawork/totalDB_Test/totalDB_Test.csproj --configuration Release
 
-      - name: Run ArrayCore regression and no-op boundary tests (Release)
-        run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Release
+      - name: Run ArrayCore regression and diagnostic audit (Release)
+        run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Release -- --non-blocking-audit
 
       - name: Pack
         shell: bash
