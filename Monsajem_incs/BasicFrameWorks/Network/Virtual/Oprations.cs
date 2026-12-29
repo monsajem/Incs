@@ -1,5 +1,4 @@
 ﻿using Monsajem_Incs.Async;
-using Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize;
 using Monsajem_Incs.Net.Base;
 using Monsajem_Incs.Net.Base.Service;
 using System;
@@ -12,14 +11,10 @@ namespace Monsajem_Incs.Net.Virtual
 
     public class Socket
     {
-        public readonly Socket OtherSide;
-        private AsyncLocker<Array<object>> Data =
-            new() { Value = new Array<object>(10) };
-
-#if DEBUG
-        // Control messages are deliberately separate from payloads. The
-        // virtual transport supports full-duplex operations, so a parity
-        // reader must never consume another operation's control message.
+        // A virtual socket is a full-duplex FIFO transport. Use a queue with
+        // an explicit semaphore for payload delivery instead of the previous
+        // event-based AsyncLocker. The old change-notification queue could
+        // lose a wake-up under concurrent send/receive scheduling on Windows.
         private sealed class AsyncQueue<t>
         {
             private readonly ConcurrentQueue<t> Items = new();
@@ -36,10 +31,15 @@ namespace Monsajem_Incs.Net.Virtual
                 await Available.WaitAsync().ConfigureAwait(false);
                 if (Items.TryDequeue(out var Item))
                     return Item;
-                throw new InvalidOperationException("Virtual socket parity queue became inconsistent.");
+                throw new InvalidOperationException("Virtual socket queue became inconsistent.");
             }
         }
 
+        private readonly AsyncQueue<object> Data = new();
+        public readonly Socket OtherSide;
+
+#if DEBUG
+        // Control messages are deliberately separate from payloads.
         private readonly AsyncQueue<OprationType> ParityOperations = new();
 
         internal void SendParityOperation(OprationType Type) =>
@@ -58,37 +58,14 @@ namespace Monsajem_Incs.Net.Virtual
             this.OtherSide = OtherSide;
         }
 
-        public async Task Send(object Data)
+        public Task Send(object Data)
         {
-            await OtherSide.Data.LockWrite(async () =>
-            {
-                OtherSide.Data.Value.Insert(Data, 0);
-                OtherSide.Data.Changed();
-            });
+            OtherSide.Data.Enqueue(Data);
+            return Task.CompletedTask;
         }
         public Task Send<t>(t Data) => Send((object)Data);
 
-        public async Task<object> Recive()
-        {
-            while (true)
-            {
-                object Result = null;
-                Task Wait = null;
-                await Data.LockWrite(async () =>
-                {
-                    if (Data.Value.Length > 0)
-                    {
-                        Result = Data.Value.Pop();
-                    }
-                    else
-                        Wait = Data.WaitForChangeQuque();
-                });
-                if (Wait == null)
-                    return Result;
-                await Wait;
-                Wait = null;
-            }
-        }
+        public Task<object> Recive() => Data.Dequeue();
         public async Task<t> Recive<t>() => (t)await Recive();
     }
 
