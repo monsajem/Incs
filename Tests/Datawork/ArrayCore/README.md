@@ -1,0 +1,34 @@
+# Array core regression tests
+
+This is a non-interactive regression harness for the shared array API under
+`Monsajem_incs/BasicFrameWorks/Datawork/Array/_Base`.
+
+The same scenarios run against every public, active array implementation:
+
+- `Array.Base.DynamicArray<T>` (delegate-backed adapter).
+- `Array.TreeBased.Array<T>`.
+- `Array.ArrayBased.DynamicSize.Array<T>`.
+- `Array.ArrayBased.FixedSize.Array<T>`.
+- `Array.ArrayBased.Hyper.Array<T>` with small segment sizes to exercise segment boundaries.
+- `Array.ArrayBased.Hyper.ArrayHuge<T>`.
+
+The suite covers common insert/delete/indexer behavior, range creation and
+extraction, copy operations, shifts and rotations, sorted-array operations,
+`IPointerArray<T>` views, `AsQueryable()`, and deterministic randomized
+comparison against `List<int>`.
+
+`ArrayBased.MultiplierSize` and `ArrayBased.OneArrayBase` are internal or
+abstract implementation infrastructure rather than independent public array
+types. `Array.StreamBased.Array<T>` is currently commented out in the source
+and is not an active implementation, so neither is instantiated as a public
+array in this harness.
+
+## Run
+
+```bash
+dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Debug
+dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Release
+```
+
+The program exits with code 0 only when all assertions pass. The random seed is
+fixed so a regression is reproducible on local machines and in CI.

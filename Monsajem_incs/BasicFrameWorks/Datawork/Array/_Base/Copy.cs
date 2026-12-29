@@ -52,7 +52,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             var Ar = new ArrayType[Length];
             CopyTo(sourceIndex, Ar, 0, Length);
-            CopyFrom(0, Ar, destinationIndex, Length);
+            destination.CopyFrom(0, Ar, destinationIndex, Length);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
