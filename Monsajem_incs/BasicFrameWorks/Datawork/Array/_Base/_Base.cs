@@ -191,14 +191,19 @@ namespace Monsajem_Incs.Collection.Array.Base
             if (Values == null)
                 throw new ArgumentNullException(nameof(Values));
 
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+
             var Snapshot = Values.ToArray();
             if (sourceIndex < 0 || length < 0 ||
                 sourceIndex > Snapshot.Length || length > Snapshot.Length - sourceIndex)
                 throw new ArgumentOutOfRangeException(nameof(sourceIndex));
 
-            var Selected = new ArrayType[length];
-            System.Array.Copy(Snapshot, sourceIndex, Selected, 0, length);
-            Insert(From, Selected, 0, length);
+            // Call the positional primitive directly. Routing back through the
+            // array-range overload would recurse in implementations that inherit
+            // the default ArrayType[] overload.
+            for (int i = 0; i < length; i++)
+                Insert(Snapshot[sourceIndex + i], From + i);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
