@@ -185,7 +185,7 @@ internal static class Program
         deleted.DeleteTo(0);
         AssertSequence(deleted, new[] { 7, 9, 11 }, "DeleteTo");
         deleted.DeleteFrom(1);
-        AssertSequence(deleted, new[] { 9 }, "DeleteFrom");
+        AssertSequence(deleted, new[] { 7 }, "DeleteFrom");
         deleted.Clear();
         AssertSequence(deleted, Array.Empty<int>(), "Clear");
     }
