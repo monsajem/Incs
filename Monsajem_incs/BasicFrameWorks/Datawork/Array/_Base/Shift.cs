@@ -70,6 +70,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public void shiftEnd(int From, int To, int Count)
         {
+            if (Count == 0)
+                return;
             ValidateShiftRange(From, To, Count);
             var ArLen = To - From + 1;
             if (Count == ArLen)
@@ -94,6 +96,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public void shiftBegin(int From, int To, int Count)
         {
+            if (Count == 0)
+                return;
             ValidateShiftRange(From, To, Count);
             var ArLen = To - From + 1;
             if (Count == ArLen)
@@ -118,6 +122,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public ArrayType[] shiftExtraEnd(int From, int To, int Count)
         {
+            if (Count == 0)
+                return Array.Empty<ArrayType>();
             ValidateShiftRange(From, To, Count);
             var ArLen = To - From + 1;
             if (Count == ArLen)
@@ -149,6 +155,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public ArrayType[] shiftExtraBegin(int From, int To, int Count)
         {
+            if (Count == 0)
+                return Array.Empty<ArrayType>();
             ValidateShiftRange(From, To, Count);
             var ArLen = To - From + 1;
             if (Count == ArLen)
@@ -180,6 +188,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public void shiftRollEnd(int From, int To, int Count)
         {
+            if (Count == 0)
+                return;
             ValidateShiftRange(From, To, Count);
             if (Count < 1)
             {
@@ -199,6 +209,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public void shiftRollBegin(int From, int To, int Count)
         {
+            if (Count == 0)
+                return;
             ValidateShiftRange(From, To, Count);
             if (Count < 1)
             {
