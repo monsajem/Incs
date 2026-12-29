@@ -128,6 +128,13 @@ namespace Monsajem_Incs.Database.Base
                     KeysInfo.Keys.DeleteByPosition(OldPosition);
                     if (NewPosition < 0)
                         _ = KeysInfo.Keys.BinaryInsert(NewKey);
+
+                    KeyChanged?.Invoke(new KeyChangeInfo
+                    {
+                        OldKey = OldKey,
+                        NewKey = NewKey,
+                        Value = info.Value
+                    });
                 }
 
                 if (_UpdateAble != null &&
