@@ -16,12 +16,17 @@ internal static class SyncTests
 
     private static async Task<bool> Exchange(
         Table<Row, string> source,
-        Table<Row, string> target)
+        Table<Row, string> target,
+        string stage)
     {
+        Console.WriteLine($"[SYNC] {stage}: started");
         var pipe = CreatePipe();
         var send = pipe.Sender.SendUpdate(source);
         var receive = pipe.Receiver.GetUpdate(target);
-        await Task.WhenAll(send, receive).ConfigureAwait(false);
+        await Task.WhenAll(send, receive)
+            .WaitAsync(TimeSpan.FromSeconds(15))
+            .ConfigureAwait(false);
+        Console.WriteLine($"[SYNC] {stage}: completed");
         return receive.Result;
     }
 
@@ -31,27 +36,27 @@ internal static class SyncTests
         var target = DbFactory.Create<Row, string>(row => row.Id, updateAble: true);
 
         source.Insert(new[] { R("a", "initial-a"), R("b", "initial-b") });
-        Check.True(await Exchange(source, target).ConfigureAwait(false));
+        Check.True(await Exchange(source, target, "initial full table snapshot").ConfigureAwait(false));
         Check.SequenceEqual(new[] { "a", "b" }, target.KeysInfo.Keys.ToArray());
         Check.Equal("initial-a", target.GetItem("a").Value.Name);
         Check.Equal("initial-b", target.GetItem("b").Value.Name);
 
         // A second exchange without changes must be a no-op on the receiver.
-        Check.False(await Exchange(source, target).ConfigureAwait(false));
+        Check.False(await Exchange(source, target, "unchanged table no-op").ConfigureAwait(false));
 
         // Sync the update separately from deletion and insertion. This isolates
         // the update-code path so a failure cannot be hidden by later deltas.
         source.Update("a", row => row.Name = "changed-a");
-        Check.True(await Exchange(source, target).ConfigureAwait(false));
+        Check.True(await Exchange(source, target, "single row update").ConfigureAwait(false));
         Check.Equal("changed-a", target.GetItem("a").Value.Name);
 
         source.Delete("b");
-        Check.True(await Exchange(source, target).ConfigureAwait(false));
+        Check.True(await Exchange(source, target, "single row deletion").ConfigureAwait(false));
         Check.SequenceEqual(new[] { "a" }, target.KeysInfo.Keys.ToArray());
         Check.True(target.IsExist("a"));
 
         source.Insert(R("c", "new-c"));
-        Check.True(await Exchange(source, target).ConfigureAwait(false));
+        Check.True(await Exchange(source, target, "single row insertion").ConfigureAwait(false));
         Check.SequenceEqual(new[] { "a", "c" }, target.KeysInfo.Keys.ToArray());
         Check.Equal("new-c", target.GetItem("c").Value.Name);
 
@@ -62,20 +67,16 @@ internal static class SyncTests
         sourcePart.Accept("c");
         var targetPart = target.GetItems(Array.Empty<string>());
 
-        var pipe = CreatePipe();
-        var send = pipe.Sender.SendUpdate(sourcePart);
-        var receive = pipe.Receiver.GetUpdate(targetPart);
-        await Task.WhenAll(send, receive).ConfigureAwait(false);
+        Check.True(await Exchange(sourcePart, targetPart, "initial PartOfTable membership")
+            .ConfigureAwait(false));
 
         Check.SequenceEqual(new[] { "a", "c" }, targetPart.KeysInfo.Keys.ToArray());
         Check.True(target.IsExist("a"));
         Check.True(target.IsExist("c"));
 
         sourcePart.Ignore("a");
-        pipe = CreatePipe();
-        send = pipe.Sender.SendUpdate(sourcePart);
-        receive = pipe.Receiver.GetUpdate(targetPart);
-        await Task.WhenAll(send, receive).ConfigureAwait(false);
+        Check.True(await Exchange(sourcePart, targetPart, "PartOfTable membership removal")
+            .ConfigureAwait(false));
 
         Check.False(targetPart.IsExist("a"));
         Check.True(target.IsExist("a"),
