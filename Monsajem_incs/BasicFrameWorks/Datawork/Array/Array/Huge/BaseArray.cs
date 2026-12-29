@@ -375,11 +375,11 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                 }, arPos);
             }
 
-            // Keep spare capacity in newly-created segments. Optimization may
-            // merge a neighbouring small segment into this one; allocating only
-            // Ar_Len would turn a logically mergeable segment into a full
-            // FixedSize array and make the merge throw halfway through.
-            var SegmentCapacity = Math.Max(MinCount, Ar_Len);
+            // Keep only the spare capacity needed by the merge rule below.
+            // Optimization merges segments only while their combined length is
+            // less than MaxLen_Div2, so allocating MinCount here would waste
+            // substantial memory for ArrayHuge's default large segment size.
+            var SegmentCapacity = Math.Max(MaxLen_Div2, Ar_Len);
             var Values = new ArrayType[SegmentCapacity];
             System.Array.Copy(Ar, Ar_From, Values, 0, Ar_Len);
             var Instance = new ArrayInstance()
