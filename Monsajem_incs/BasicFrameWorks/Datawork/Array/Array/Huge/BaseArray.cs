@@ -357,11 +357,16 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                 }, arPos);
             }
 
-            var Values = new ArrayType[Ar_Len];
+            // Keep spare capacity in newly-created segments. Optimization may
+            // merge a neighbouring small segment into this one; allocating only
+            // Ar_Len would turn a logically mergeable segment into a full
+            // FixedSize array and make the merge throw halfway through.
+            var SegmentCapacity = Math.Max(MinCount, Ar_Len);
+            var Values = new ArrayType[SegmentCapacity];
             System.Array.Copy(Ar, Ar_From, Values, 0, Ar_Len);
             var Instance = new ArrayInstance()
             {
-                ar = new FixedSize.Array<ArrayType>(Values),
+                ar = new FixedSize.Array<ArrayType>(Values, Ar_Len),
                 FromPos = From
             };
 
