@@ -45,7 +45,10 @@ namespace Monsajem_Incs.Database.Base
             {
                 using (Run.UseBlock())
                 {
-                    var Item = BasicActions.Items[Position];
+                    var Item = KeyPos == 0 ||
+                               this is PartOfTable<ValueType, KeyType>
+                        ? BasicActions.Items[Position]
+                        : GetSecondaryIndexItem(Position);
                     if (MakeCopy)
                         Item = Item.Serialize().Deserialize(Item);
                     Events.loading?.Invoke(Item.Value);
@@ -58,6 +61,58 @@ namespace Monsajem_Incs.Database.Base
                         Parent = this
                     };
                 }
+            }
+        }
+
+        private (ValueType Value, ulong UpdateCode) GetSecondaryIndexItem(int Position)
+        {
+            var Key = KeysInfo.Keys[Position];
+            var Occurrence = 0;
+
+            for (int i = Position - 1; i >= 0; i--)
+            {
+                if (KeysInfo.Keys[i].CompareTo(Key) != 0)
+                    break;
+                Occurrence++;
+            }
+
+            for (int i = 0; i < BasicActions.Items.Length; i++)
+            {
+                var Item = BasicActions.Items[i];
+                if (GetKey(Item.Value).CompareTo(Key) == 0)
+                {
+                    if (Occurrence == 0)
+                        return Item;
+                    Occurrence--;
+                }
+            }
+
+            throw new InvalidOperationException(
+                $"Secondary index is out of sync: no underlying record was found for key '{Key}'.");
+        }
+
+        internal ValueInfo GetItemAtKeyOccurrence(KeyType Key, int Occurrence)
+        {
+            lock (this)
+            {
+                if (Occurrence < 0)
+                    throw new ArgumentOutOfRangeException(nameof(Occurrence));
+
+                var Position = KeysInfo.Keys.BinarySearch(Key).Index;
+                if (Position < 0)
+                    throw new ArgumentOutOfRangeException(nameof(Key), Key, "Key Not Exist");
+
+                while (Position > 0 &&
+                       KeysInfo.Keys[Position - 1].CompareTo(Key) == 0)
+                    Position--;
+
+                Position += Occurrence;
+                if (Position >= KeysInfo.Keys.Length ||
+                    KeysInfo.Keys[Position].CompareTo(Key) != 0)
+                    throw new ArgumentOutOfRangeException(
+                        nameof(Occurrence), Occurrence, "There are fewer matching keys in the table.");
+
+                return GetItem(Position);
             }
         }
 
@@ -92,36 +147,18 @@ namespace Monsajem_Incs.Database.Base
 
         public ValueInfo GetEqualOrNextItem(KeyType Key)
         {
-            lock (this)
-            {
-                var position = KeysInfo.Keys.BinarySearch(Key).Index;
-                if (position < 0)
-                {
-                    position *= -1;
-                    if (position > KeysInfo.Keys.Length)
-                        throw new Exception("NotFound");
-                    else
-                        position--;
-                }
-                return GetItem(position);
-            }
+            var Position = PositionOfEqualOrAfter(Key);
+            if (Position < 0)
+                throw new ArgumentOutOfRangeException(nameof(Key), Key, "No equal or next item exists.");
+            return GetItem(Position);
         }
 
         public ValueInfo GetEqualOrBeforeItem(KeyType Key)
         {
-            lock (this)
-            {
-                var position = KeysInfo.Keys.BinarySearch(Key).Index;
-                if (position < 0)
-                {
-                    position *= -1;
-                    if (position == 1)
-                        throw new Exception("NotFound");
-                    else
-                        position -= 2;
-                }
-                return GetItem(position);
-            }
+            var Position = PositionOfEqualOrBefore(Key);
+            if (Position < 0)
+                throw new ArgumentOutOfRangeException(nameof(Key), Key, "No equal or previous item exists.");
+            return GetItem(Position);
         }
 
         public ValueInfo GetItem(ValueType Value)
