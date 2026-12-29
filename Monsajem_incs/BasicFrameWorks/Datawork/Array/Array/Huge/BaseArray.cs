@@ -387,17 +387,15 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                 }, arPos);
             }
 
-            var Values = new ArrayType[Ar_Len];
+            // A segment needs capacity to grow up to its configured split
+            // threshold. Larger incoming ranges are stored as-is and split by
+            // Optimization immediately afterwards.
+            var SegmentCapacity = Math.Max(MinCount, Ar_Len);
+            var Values = new ArrayType[SegmentCapacity];
             System.Array.Copy(Ar, Ar_From, Values, 0, Ar_Len);
-
-            // Every segment must use the configured inner implementation.
-            // Using a FixedSize array sized to the current data length leaves
-            // no room for positional inserts after later splits.
-            var Segment = MakeInner();
-            Segment.Insert(Values);
             var Instance = new ArrayInstance()
             {
-                ar = Segment,
+                ar = new FixedSize.Array<ArrayType>(Values, Ar_Len),
                 FromPos = From
             };
 
