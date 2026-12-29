@@ -425,6 +425,8 @@ namespace Monsajem_Incs.Collection.Array
 
         public static void shiftEnd<t>(t[] ar, int From, int To, int Len)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
             if (Len == 0)
                 return;
             ValidateShiftRange(ar, From, To, Len);
@@ -432,6 +434,8 @@ namespace Monsajem_Incs.Collection.Array
         }
         public static void shiftBegin<t>(t[] ar, int From, int To, int Len)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
             if (Len == 0)
                 return;
             ValidateShiftRange(ar, From, To, Len);
@@ -440,6 +444,8 @@ namespace Monsajem_Incs.Collection.Array
 
         public static void shiftRollEnd<t>(t[] ar, int From, int To, int Len)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
             if (Len == 0)
                 return;
             var Roll = shiftExtraEnd(ar, From, To, Len);
@@ -448,6 +454,8 @@ namespace Monsajem_Incs.Collection.Array
         }
         public static void shiftRollBegin<t>(t[] ar, int From, int To, int Len)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
             if (Len == 0)
                 return;
             var Roll = shiftExtraBegin(ar, From, To, Len);
@@ -457,6 +465,8 @@ namespace Monsajem_Incs.Collection.Array
 
         public static t[] shiftExtraEnd<t>(t[] ar, int From, int To, int Len)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
             if (Len == 0)
                 return System.Array.Empty<t>();
             ValidateShiftRange(ar, From, To, Len);
@@ -468,6 +478,8 @@ namespace Monsajem_Incs.Collection.Array
         }
         public static t[] shiftExtraBegin<t>(t[] ar, int From, int To, int Len)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
             if (Len == 0)
                 return System.Array.Empty<t>();
             ValidateShiftRange(ar, From, To, Len);
