@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using static Monsajem_Incs.Database.Base.Runer;
 using static System.Runtime.Serialization.FormatterServices;
 
@@ -45,6 +46,10 @@ namespace Monsajem_Incs.Database.Base
 
         private ValueType I_Update(KeyType OldKey, Func<ValueType, ValueType> NewValueMaker)
         {
+            if (KeyPos != 0)
+                throw new NotSupportedException(
+                    "Secondary key indexes are read-only. Update records through the primary table.");
+
             lock (this)
             {
                 using (Run.UseBlock())
@@ -134,13 +139,13 @@ namespace Monsajem_Incs.Database.Base
 
         public void Update(Action<ValueType> NewValueCreator)
         {
-            foreach (var OldKey in KeysInfo.Keys)
+            foreach (var OldKey in KeysInfo.Keys.ToArray())
                 _ = I_Update(OldKey, (c) => { NewValueCreator(c); return c; });
         }
 
         public void Update(Table<ValueType, KeyType> Values, Action<ValueType> NewValueCreator)
         {
-            foreach (var Key in Values.KeysInfo.Keys)
+            foreach (var Key in Values.KeysInfo.Keys.ToArray())
             {
                 _ = I_Update(Key, (c) => { NewValueCreator(c); return c; });
             }

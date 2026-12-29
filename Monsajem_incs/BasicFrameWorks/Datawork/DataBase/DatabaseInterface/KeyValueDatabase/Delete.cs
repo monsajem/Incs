@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using static Monsajem_Incs.Database.Base.Runer;
 using static System.Runtime.Serialization.FormatterServices;
 namespace Monsajem_Incs.Database.Base
@@ -28,6 +29,11 @@ namespace Monsajem_Incs.Database.Base
 
         private void IDelete(ValueType Value, KeyType Key, int Pos)
         {
+            if (KeyPos != 0 &&
+                this is not PartOfTable<ValueType, KeyType>)
+                throw new NotSupportedException(
+                    "Secondary key indexes are read-only. Delete records through the primary table.");
+
             lock (this)
             {
                 using (Run.UseBlock())
@@ -74,19 +80,19 @@ namespace Monsajem_Incs.Database.Base
 
         public void Delete(Table<ValueType, KeyType> Values)
         {
-            foreach (var Value in Values)
-                Delete(GetKey(Value.Value));
+            foreach (var Key in Values.KeysInfo.Keys.ToArray())
+                Delete(Key);
         }
 
         public void Delete(IEnumerable<ValueType> Values)
         {
-            foreach (var Value in Values)
+            foreach (var Value in Values.ToArray())
                 Delete(GetKey(Value));
         }
 
         public void Delete(IEnumerable<KeyType> Keys)
         {
-            foreach (var Key in Keys)
+            foreach (var Key in Keys.ToArray())
                 Delete(Key);
         }
 
@@ -94,13 +100,13 @@ namespace Monsajem_Incs.Database.Base
         {
             if (Action == null)
             {
-                foreach (var Key in KeysInfo.Keys)
+                foreach (var Key in KeysInfo.Keys.ToArray())
                     Delete(Key);
             }
             else
             {
 
-                foreach (var Key in KeysInfo.Keys)
+                foreach (var Key in KeysInfo.Keys.ToArray())
                 {
                     var Info = GetItem(Key);
                     IDelete(Info.Value, Key, Info.Pos);

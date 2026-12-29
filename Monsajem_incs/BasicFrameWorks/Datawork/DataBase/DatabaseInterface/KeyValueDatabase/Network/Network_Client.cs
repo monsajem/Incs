@@ -16,6 +16,8 @@ namespace Monsajem_Incs.Database.Base
             public int StartPos;
             public int ServerItemsCount;
             public int EndPos;
+            private readonly Action<ValueType> MakeingUpdate;
+            private readonly Action<KeyType> Deleted;
 
             public IRemoteUpdateReciver(
                 IAsyncOprations Client,
@@ -23,10 +25,14 @@ namespace Monsajem_Incs.Database.Base
                 UpdateAble<KeyType>[] UpdateCodes,
                 Func<KeyType, Task<ValueType>> GetItem,
                 bool IsPartOfTable,
-                int ServerItemsCount) :
+                int ServerItemsCount,
+                Action<ValueType> MakeingUpdate,
+                Action<KeyType> Deleted) :
                 base(Client, Table, UpdateCodes, GetItem, IsPartOfTable)
             {
                 this.ServerItemsCount = ServerItemsCount;
+                this.MakeingUpdate = MakeingUpdate;
+                this.Deleted = Deleted;
                 EndPos = Math.Min(Table.UpdateAble.UpdateCodes.Length, ServerItemsCount) - 1;
 
                 UpdateFromPosToUpCode = async (Pos, ClientUpCode) =>
@@ -83,10 +89,16 @@ namespace Monsajem_Incs.Database.Base
                     _ = ShouldDelete.BinaryDelete(Key);
             }
 
+            private void AddShouldDelete(KeyType Key)
+            {
+                if (ShouldDelete.BinarySearch(Key).Index < 0)
+                    _ = ShouldDelete.BinaryInsert(Key);
+            }
+
             private void Removed(KeyType Key)
             {
                 Table.UpdateAble.DeleteDontUpdate(Key);
-                _ = ShouldDelete.BinaryInsert(Key);
+                AddShouldDelete(Key);
             }
 
             private async Task UpdateNextItems()
@@ -129,12 +141,11 @@ namespace Monsajem_Incs.Database.Base
                 for (int i = 0; i < Len; i++)
                 {
                     var Value = await Client.GetData<ValueType>();
+                    MakeingUpdate?.Invoke(Value);
                     var Key = Table.GetKey(Value);
-                    var Update = new UpdateAble<KeyType>()
-                    { Key = Key, UpdateCode = ServerUpCodes[i] };
                     _ = Table.UpdateOrInsert(Key, (c) =>
                     {
-                        Table.MoveRelations(c, Value);
+                        Table.MoveRelations?.Invoke(c, Value);
                         return Value;
                     });
                     if (IsPartOfTable)
@@ -182,7 +193,7 @@ namespace Monsajem_Incs.Database.Base
                     if (MyUpCode.UpdateCode < UpdateCode)
                     {
                         Table.UpdateAble.DeleteDontUpdate(MyUpCode.Key);
-                        ShouldDelete.Insert(MyUpCode.Key);
+                        AddShouldDelete(MyUpCode.Key);
                     }
                     else
                         return;
@@ -195,7 +206,7 @@ namespace Monsajem_Incs.Database.Base
                 {
                     var MyUpCode = Table.UpdateAble.UpdateCodes[Pos];
                     Table.UpdateAble.DeleteDontUpdate(MyUpCode.Key);
-                    ShouldDelete.Insert(MyUpCode.Key);
+                    AddShouldDelete(MyUpCode.Key);
                 }
             }
 
@@ -205,7 +216,7 @@ namespace Monsajem_Incs.Database.Base
                 {
                     // Reconcile the current local keys against the full server snapshot.
                     for (int i = 0; i < Table.UpdateAble.UpdateCodes.Length; i++)
-                        _ = ShouldDelete.BinaryInsert(Table.UpdateAble.UpdateCodes[i].Key);
+                        AddShouldDelete(Table.UpdateAble.UpdateCodes[i].Key);
 
                     Table.UpdateAble.Clear();
                     StartPos = 0;
@@ -234,21 +245,30 @@ namespace Monsajem_Incs.Database.Base
                     DeleteItemsFrom(ServerItemsCount);
 
                 if (IsPartOfTable)
-                    foreach (var Delete in ShouldDelete)
+                {
+                    foreach (var Delete in ShouldDelete.ToArray())
                     {
-                        if (await IsExistAtParent(Delete))
+                        if (await IsExistAtParent(Delete) ||
+                            PartTable.Parent is PartOfTable<ValueType, KeyType>)
                             PartTable.Ignore(Delete);
                         else
-                            PartTable.Delete(Delete);
+                            PartTable.DeleteUnderlyingRecord(Delete);
+                        Deleted?.Invoke(Delete);
                     }
+                }
                 else
-                    foreach (var Delete in ShouldDelete)
+                {
+                    foreach (var Delete in ShouldDelete.ToArray())
+                    {
                         Table.Delete(Delete);
+                        Deleted?.Invoke(Delete);
+                    }
+                }
 
                 Table.UpdateAble.UpdateCode.Save(ServerLastUpCode);
 
                 if (IsPartOfTable)
-                    PartTable.SaveToParent();
+                    PartTable.SaveToParent?.Invoke();
 #if DEBUG_UpdateAble
                 await Debuger();
 #endif
@@ -263,9 +283,15 @@ namespace Monsajem_Incs.Database.Base
             bool IsPartOfTable)
             where KeyType : IComparable<KeyType>
         {
-            Table._UpdateAble ??= new UpdateAbles<KeyType>(
-                                            Table.BasicActions.UpdateCode,
-                                            Table.BasicActions.Items.Select((c) => (Table.GetKey(c.Value), c.UpdateCode)));
+            if (Table.UpdateAble == null)
+                throw new InvalidOperationException(
+                    "GetUpdate requires update tracking to be enabled on the table.");
+
+            if (IsPartOfTable &&
+                ((PartOfTable<ValueType, KeyType>)Table).Parent.UpdateAble == null)
+                throw new InvalidOperationException(
+                    "GetUpdate on a PartOfTable also requires update tracking on its parent table.");
+
             var Result = false;
 
             _ = await Client.SendData(Table.UpdateAble.UpdateCode.Value);//1
@@ -274,9 +300,11 @@ namespace Monsajem_Incs.Database.Base
             {
                 var ServerItemsCount = await Client.GetData<int>();//3
                 var Remote = new IRemoteUpdateReciver<ValueType, KeyType>(
-                                    Client, Table, null, null, IsPartOfTable, ServerItemsCount);
+                                    Client, Table, null, null, IsPartOfTable,
+                                    ServerItemsCount, MakeingUpdate, Deleted);
                 await Client.Remote(Remote,
                 async (Remote) => await Remote.MakeUpdate(LastUpdateCode));
+                Result = true;
             }
             return Result;
         }
