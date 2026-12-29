@@ -15,36 +15,62 @@ namespace Monsajem_Incs.Collection.Array
             this System.Array array,
             Action<int[]> action)
         {
+            if (array == null)
+                throw new ArgumentNullException(nameof(array));
+            if (action == null)
+                throw new ArgumentNullException(nameof(action));
+
             var Rank = array.Rank;
             var Ends = new int[Rank];
             for (int i = 0; i < Rank; i++)
-            {
                 Ends[i] = array.GetUpperBound(i) + 1;
-            }
             array.ForEach(Ends, action);
         }
+
+        // Ends contains exclusive upper bounds expressed in the array's
+        // actual index space. Non-zero lower bounds are supported.
         public static void ForEach(
             this System.Array array,
             int[] Ends,
             Action<int[]> action)
         {
-            var Rank = Ends.Length;
-            var Currents = new int[Rank];
+            if (array == null)
+                throw new ArgumentNullException(nameof(array));
+            if (Ends == null)
+                throw new ArgumentNullException(nameof(Ends));
+            if (action == null)
+                throw new ArgumentNullException(nameof(action));
 
-            while (Currents[Currents.Length - 1] < Ends[Ends.Length - 1])
+            var Rank = array.Rank;
+            if (Ends.Length != Rank)
+                throw new ArgumentException("The number of ends must match the array rank.", nameof(Ends));
+
+            var Starts = new int[Rank];
+            var Currents = new int[Rank];
+            for (int i = 0; i < Rank; i++)
             {
-                for (Currents[0] = 0; Currents[0] < Ends[0]; Currents[0]++)
+                Starts[i] = array.GetLowerBound(i);
+                Currents[i] = Starts[i];
+                if (Currents[i] >= Ends[i])
+                    return;
+            }
+
+            while (true)
+            {
+                action(Currents);
+
+                var Dimension = 0;
+                while (Dimension < Rank)
                 {
-                    action(Currents);
+                    Currents[Dimension]++;
+                    if (Currents[Dimension] < Ends[Dimension])
+                        break;
+                    Currents[Dimension] = Starts[Dimension];
+                    Dimension++;
                 }
-                for (int i = 1; i < Rank; i++)
-                {
-                    if (Currents[i] < Ends[i])
-                    {
-                        Currents[i]++;
-                        Currents[i - 1] = 0;
-                    }
-                }
+
+                if (Dimension == Rank)
+                    return;
             }
         }
 
@@ -68,19 +94,16 @@ namespace Monsajem_Incs.Collection.Array
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (from < 0 || from > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(from));
+            from = Math.Clamp(from, 0, ar.Length);
             System.Array.Resize(ref ar, from);
         }
         public static void DeleteFromTo<t>(ref t[] ar, int from, int To)
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (from < 0 || from > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(from));
-            if (To < from - 1 || To >= ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(To));
-            if (To == from - 1)
+            from = Math.Clamp(from, 0, ar.Length);
+            To = Math.Clamp(To, -1, ar.Length - 1);
+            if (To < from)
                 return;
 
             var Count = To - from + 1;
@@ -91,8 +114,7 @@ namespace Monsajem_Incs.Collection.Array
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (To < -1 || To >= ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(To));
+            To = Math.Clamp(To, -1, ar.Length - 1);
             if (To == -1)
                 return;
 
@@ -102,6 +124,10 @@ namespace Monsajem_Incs.Collection.Array
 
         public static t Pop<t>(ref t[] ar)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (ar.Length == 0)
+                return default;
             var Item = ar[ar.Length - 1];
             System.Array.Resize(ref ar, ar.Length - 1);
             return Item;
@@ -122,15 +148,12 @@ namespace Monsajem_Incs.Collection.Array
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (From < 0 || From > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(From));
-            if (To < From - 1 || To >= ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(To));
-
-            var Result = From <= To
-                ? ar.From(From).To(To - From)
+            var Start = Math.Clamp(From, 0, ar.Length);
+            var End = Math.Clamp(To, -1, ar.Length - 1);
+            var Result = Start <= End
+                ? ar.From(Start).To(End - Start)
                 : System.Array.Empty<t>();
-            DeleteFromTo(ref ar, From, To);
+            DeleteFromTo(ref ar, Start, End);
             return Result;
         }
 
@@ -313,6 +336,8 @@ namespace Monsajem_Incs.Collection.Array
                 throw new ArgumentNullException(nameof(ar));
             if (Values == null)
                 throw new ArgumentNullException(nameof(Values));
+            if (Values.Length == 0)
+                return;
             if (From < 0 || From > ar.Length)
                 throw new ArgumentOutOfRangeException(nameof(From));
 
@@ -327,10 +352,13 @@ namespace Monsajem_Incs.Collection.Array
                 throw new ArgumentNullException(nameof(ar));
             if (Values == null)
                 throw new ArgumentNullException(nameof(Values));
+
+            var Snapshot = Values.ToArray();
+            if (Snapshot.Length == 0)
+                return;
             if (From < 0 || From > ar.Length)
                 throw new ArgumentOutOfRangeException(nameof(From));
 
-            var Snapshot = Values.ToArray();
             var ArLen = ar.Length;
             System.Array.Resize(ref ar, checked(ar.Length + Snapshot.Length));
             System.Array.Copy(ar, From, ar, From + Snapshot.Length, ArLen - From);
@@ -397,23 +425,31 @@ namespace Monsajem_Incs.Collection.Array
 
         public static void shiftEnd<t>(t[] ar, int From, int To, int Len)
         {
+            if (Len == 0)
+                return;
             ValidateShiftRange(ar, From, To, Len);
             System.Array.Copy(ar, From, ar, From + Len, To - From + 1 - Len);
         }
         public static void shiftBegin<t>(t[] ar, int From, int To, int Len)
         {
+            if (Len == 0)
+                return;
             ValidateShiftRange(ar, From, To, Len);
             System.Array.Copy(ar, From + Len, ar, From, To - From + 1 - Len);
         }
 
         public static void shiftRollEnd<t>(t[] ar, int From, int To, int Len)
         {
+            if (Len == 0)
+                return;
             var Roll = shiftExtraEnd(ar, From, To, Len);
             _ = To + 1 - Len;
             System.Array.Copy(Roll, 0, ar, From, Len);
         }
         public static void shiftRollBegin<t>(t[] ar, int From, int To, int Len)
         {
+            if (Len == 0)
+                return;
             var Roll = shiftExtraBegin(ar, From, To, Len);
             To = To + 1 - Len;
             System.Array.Copy(Roll, 0, ar, To, Len);
@@ -421,6 +457,8 @@ namespace Monsajem_Incs.Collection.Array
 
         public static t[] shiftExtraEnd<t>(t[] ar, int From, int To, int Len)
         {
+            if (Len == 0)
+                return System.Array.Empty<t>();
             ValidateShiftRange(ar, From, To, Len);
             var Roll = new t[Len];
             To = To + 1 - Len;
@@ -430,6 +468,8 @@ namespace Monsajem_Incs.Collection.Array
         }
         public static t[] shiftExtraBegin<t>(t[] ar, int From, int To, int Len)
         {
+            if (Len == 0)
+                return System.Array.Empty<t>();
             ValidateShiftRange(ar, From, To, Len);
             var Roll = new t[Len];
             To = To + 1 - Len;
