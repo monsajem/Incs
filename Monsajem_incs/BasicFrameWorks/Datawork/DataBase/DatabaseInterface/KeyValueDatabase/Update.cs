@@ -46,6 +46,10 @@ namespace Monsajem_Incs.Database.Base
 
         private ValueType I_Update(KeyType OldKey, Func<ValueType, ValueType> NewValueMaker)
         {
+            if (KeyPos != 0)
+                throw new NotSupportedException(
+                    "Secondary key indexes are read-only. Update records through the primary table.");
+
             lock (this)
             {
                 using (Run.UseBlock())
