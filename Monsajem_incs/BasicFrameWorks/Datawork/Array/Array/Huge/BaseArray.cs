@@ -138,7 +138,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
         {
             var OldAr = ar[Pos];
 
-            Base.IArray<ArrayType> MergeSegments(ArrayInstance First, ArrayInstance Second)
+            Array.Base.IArray<ArrayType> MergeSegments(ArrayInstance First, ArrayInstance Second)
             {
                 // A segment may be a FixedSize array created by an earlier split
                 // and may not have spare capacity. Rebuild the merged segment
