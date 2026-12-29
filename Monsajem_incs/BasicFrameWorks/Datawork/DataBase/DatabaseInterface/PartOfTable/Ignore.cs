@@ -95,6 +95,10 @@ namespace Monsajem_Incs.Database.Base
                     "Key is not a member of this PartOfTable.");
 
             var Underlying = GetUnderlyingTable();
+            if (Underlying.KeyPosition != 0)
+                throw new NotSupportedException(
+                    "Deleting an underlying record through a secondary-key PartOfTable is not supported. Use the primary-key table.");
+
             if (Underlying.IsExist(Key))
                 Underlying.Delete(Key);
             else
