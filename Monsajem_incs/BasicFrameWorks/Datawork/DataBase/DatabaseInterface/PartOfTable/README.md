@@ -13,7 +13,7 @@ Use it for filtered subsets, relation collections, partial synchronization, or w
     Console.WriteLine(selectedProducts.Length);
     var first = selectedProducts[0].Value;
 
-The supplied keys must already exist in the parent table. Use GetElseItems to create the complementary view excluding a supplied set of keys.
+The supplied keys must already exist in the parent table. They are normalized into sorted order, and duplicates are rejected. `PartOfTable` views must be created from a primary-key table; secondary indexes do not provide a unique record identity for subset membership. Use GetElseItems to create the complementary view excluding a supplied set of keys.
 
 ## Add or remove membership
 
