@@ -23,10 +23,13 @@ namespace Monsajem_Incs.Database.Base
             lock (this)
             {
                 var Position = KeysInfo.Keys.BinarySearch(Key).Index;
-                if (Position >= 0)
-                    return Position;
+                if (Position < 0)
+                    Position = ~Position;
+                else
+                    while (Position > 0 &&
+                           KeysInfo.Keys[Position - 1].CompareTo(Key) == 0)
+                        Position--;
 
-                Position = ~Position;
                 return Position < KeysInfo.Keys.Length ? Position : -1;
             }
         }
@@ -38,7 +41,15 @@ namespace Monsajem_Incs.Database.Base
             lock (this)
             {
                 var Position = KeysInfo.Keys.BinarySearch(Key).Index;
-                Position = Position >= 0 ? Position + 1 : ~Position;
+                if (Position < 0)
+                    Position = ~Position;
+                else
+                {
+                    while (Position < KeysInfo.Keys.Length &&
+                           KeysInfo.Keys[Position].CompareTo(Key) == 0)
+                        Position++;
+                }
+
                 return Position < KeysInfo.Keys.Length ? Position : -1;
             }
         }
@@ -50,11 +61,17 @@ namespace Monsajem_Incs.Database.Base
             lock (this)
             {
                 var Position = KeysInfo.Keys.BinarySearch(Key).Index;
-                if (Position >= 0)
-                    return Position;
+                if (Position < 0)
+                {
+                    Position = ~Position;
+                    return Position > 0 ? Position - 1 : -1;
+                }
 
-                Position = ~Position;
-                return Position > 0 ? Position - 1 : -1;
+                while (Position + 1 < KeysInfo.Keys.Length &&
+                       KeysInfo.Keys[Position + 1].CompareTo(Key) == 0)
+                    Position++;
+
+                return Position;
             }
         }
 
