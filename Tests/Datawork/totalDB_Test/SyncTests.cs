@@ -49,10 +49,13 @@ internal static class SyncTests
         Check.Equal("changed-a", target.GetItem("a").Value.Name);
         Check.Equal("new-c", target.GetItem("c").Value.Name);
 
-        // PartOfTable synchronization carries membership changes without
-        // deleting the underlying parent record.
-        var sourcePart = source.GetItems(new[] { "a", "c" });
+        // A new PartOfTable has its own update counter. Add members through
+        // Accept so this view emits an initial membership delta on the wire.
+        var sourcePart = source.GetItems(Array.Empty<string>());
+        sourcePart.Accept("a");
+        sourcePart.Accept("c");
         var targetPart = target.GetItems(Array.Empty<string>());
+
         pipe = CreatePipe();
         send = pipe.Sender.SendUpdate(sourcePart);
         receive = pipe.Receiver.GetUpdate(targetPart);

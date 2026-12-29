@@ -79,6 +79,6 @@ internal static class QueryableTests
         var secondary = table.MakeKey(row => row.Rank);
         Check.Throws<NotSupportedException>(() => secondary.AsQueryable());
         Check.Throws<NotSupportedException>(() => secondary.AsValueQueryable());
-        Check.Throws<NotSupportedException>(() => secondary.AsQueryable(row => row.Id));
+        Check.Throws<NotSupportedException>(() => secondary.AsQueryable(row => row.Rank));
     }
 }
