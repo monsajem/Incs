@@ -444,7 +444,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IArray<ArrayType> PopFromTo(int From, int To)
         {
-            var Result = this.From(From).To(To);
+            var Result = this.From(From).To(To - From);
             DeleteFromTo(From, To);
             return Result;
         }

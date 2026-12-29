@@ -1,0 +1,406 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Monsajem_Incs.Collection.Array.Base;
+
+using CoreArray = Monsajem_Incs.Collection.Array.Base.IArray<int>;
+using DelegateArray = Monsajem_Incs.Collection.Array.Base.DynamicArray<int>;
+using TreeArray = Monsajem_Incs.Collection.Array.TreeBased.Array<int>;
+using DynamicSizeArray = Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize.Array<int>;
+using FixedSizeArray = Monsajem_Incs.Collection.Array.ArrayBased.FixedSize.Array<int>;
+using HugeArray = Monsajem_Incs.Collection.Array.ArrayBased.Hyper.Array<int>;
+using HugeArrayDefault = Monsajem_Incs.Collection.Array.ArrayBased.Hyper.ArrayHuge<int>;
+
+internal static class Program
+{
+    private static int _assertions;
+
+    private static readonly (string Name, Func<CoreArray> Create)[] Implementations =
+    {
+        ("Base.DynamicArray<T>", CreateDelegateArray),
+        ("TreeBased.Array<T>", () => new TreeArray()),
+        ("ArrayBased.DynamicSize.Array<T>", () => new DynamicSizeArray(4)),
+        ("ArrayBased.FixedSize.Array<T>", () => new FixedSizeArray(512)),
+        ("ArrayBased.Hyper.Array<T>", () => new HugeArray(16, 4, 2)),
+        ("ArrayBased.Hyper.ArrayHuge<T>", () => new HugeArrayDefault())
+    };
+
+    private static int Main()
+    {
+        try
+        {
+            foreach (var implementation in Implementations)
+            {
+                Console.WriteLine($"[RUN] {implementation.Name}");
+
+                RunCoreOperations(implementation.Create);
+                RunShiftOperations(implementation.Create);
+                RunBinaryOperations(implementation.Create);
+                RunPointerOperations(implementation.Create);
+                RunQueryableOperations(implementation.Create);
+                RunRandomizedOperations(implementation.Create);
+
+                Console.WriteLine($"[PASS] {implementation.Name}");
+            }
+
+            RunFixedSizeCapacityGuard();
+
+            Console.WriteLine($"All array-core tests passed. Assertions: {_assertions}.");
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine("[FAIL] Array-core tests failed.");
+            Console.Error.WriteLine(exception);
+            return 1;
+        }
+    }
+
+    private static CoreArray CreateDelegateArray()
+    {
+        var storage = new List<int>();
+        var array = new DelegateArray();
+
+        array._GetItem = position => storage[position];
+        array._SetItem = (position, value) => storage[position] = value;
+        array._insert = (value, position) =>
+        {
+            storage.Insert(position, value);
+            array.Length = storage.Count;
+        };
+        array._DeleteByPosition = position =>
+        {
+            storage.RemoveAt(position);
+            array.Length = storage.Count;
+        };
+        array.MakeSameNew = CreateDelegateArray;
+
+        return array;
+    }
+
+    private static CoreArray CreateWithValues(Func<CoreArray> create, params int[] values)
+    {
+        var array = create();
+        array.Insert(values);
+        return array;
+    }
+
+    private static void RunCoreOperations(Func<CoreArray> create)
+    {
+        var array = create();
+        Check(array.Length == 0, "A new array must be empty.");
+        Check(array.ElementType == typeof(int), "ElementType must describe the array element type.");
+        AssertSequence(array, Array.Empty<int>(), "Empty array");
+
+        array.Insert(new[] { 1, 3, 5, 7, 9 });
+        array.Insert(2, 1);
+        array.Insert(11);
+        array[3] = 4;
+
+        var expected = new[] { 1, 2, 3, 4, 7, 9, 11 };
+        AssertSequence(array, expected, "Insert, append and indexer");
+
+        var copy = array.Copy();
+        AssertSequence(copy, expected, "Copy");
+        copy[0] = 100;
+        Check(array[0] == 1, "Copy must not share mutable element storage with its source.");
+
+        AssertSequence(array.From(2), new[] { 3, 4, 7, 9, 11 }, "From");
+        AssertSequence(array.To(3), new[] { 1, 2, 3, 4 }, "To");
+        AssertSequence(array.FromTo(2, 4), new[] { 3, 4, 7 }, "FromTo");
+        AssertSequence(array.First(3), new[] { 1, 2, 3 }, "First range");
+        AssertSequence(array.Last(2), new[] { 9, 11 }, "Last range");
+
+        Check(array.First().Value == 1, "First() must return the first item.");
+        Check(array.First(value => value > 4).Value == 7, "First(predicate) must return the first matching item.");
+        Check(array.Last().Value == 11, "Last() must return the last item.");
+        Check(array.Last(value => value < 11).Value == 9, "Last(predicate) must return the last matching item.");
+
+        var mapped = array.Browse(value => value * 10);
+        AssertSequence(mapped, new[] { 10, 20, 30, 40, 70, 90, 110 }, "Browse selector");
+
+        var filtered = array.Browse((Func<int, bool>)(value => value % 2 == 1));
+        AssertSequence(filtered, new[] { 1, 3, 7, 9, 11 }, "Browse predicate");
+        Check(array.Count(value => value >= 7) == 3, "Count(predicate) must count matching values.");
+
+        var sum = 0;
+        array.Browse((Action<int>)(value => sum += value));
+        Check(sum == 37, "Browse(visitor) must visit every value exactly once.");
+
+        var copiedToClr = new int[7];
+        array.CopyTo(1, copiedToClr, 2, 3);
+        AssertSequence(copiedToClr, new[] { 0, 0, 2, 3, 4, 0, 0 }, "CopyTo CLR array");
+
+        var copyDestination = create();
+        copyDestination.Insert(Enumerable.Repeat(-1, 7).ToArray());
+        array.CopyTo(1, copyDestination, 2, 3);
+        AssertSequence(copyDestination, new[] { -1, -1, 2, 3, 4, -1, -1 }, "CopyTo another IArray");
+
+        var copyFromTarget = CreateWithValues(create, 0, 0, 0, 0);
+        copyFromTarget.CopyFrom(1, new[] { 10, 11, 12, 13 }, 1, 2);
+        AssertSequence(copyFromTarget, new[] { 0, 11, 12, 0 }, "CopyFrom CLR array");
+
+        var source = new DynamicSizeArray(4);
+        source.Insert(new[] { 10, 20, 30, 40 });
+        var insertionTarget = CreateWithValues(create, 1, 2, 3, 4);
+        insertionTarget.Insert(2, source, 1, 2);
+        AssertSequence(insertionTarget, new[] { 1, 2, 20, 30, 3, 4 }, "Insert IArray range");
+
+        var enumerableTarget = CreateWithValues(create, 1, 4);
+        enumerableTarget.Insert(1, (IEnumerable<int>)new List<int> { 2, 3 });
+        AssertSequence(enumerableTarget, new[] { 1, 2, 3, 4 }, "Insert IEnumerable at position");
+
+        var arrayRangeTarget = CreateWithValues(create, 1, 4);
+        arrayRangeTarget.Insert(1, new[] { 2, 3 });
+        AssertSequence(arrayRangeTarget, new[] { 1, 2, 3, 4 }, "Insert CLR array at position");
+
+        var dropped = array.Copy();
+        dropped.DropFromInsertTo(1, 4);
+        AssertSequence(dropped, new[] { 1, 3, 4, 7, 2, 9, 11 }, "DropFromInsertTo");
+
+        var popped = array.Copy();
+        Check(popped.Pop(1) == 2, "Pop(position) must return the removed item.");
+        AssertSequence(popped, new[] { 1, 3, 4, 7, 9, 11 }, "Pop(position)");
+        Check(popped.Pop() == 11, "Pop() must return the last item.");
+        AssertSequence(popped, new[] { 1, 3, 4, 7, 9 }, "Pop()");
+
+        var poppedRange = array.Copy();
+        var range = poppedRange.PopFromTo(1, 3);
+        AssertSequence(range, new[] { 2, 3, 4 }, "PopFromTo returned range");
+        AssertSequence(poppedRange, new[] { 1, 7, 9, 11 }, "PopFromTo remaining values");
+
+        var poppedFrom = array.Copy();
+        AssertSequence(poppedFrom.PopFrom(4), new[] { 7, 9, 11 }, "PopFrom returned range");
+        AssertSequence(poppedFrom, new[] { 1, 2, 3, 4 }, "PopFrom remaining values");
+
+        var poppedTo = array.Copy();
+        AssertSequence(poppedTo.PopTo(2), new[] { 1, 2, 3 }, "PopTo returned range");
+        AssertSequence(poppedTo, new[] { 4, 7, 9, 11 }, "PopTo remaining values");
+
+        var deleted = array.Copy();
+        deleted.DeleteByPosition(2);
+        AssertSequence(deleted, new[] { 1, 2, 4, 7, 9, 11 }, "DeleteByPosition");
+        deleted.DeleteFromTo(1, 2);
+        AssertSequence(deleted, new[] { 1, 9, 11 }, "DeleteFromTo");
+        deleted.DeleteTo(0);
+        AssertSequence(deleted, new[] { 9, 11 }, "DeleteTo");
+        deleted.DeleteFrom(1);
+        AssertSequence(deleted, new[] { 9 }, "DeleteFrom");
+        deleted.Clear();
+        AssertSequence(deleted, Array.Empty<int>(), "Clear");
+    }
+
+    private static void RunShiftOperations(Func<CoreArray> create)
+    {
+        var shiftedEnd = CreateWithValues(create, 0, 1, 2, 3, 4, 5);
+        shiftedEnd.shiftEnd(1, 5, 2);
+        AssertSequence(shiftedEnd, new[] { 0, 1, 2, 1, 2, 3 }, "shiftEnd");
+
+        var shiftedBegin = CreateWithValues(create, 0, 1, 2, 3, 4, 5);
+        shiftedBegin.shiftBegin(1, 5, 2);
+        AssertSequence(shiftedBegin, new[] { 0, 3, 4, 5, 4, 5 }, "shiftBegin");
+
+        var extraEnd = CreateWithValues(create, 0, 1, 2, 3, 4, 5);
+        AssertSequence(extraEnd.shiftExtraEnd(1, 5, 2), new[] { 4, 5 }, "shiftExtraEnd returned values");
+        AssertSequence(extraEnd, new[] { 0, 1, 2, 1, 2, 3 }, "shiftExtraEnd array");
+
+        var extraBegin = CreateWithValues(create, 0, 1, 2, 3, 4, 5);
+        AssertSequence(extraBegin.shiftExtraBegin(1, 5, 2), new[] { 1, 2 }, "shiftExtraBegin returned values");
+        AssertSequence(extraBegin, new[] { 0, 3, 4, 5, 4, 5 }, "shiftExtraBegin array");
+
+        var rolledEnd = CreateWithValues(create, 0, 1, 2, 3, 4, 5);
+        rolledEnd.shiftRollEnd(1, 5, 2);
+        AssertSequence(rolledEnd, new[] { 0, 4, 5, 1, 2, 3 }, "shiftRollEnd");
+
+        var rolledBegin = CreateWithValues(create, 0, 1, 2, 3, 4, 5);
+        rolledBegin.shiftRollBegin(1, 5, 2);
+        AssertSequence(rolledBegin, new[] { 0, 3, 4, 5, 1, 2 }, "shiftRollBegin");
+    }
+
+    private static void RunBinaryOperations(Func<CoreArray> create)
+    {
+        var sorted = CreateWithValues(create, 1, 3, 5, 7, 9);
+
+        var found = sorted.BinarySearch(5);
+        Check(found.Index == 2 && found.Value == 5, "BinarySearch must find an existing item.");
+
+        var missing = sorted.BinarySearch(4);
+        Check(missing.Index == ~2, "BinarySearch must return the bitwise-complement insertion position for a missing item.");
+
+        Check(sorted.BinaryInsert(4) == 2, "BinaryInsert must return the insertion index.");
+        AssertSequence(sorted, new[] { 1, 3, 4, 5, 7, 9 }, "BinaryInsert");
+
+        var deleted = sorted.BinaryDelete(7);
+        Check(deleted.Index == 4 && deleted.Value == 7, "BinaryDelete must return the removed item and index.");
+        AssertSequence(sorted, new[] { 1, 3, 4, 5, 9 }, "BinaryDelete");
+
+        var updated = sorted.BinaryUpdate(3, 8);
+        Check(updated.OldIndex == 1 && updated.NewIndex == 3, "BinaryUpdate must report old and new positions.");
+        AssertSequence(sorted, new[] { 1, 4, 5, 8, 9 }, "BinaryUpdate");
+
+        Check(sorted.BinaryPop(8) == 8, "BinaryPop must return the removed item.");
+        AssertSequence(sorted, new[] { 1, 4, 5, 9 }, "BinaryPop");
+
+        sorted.BinaryDelete(new[] { 1, 9 });
+        AssertSequence(sorted, new[] { 4, 5 }, "BinaryDelete(IEnumerable)");
+
+        sorted.BinaryInsert(new[] { 2, 3 });
+        AssertSequence(sorted, new[] { 2, 3, 4, 5 }, "BinaryInsert(IEnumerable)");
+    }
+
+    private static void RunPointerOperations(Func<CoreArray> create)
+    {
+        var array = CreateWithValues(create, 1, 2, 3, 4, 5);
+        var pointer = array.ToPointer();
+
+        AssertSequence(pointer, new[] { 1, 2, 3, 4, 5 }, "ToPointer");
+        AssertSequence(pointer.Reverse(), new[] { 5, 4, 3, 2, 1 }, "Pointer Reverse");
+        AssertSequence(pointer.SkipPosition(2), new[] { 1, 2, 4, 5 }, "Pointer SkipPosition");
+        AssertSequence(pointer.SkipFrom(2), new[] { 1, 2 }, "Pointer SkipFrom");
+        AssertSequence(pointer.SkipTo(1), new[] { 3, 4, 5 }, "Pointer SkipTo");
+        AssertSequence(pointer.SkipFromTo(1, 3), new[] { 1, 5 }, "Pointer SkipFromTo");
+        AssertSequence(pointer.SkipFirst(2), new[] { 3, 4, 5 }, "Pointer SkipFirst");
+        AssertSequence(pointer.SkipLast(2), new[] { 1, 2, 3 }, "Pointer SkipLast");
+        AssertSequence(pointer.From(2), new[] { 3, 4, 5 }, "Pointer From");
+        AssertSequence(pointer.To(2), new[] { 1, 2, 3 }, "Pointer To");
+        AssertSequence(pointer.FromTo(1, 3), new[] { 2, 3, 4 }, "Pointer FromTo");
+        AssertSequence(pointer.TakeFirst(3), new[] { 1, 2, 3 }, "Pointer TakeFirst");
+        AssertSequence(pointer.TakeLast(2), new[] { 4, 5 }, "Pointer TakeLast");
+
+        Check(pointer.FirstItem() == 1 && pointer.LastItem() == 5, "Pointer first and last item access must work.");
+        Check(pointer.Count(value => value % 2 == 1) == 3, "Pointer Count(predicate) must work.");
+        Check(pointer.CountFirstWhile(value => value < 3) == 2, "Pointer CountFirstWhile must work.");
+        Check(pointer.CountLastWhile(value => value > 3) == 2, "Pointer CountLastWhile must work.");
+
+        AssertSequence(pointer.TakeFirstWhile(value => value < 3), new[] { 1, 2 }, "Pointer TakeFirstWhile");
+        AssertSequence(pointer.TakeLastWhile(value => value > 3), new[] { 4, 5 }, "Pointer TakeLastWhile");
+        AssertSequence(pointer.Browse(value => value * 10), new[] { 10, 20, 30, 40, 50 }, "Pointer Browse");
+
+        var inserted = pointer.Insert(2, new[] { 8, 9 }.ToPointer());
+        AssertSequence(inserted, new[] { 1, 2, 8, 9, 3, 4, 5 }, "Pointer Insert at position");
+
+        var appended = pointer.Insert(new[] { 6, 7 }.ToPointer());
+        AssertSequence(appended, new[] { 1, 2, 3, 4, 5, 6, 7 }, "Pointer Insert at end");
+
+        var (poppedValue, remaining) = pointer.Pop(2);
+        Check(poppedValue == 3, "Pointer Pop(position) must return the selected item.");
+        AssertSequence(remaining, new[] { 1, 2, 4, 5 }, "Pointer Pop(position) result");
+
+        var (lastValue, withoutLast) = pointer.Pop();
+        Check(lastValue == 5, "Pointer Pop() must return the last item.");
+        AssertSequence(withoutLast, new[] { 1, 2, 3, 4 }, "Pointer Pop() result");
+
+        var binarySearch = pointer.BinarySearch(3);
+        Check(binarySearch.Index == 2 && binarySearch.Value == 3, "Pointer BinarySearch must find an item.");
+
+        var binaryDelete = pointer.BinaryDelete(3);
+        Check(binaryDelete.Index == 2 && binaryDelete.Value == 3, "Pointer BinaryDelete must return the removed item.");
+        AssertSequence(binaryDelete.ArrayResult, new[] { 1, 2, 4, 5 }, "Pointer BinaryDelete result");
+
+        var binaryPop = pointer.BinaryPop(4);
+        Check(binaryPop.Poped == 4, "Pointer BinaryPop must return the removed item.");
+        AssertSequence(binaryPop.ArrayResult, new[] { 1, 2, 3, 5 }, "Pointer BinaryPop result");
+    }
+
+    private static void RunQueryableOperations(Func<CoreArray> create)
+    {
+        var array = CreateWithValues(create, 1, 2, 3, 4, 7, 9, 11);
+
+        var queryResult = array.AsQueryable()
+            .Where(value => value > 2 && value < 10)
+            .Select(value => value * 2)
+            .OrderByDescending(value => value)
+            .Take(3)
+            .ToArray();
+
+        AssertSequence(queryResult, new[] { 18, 14, 8 }, "IArray AsQueryable pipeline");
+
+        var pointerResult = array.ToPointer()
+            .AsQueryable()
+            .Where(value => value > 5)
+            .ToArray();
+
+        AssertSequence(pointerResult, new[] { 7, 9, 11 }, "IPointerArray AsQueryable pipeline");
+    }
+
+    private static void RunRandomizedOperations(Func<CoreArray> create)
+    {
+        var array = create();
+        var expected = new List<int>();
+        var random = new Random(0x5EED);
+
+        for (var operation = 0; operation < 600; operation++)
+        {
+            var action = random.Next(100);
+
+            if (expected.Count == 0 || action < 45)
+            {
+                var value = random.Next(-10000, 10001);
+                var position = random.Next(expected.Count + 1);
+                array.Insert(value, position);
+                expected.Insert(position, value);
+            }
+            else if (action < 72)
+            {
+                var position = random.Next(expected.Count);
+                array.DeleteByPosition(position);
+                expected.RemoveAt(position);
+            }
+            else if (action < 91)
+            {
+                var position = random.Next(expected.Count);
+                var value = random.Next(-10000, 10001);
+                array[position] = value;
+                expected[position] = value;
+            }
+            else
+            {
+                var position = random.Next(expected.Count);
+                Check(array[position] == expected[position], "Randomized indexed read differs from the reference list.");
+            }
+
+            Check(array.Length == expected.Count, "Randomized operation produced an incorrect Length.");
+
+            if (operation % 13 == 0)
+                AssertSequence(array, expected, $"Randomized state after operation {operation}");
+        }
+
+        AssertSequence(array, expected, "Final randomized state");
+    }
+
+    private static void RunFixedSizeCapacityGuard()
+    {
+        var array = new FixedSizeArray(2);
+        array.Insert(new[] { 1, 2 });
+
+        var overflowThrown = false;
+        try
+        {
+            array.Insert(3);
+        }
+        catch (OverflowException)
+        {
+            overflowThrown = true;
+        }
+
+        Check(overflowThrown, "FixedSize.Array must reject an insertion beyond its capacity.");
+        AssertSequence(array, new[] { 1, 2 }, "FixedSize capacity guard");
+    }
+
+    private static void AssertSequence(IEnumerable<int> actual, IEnumerable<int> expected, string scenario)
+    {
+        var actualValues = actual.ToArray();
+        var expectedValues = expected.ToArray();
+
+        Check(
+            actualValues.SequenceEqual(expectedValues),
+            $"{scenario}: expected [{string.Join(", ", expectedValues)}], actual [{string.Join(", ", actualValues)}].");
+    }
+
+    private static void Check(bool condition, string message)
+    {
+        _assertions++;
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+}

@@ -195,6 +195,10 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override void Insert(int From, Array.Base.IArray<ArrayType> sourceArray, int sourceIndex, int length)
         {
+            if (sourceArray is IArray<ArrayType> ArraySource)
+                Insert(From, ArraySource, sourceIndex, length);
+            else
+                base.Insert(From, sourceArray, sourceIndex, length);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]

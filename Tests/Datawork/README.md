@@ -4,6 +4,8 @@ These tests exercise the data structures and persistence components under BasicF
 
 ## Available scenarios
 
+- ArrayCore: shared array-core regression scenarios executed against all active public array implementations, including pointer views and query support.
+
 - ArrayDb: in-memory ArrayTable insert/update/delete and relation examples.
 - ArrayExtentions: array and StreamCollection stress tests.
 - DB_Upgrade: migration from an old table model to a new one using DatabaseUpgrider.
@@ -15,6 +17,8 @@ These tests exercise the data structures and persistence components under BasicF
 - totalDB_Test: automated regression coverage for DatabaseInterface tables, secondary indexes, PartOfTable, relations, Queryable, update tracking, parallel operations and virtual-network synchronization.
 
 ## Run a scenario
+
+    dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj
 
     dotnet run --project Tests/Datawork/totalDB_Test/totalDB_Test.csproj
 
