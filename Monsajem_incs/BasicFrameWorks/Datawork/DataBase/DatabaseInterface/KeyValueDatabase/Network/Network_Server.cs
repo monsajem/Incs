@@ -46,6 +46,10 @@ namespace Monsajem_Incs.Database.Base
                 {
                     var IsPartOfTable = this.IsPartOfTable;
                     var len = MyUpCodes.Length;
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine($"[DBSYNC-S] sending {len} PartOfTable update entries");
+#endif
                     await Client.SendData(len);
                     for (int i = 0; i < len; i++)
                     {
@@ -58,13 +62,35 @@ namespace Monsajem_Incs.Database.Base
                                 throw new InvalidOperationException(
                                     $"Parent update tracking does not contain key '{MyUpCode.Key}'.");
                             await Client.SendData(ParentUpdate.UpdateCode);
+#if DEBUG
+                            Console.WriteLine($"[DBSYNC-S] entry {i}: key={MyUpCode.Key}, partCode={MyUpCode.UpdateCode}, parentCode={ParentUpdate.UpdateCode}");
+#endif
                         }
                     }
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine("[DBSYNC-S] update metadata sent; waiting for include flags");
+#endif
                     for (int i = 0; i < len; i++)
                     {
-                        if (await Client.GetData<bool>())
+                        var Include = await Client.GetData<bool>();
+#if DEBUG
+                        if (IsPartOfTable)
+                            Console.WriteLine($"[DBSYNC-S] entry {i}: include={Include}");
+#endif
+                        if (Include)
+                        {
                             await Client.SendData(await GetItem(MyUpCodes[i].Key));
+#if DEBUG
+                            if (IsPartOfTable)
+                                Console.WriteLine($"[DBSYNC-S] entry {i}: value sent");
+#endif
+                        }
                     }
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine("[DBSYNC-S] update entries completed");
+#endif
                 }
 
                 UpdateFromPosToUpCode = async (Pos, ClientUpCode) =>
