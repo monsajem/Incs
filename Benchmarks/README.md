@@ -7,7 +7,10 @@ This directory contains executable performance experiments for selected data str
 ## Projects
 
 - Datawork: array, file database, key-value database, serialization, and stream collection workloads.
+- DatabaseProviders: automated CRUD throughput measurements for each runnable database provider, with GitHub Actions reports under Results.
 - Serializer: comparison sample using BenchmarkDotNet and several external serializers.
+
+See the DatabaseProviders README for workload details and the Results folder for generated measurements.
 
 ## Run a benchmark project
 
@@ -19,7 +22,7 @@ The data-work projects in this repository target older .NET versions (many targe
 
 ## Reading the results
 
-The projects use a mix of the library's Timing helper and BenchmarkDotNet. They are not all configured with identical warm-up, iteration, memory diagnostics, or input datasets. Results from different projects are therefore not directly comparable.
+The projects use a mix of the Timing helper and BenchmarkDotNet. They are not all configured with identical warm-up, iteration, memory diagnostics, or input datasets. Results from different projects are therefore not directly comparable.
 
 Before reporting a performance result:
 1. Build in Release mode.

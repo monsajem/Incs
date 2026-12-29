@@ -1,0 +1,120 @@
+name: Database performance benchmarks
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Monsajem_incs/BasicFrameWorks/Datawork/DataBase/**'
+      - 'Benchmarks/Datawork/DatabaseProviders/**'
+      - '.github/workflows/database-performance.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'Monsajem_incs/BasicFrameWorks/Datawork/DataBase/**'
+      - 'Benchmarks/Datawork/DatabaseProviders/**'
+      - '.github/workflows/database-performance.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '30 2 * * 1'
+
+permissions:
+  contents: write
+
+jobs:
+  benchmark:
+    name: ${{ matrix.provider }} / ${{ matrix.count }} records
+    runs-on: windows-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        provider:
+          - array-table
+          - directory-table
+          - keyvalue-dirbased
+          - stream-table
+          - cdn-table
+        count:
+          - 100
+          - 1000
+          - 10000
+          - 1000000
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: 'true'
+      DB_BENCH_PROVIDER: ${{ matrix.provider }}
+      DB_BENCH_COUNT: ${{ matrix.count }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Run isolated provider benchmark
+        shell: pwsh
+        run: |
+          $output = "result-$env:DB_BENCH_PROVIDER-$env:DB_BENCH_COUNT.json"
+          dotnet run --project Benchmarks/Datawork/DatabaseProviders/DatabaseProviders.csproj --configuration Release -p:Optimize=true -- --provider $env:DB_BENCH_PROVIDER --count $env:DB_BENCH_COUNT --output $output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload case result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: database-benchmark-${{ matrix.provider }}-${{ matrix.count }}
+          path: result-${{ matrix.provider }}-${{ matrix.count }}.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  report:
+    name: Generate consolidated Markdown report
+    runs-on: ubuntu-latest
+    needs: benchmark
+    if: always()
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download individual case results
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: database-benchmark-*
+          path: benchmark-results
+          merge-multiple: true
+
+      - name: Generate Markdown report
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 Benchmarks/Datawork/DatabaseProviders/generate_report.py benchmark-results Benchmarks/Results/DataBase/latest.md
+
+      - name: Upload consolidated report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: database-performance-report
+          path: Benchmarks/Results/DataBase/latest.md
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Commit report to the current branch
+        if: github.event_name != 'pull_request' && github.ref_type == 'branch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Benchmarks/Results/DataBase/latest.md
+          if git diff --cached --quiet; then
+            echo "Benchmark report has not changed."
+          else
+            git commit -m "Update database benchmark results"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
