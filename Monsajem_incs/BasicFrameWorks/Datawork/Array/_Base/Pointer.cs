@@ -610,7 +610,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             var Place = BinarySearch(Value).Index;
             var Index = Place < 0 ? ~Place : Place;
-            return (Index, Insert(Index, Value));
+            return (Index, Insert(Value, Index));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
@@ -618,7 +618,7 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             var Place = BinarySearch(Value);
             if (Place.Index < 0)
-                return (Place.Index, Insert(~Place.Index, Value));
+                return (Place.Index, Insert(Value, ~Place.Index));
 
             Value = Place.Value;
             return (Place.Index, this);
