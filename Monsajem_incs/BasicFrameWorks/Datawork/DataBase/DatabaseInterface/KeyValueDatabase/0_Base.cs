@@ -73,6 +73,7 @@ namespace Monsajem_Incs.Database.Base
         }
 
         protected int KeyPos;
+        internal int KeyPosition => KeyPos;
 
         internal Table(BasicActions<ValueType> BasicActions,
                        Func<ValueType, KeyType> GetKey,
@@ -216,7 +217,7 @@ namespace Monsajem_Incs.Database.Base
                     {
                         KeysInfo.Keys.DeleteByPosition(OldPos);
                         KeysInfo.Keys.Insert(NewKey, NewPos);
-                        KeyChanging?.Invoke(new KeyChangeInfo()
+                        KeyChanged?.Invoke(new KeyChangeInfo()
                         {
                             NewKey = NewKey,
                             OldKey = OldKey,
@@ -308,8 +309,7 @@ namespace Monsajem_Incs.Database.Base
 
 
 
-            if (typeof(ValueType).GetInterfaces().Where((c) =>
-                c == typeof(IFactualyData)).Count() > 0)
+            if (typeof(IFactualyData).IsAssignableFrom(typeof(ValueType)))
             {
                 Events.loading += (NewValue) =>
                 {

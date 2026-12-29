@@ -30,9 +30,22 @@ namespace Monsajem_Incs.Database.Base
             private int Position = -1;
 
 
-            public ValueInfo Current => Parent.GetItem(Keys[Position]);
+            public ValueInfo Current
+            {
+                get
+                {
+                    var Occurrence = 0;
+                    for (int i = Position - 1; i >= 0; i--)
+                    {
+                        if (Keys[i].CompareTo(Keys[Position]) != 0)
+                            break;
+                        Occurrence++;
+                    }
+                    return Parent.GetItemAtKeyOccurrence(Keys[Position], Occurrence);
+                }
+            }
 
-            object IEnumerator.Current => Parent.GetItem(Keys[Position]);
+            object IEnumerator.Current => Current;
 
             public void Dispose()
             {

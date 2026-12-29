@@ -13,7 +13,7 @@ Use it for filtered subsets, relation collections, partial synchronization, or w
     Console.WriteLine(selectedProducts.Length);
     var first = selectedProducts[0].Value;
 
-The supplied keys must already exist in the parent table. Use GetElseItems to create the complementary view excluding a supplied set of keys.
+The supplied keys must already exist in the parent table. They are normalized into sorted order, and duplicates are rejected. A `PartOfTable` can also be created over a secondary index, but that index does not provide a unique record-position map; `IQueryable` materialization over a secondary-index view is therefore unsupported. Prefer the primary-key table for row-oriented operations. Use GetElseItems to create the complementary view excluding a supplied set of keys.
 
 ## Add or remove membership
 
@@ -22,7 +22,7 @@ The supplied keys must already exist in the parent table. Use GetElseItems to cr
 
 Accept checks that the key is not already in the subset and that it exists in the parent. Ignore removes the key from the subset.
 
-These operations change subset membership; they do not mean "delete the parent record". To delete a record from the parent table, call the parent table's Delete(key) method explicitly.
+These operations change subset membership; they do not mean "delete the parent record". The inherited `Delete(key)` method on a `PartOfTable` also removes only that key from the view. To delete the underlying record itself, call `selectedProducts.DeleteUnderlyingRecord(key)` (or `DeleteUnderlyingRecord()` to delete every record currently in the view).
 
 ## Work with a subset
 

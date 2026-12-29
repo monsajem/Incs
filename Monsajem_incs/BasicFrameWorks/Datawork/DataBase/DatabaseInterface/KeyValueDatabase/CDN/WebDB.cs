@@ -83,7 +83,7 @@ namespace Monsajem_Incs.Database.Base
                 var trs = db.Transaction("CDN");
                 var tbl = trs.ObjectStore("CDN");
 
-                _ = tbl.Put(Data, "Data");
+                _ = tbl.Put(Data, c);
                 await trs.Commit();
                 return Data;
             }, RLNTable, RLNKey, GetRelation, MakeingUpdate,

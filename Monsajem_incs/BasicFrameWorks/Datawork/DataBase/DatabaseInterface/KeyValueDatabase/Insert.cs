@@ -26,6 +26,10 @@ namespace Monsajem_Incs.Database.Base
     {
         public int Insert(ValueType Value)
         {
+            if (KeyPos != 0)
+                throw new NotSupportedException(
+                    "Secondary key indexes are read-only. Insert records through the primary table.");
+
             lock (this)
             {
                 using (Run.UseBlock())
