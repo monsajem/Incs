@@ -192,11 +192,13 @@ internal static class Program
         Table<BenchmarkRecord, int> table,
         int count)
     {
+        // Allocate the timer and read counters before the measured interval.
+        var stopwatch = new Stopwatch();
         var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         var gen0Before = GC.CollectionCount(0);
         var gen1Before = GC.CollectionCount(1);
         var gen2Before = GC.CollectionCount(2);
-        var stopwatch = Stopwatch.StartNew();
+        stopwatch.Start();
 
         switch (operation)
         {

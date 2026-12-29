@@ -101,6 +101,7 @@ jobs:
                 if (-not $completed) {
                   Write-Warning "$provider / $count / $operation exceeded 120 seconds. Stopping only this process."
                   & "$env:WINDIR\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
+                  $process.WaitForExit()
 
                   $timeoutResult = $null
                   if (Test-Path $output) {
