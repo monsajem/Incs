@@ -60,7 +60,7 @@ jobs:
           dotnet build $project --configuration Release --no-restore -p:Optimize=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run four isolated cases (hard limit: 120 seconds each)
+      - name: "Run four isolated cases (hard limit: 120 seconds each)"
         shell: pwsh
         run: |
           $provider = $env:DB_BENCH_PROVIDER
