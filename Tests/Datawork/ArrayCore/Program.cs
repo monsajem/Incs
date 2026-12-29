@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Monsajem_Incs.Collection.Array.Base;
+using Monsajem_Incs.Serialization;
 using ArrayUtilities = Monsajem_Incs.Collection.Array.Extentions;
 
 using CoreArray = Monsajem_Incs.Collection.Array.Base.IArray<int>;
@@ -15,6 +16,7 @@ using HugeArrayDefault = Monsajem_Incs.Collection.Array.ArrayBased.Hyper.ArrayHu
 internal static class Program
 {
     private static int _assertions;
+    private static readonly List<string> _auditFailures = new();
 
     private static readonly (string Name, Func<CoreArray> Create)[] Implementations =
     {
@@ -48,6 +50,14 @@ internal static class Program
             RunFixedSizeCapacityGuard();
             RunArrayExtensionOperations();
             RunEnumerableHelperEdgeCases();
+            RunKnownDefectAudit();
+
+            if (_auditFailures.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Array audit found {_auditFailures.Count} pending issue(s):\n - " +
+                    string.Join("\n - ", _auditFailures));
+            }
 
             Console.WriteLine($"All array-core tests passed. Assertions: {_assertions}.");
             return 0;
@@ -582,6 +592,212 @@ internal static class Program
         preallocated.Insert(new[] { 1, 2, 3 });
         AssertSequence(preallocated, new[] { 7, 8, 1, 2, 3 }, "FixedSize constructor preserves backing capacity");
         Check(preallocated.IsFull, "FixedSize IsFull must reflect backing capacity");
+    }
+
+
+    // These checks intentionally describe suspected defects that have not been
+    // triaged yet. A failure is reported but does not stop the remaining audit
+    // cases, so CI can show several independent findings in one run.
+    private static void RunKnownDefectAudit()
+    {
+        Console.WriteLine("[RUN] Additional array defect audit");
+
+        foreach (var implementation in Implementations)
+        {
+            Audit($"{implementation.Name}: indexer lower-bound validation", () =>
+            {
+                var array = CreateWithValues(implementation.Create, 10);
+                CheckThrows<ArgumentOutOfRangeException>(
+                    () => _ = array[-1],
+                    "Indexer must reject a negative index with ArgumentOutOfRangeException.");
+            });
+
+            Audit($"{implementation.Name}: indexer upper-bound validation", () =>
+            {
+                var array = CreateWithValues(implementation.Create, 10);
+                CheckThrows<ArgumentOutOfRangeException>(
+                    () => _ = array[array.Length],
+                    "Indexer must reject Length with ArgumentOutOfRangeException.");
+            });
+
+            Audit($"{implementation.Name}: Copy preserves comparer", () =>
+            {
+                var source = CreateDescendingArray(implementation.Create);
+                var copy = source.Copy();
+                Check(
+                    copy.Comparer.Compare(9, 1) < 0,
+                    "Copy must preserve the source comparer.");
+                Check(
+                    copy.BinarySearch(5).Index == 2,
+                    "BinarySearch on a copied descending array must still work.");
+            });
+
+            Audit($"{implementation.Name}: FromTo preserves comparer", () =>
+            {
+                var source = CreateDescendingArray(implementation.Create);
+                var slice = source.FromTo(1, 3);
+                Check(
+                    slice.Comparer.Compare(7, 3) < 0,
+                    "FromTo must preserve the source comparer.");
+                Check(
+                    slice.BinarySearch(5).Index == 1,
+                    "BinarySearch on a descending slice must still work.");
+            });
+
+            Audit($"{implementation.Name}: ToPointer preserves comparer", () =>
+            {
+                var source = CreateDescendingArray(implementation.Create);
+                var pointer = source.ToPointer();
+                Check(
+                    pointer.Comparer.Compare(9, 1) < 0,
+                    "ToPointer must preserve the source comparer.");
+                Check(
+                    pointer.BinarySearch(5).Index == 2,
+                    "BinarySearch on a pointer to a descending array must work.");
+            });
+
+            Audit($"{implementation.Name}: implicit IArray-to-pointer conversion preserves comparer", () =>
+            {
+                var source = CreateDescendingArray(implementation.Create);
+                IPointerArray<int> pointer = source;
+                Check(
+                    pointer.Comparer.Compare(9, 1) < 0,
+                    "Implicit pointer conversion must preserve the source comparer.");
+                Check(
+                    pointer.BinarySearch(5).Index == 2,
+                    "BinarySearch on an implicitly converted pointer must work.");
+            });
+
+            Audit($"{implementation.Name}: BinaryDelete missing-key contract", () =>
+            {
+                var array = CreateWithValues(implementation.Create, 1, 3, 5);
+                var result = array.BinaryDelete(4);
+                Check(
+                    result.Index == ~2,
+                    "BinaryDelete should return the same negative insertion index as the base implementation when the key is absent.");
+                AssertSequence(array, new[] { 1, 3, 5 }, "Missing BinaryDelete must not mutate the array");
+            });
+        }
+
+        Audit("TreeBased.Array<T>: restored serialization cache is initialized", RunTreeSerializationCacheAudit);
+
+        Audit("DynamicSize.Array<T>: Clear releases references in unused storage", () =>
+        {
+            var array = new Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize.Array<object>(4);
+            array.Insert(new object());
+            array.Clear();
+            Check(array.Length == 0, "Clear must set Length to zero.");
+            Check(
+                array.ar.All(value => value == null),
+                "Clear leaves object references in the backing array beyond Length.");
+        });
+
+        Audit("FixedSize.Array<T>: Clear releases references in unused storage", () =>
+        {
+            var array = new Monsajem_Incs.Collection.Array.ArrayBased.FixedSize.Array<object>(4);
+            array.Insert(new object());
+            array.Clear();
+            Check(array.Length == 0, "Clear must set Length to zero.");
+            Check(
+                array.ar.All(value => value == null),
+                "Clear leaves object references in the backing array beyond Length.");
+        });
+
+        Audit("DynamicSize.Array<T>: DeleteByPosition clears the vacated tail slot", () =>
+        {
+            var array = new Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize.Array<object>(4);
+            array.Insert(new object[] { new object(), new object() });
+            array.DeleteByPosition(0);
+            Check(
+                array.ar[array.Length] == null,
+                "DeleteByPosition leaves a duplicate reference in the slot just beyond Length.");
+        });
+
+        Audit("FixedSize.Array<T>: DeleteByPosition clears the vacated tail slot", () =>
+        {
+            var array = new Monsajem_Incs.Collection.Array.ArrayBased.FixedSize.Array<object>(4);
+            array.Insert(new object[] { new object(), new object() });
+            array.DeleteByPosition(0);
+            Check(
+                array.ar[array.Length] == null,
+                "DeleteByPosition leaves a duplicate reference in the slot just beyond Length.");
+        });
+
+        Audit("Array.ForEach supports non-zero lower bounds", () =>
+        {
+            var values = System.Array.CreateInstance(
+                typeof(int),
+                new[] { 2, 2 },
+                new[] { 1, 1 });
+            values.SetValue(11, new[] { 1, 1 });
+            values.SetValue(12, new[] { 1, 2 });
+            values.SetValue(21, new[] { 2, 1 });
+            values.SetValue(22, new[] { 2, 2 });
+
+            var observed = new List<string>();
+            ArrayUtilities.ForEach(values, indices =>
+            {
+                _ = values.GetValue(indices);
+                observed.Add($"{indices[0]},{indices[1]}");
+            });
+
+            Check(
+                observed.SequenceEqual(new[] { "1,1", "2,1", "1,2", "2,2" }),
+                "ForEach must visit every valid non-zero-based array index exactly once.");
+        });
+
+        Audit("Array.Pop on an empty raw array has a controlled empty-state exception", () =>
+        {
+            var empty = System.Array.Empty<int>();
+            CheckThrows<InvalidOperationException>(
+                () => ArrayUtilities.Pop(ref empty),
+                "Pop on an empty raw array must throw InvalidOperationException.");
+        });
+    }
+
+    private static CoreArray CreateDescendingArray(Func<CoreArray> create)
+    {
+        var array = create();
+        array.Comparer = Comparer<int>.Create((left, right) => right.CompareTo(left));
+        array.Insert(new[] { 9, 7, 5, 3, 1 });
+        Check(array.BinarySearch(5).Index == 2, "Audit fixture must be sorted according to its custom comparer.");
+        return array;
+    }
+
+    private static void RunTreeSerializationCacheAudit()
+    {
+        var source = new TreeArray(new[] { 1, 2, 3 });
+
+#if DEBUG
+        var serializer = (ISerializable<(TreeArray.Node, int, DynamicSizeArray)>)source;
+        var data = serializer.GetData();
+        var restored = new TreeArray();
+        ((ISerializable<(TreeArray.Node, int, DynamicSizeArray)>)restored).SetData(data);
+#else
+        var serializer = (ISerializable<(TreeArray.Node, int)>)source;
+        var data = serializer.GetData();
+        var restored = new TreeArray();
+        ((ISerializable<(TreeArray.Node, int)>)restored).SetData(data);
+#endif
+
+        Check(
+            restored[0] == 1,
+            "The first indexed read after SetData should work; the positional cache must be initialized.");
+    }
+
+    private static void Audit(string name, Action test)
+    {
+        try
+        {
+            test();
+            Console.WriteLine("[AUDIT PASS] " + name);
+        }
+        catch (Exception exception)
+        {
+            var failure = $"{name}: {exception.GetType().Name}: {exception.Message}";
+            _auditFailures.Add(failure);
+            Console.Error.WriteLine("[AUDIT FAIL] " + failure);
+        }
     }
 
     private static void AssertSequence(IEnumerable<int> actual, IEnumerable<int> expected, string scenario)
