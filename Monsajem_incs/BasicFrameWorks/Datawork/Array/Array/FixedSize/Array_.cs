@@ -19,8 +19,12 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.FixedSize
 
         public Array(ArrayType[] Ar, int Length) : base(Ar)
         {
+            if (Ar == null)
+                throw new ArgumentNullException(nameof(Ar));
+            if (Length < 0 || Length > Ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(Length));
             this.Length = Length;
-            MaxLen = Length;
+            MaxLen = Ar.Length;
         }
 
         public override object MyOptions
@@ -31,11 +35,15 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.FixedSize
 
         public override void DeleteFrom(int from)
         {
+            if (from < 0 || from > Length)
+                throw new ArgumentOutOfRangeException(nameof(from));
             Length = from;
         }
         internal override void AddLength(int Count)
         {
-            if (Length >= MaxLen)
+            if (Count < 0)
+                throw new ArgumentOutOfRangeException(nameof(Count));
+            if (Count > MaxLen - Length)
                 throw new OverflowException($"Max size is {MaxLen}!");
             Length += Count;
         }

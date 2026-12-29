@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Monsajem_Incs.Collection.Array.Base;
+using ArrayUtilities = Monsajem_Incs.Collection.Array.Extentions;
 
 using CoreArray = Monsajem_Incs.Collection.Array.Base.IArray<int>;
 using DelegateArray = Monsajem_Incs.Collection.Array.Base.DynamicArray<int>;
@@ -34,6 +35,7 @@ internal static class Program
                 Console.WriteLine($"[RUN] {implementation.Name}");
 
                 RunCoreOperations(implementation.Create);
+                RunCoreEdgeCases(implementation.Create);
                 RunShiftOperations(implementation.Create);
                 RunBinaryOperations(implementation.Create);
                 RunPointerOperations(implementation.Create);
@@ -44,6 +46,8 @@ internal static class Program
             }
 
             RunFixedSizeCapacityGuard();
+            RunArrayExtensionOperations();
+            RunEnumerableHelperEdgeCases();
 
             Console.WriteLine($"All array-core tests passed. Assertions: {_assertions}.");
             return 0;
@@ -190,6 +194,160 @@ internal static class Program
         AssertSequence(deleted, Array.Empty<int>(), "Clear");
     }
 
+    private static void RunCoreEdgeCases(Func<CoreArray> create)
+    {
+        var ranged = CreateWithValues(create, 1, 4);
+        ranged.Insert(1, (IEnumerable<int>)new[] { 10, 20, 30, 40 }, 1, 2);
+        AssertSequence(ranged, new[] { 1, 20, 30, 4 }, "Insert IEnumerable range uses zero-based source index");
+
+        var enumerations = 0;
+        IEnumerable<int> SingleUseValues()
+        {
+            enumerations++;
+            if (enumerations > 1)
+                throw new InvalidOperationException("This enumerable may only be enumerated once.");
+            yield return 7;
+            yield return 8;
+        }
+
+        var oneShot = CreateWithValues(create, 1, 4);
+        oneShot.Insert(1, SingleUseValues());
+        AssertSequence(oneShot, new[] { 1, 7, 8, 4 }, "Insert single-use IEnumerable");
+        Check(enumerations == 1, "Insert(IEnumerable) must enumerate its source exactly once.");
+
+        var selfInsert = CreateWithValues(create, 1, 2, 3);
+        selfInsert.Insert(1, selfInsert, 0, 3);
+        AssertSequence(selfInsert, new[] { 1, 1, 2, 3, 2, 3 }, "Insert an array into itself");
+
+        var emptyRanges = CreateWithValues(create, 1, 2, 3);
+        AssertSequence(emptyRanges.From(emptyRanges.Length), Array.Empty<int>(), "From(Length)");
+        AssertSequence(emptyRanges.To(-1), Array.Empty<int>(), "To(-1)");
+        AssertSequence(emptyRanges.FromTo(2, 1), Array.Empty<int>(), "FromTo empty range");
+        AssertSequence(emptyRanges.First(0), Array.Empty<int>(), "First(0)");
+        AssertSequence(emptyRanges.Last(0), Array.Empty<int>(), "Last(0)");
+        emptyRanges.DeleteFrom(emptyRanges.Length);
+        emptyRanges.DeleteTo(-1);
+        emptyRanges.DeleteFromTo(1, 0);
+        AssertSequence(emptyRanges, new[] { 1, 2, 3 }, "Empty deletion ranges are no-ops");
+        AssertSequence(emptyRanges.PopFromTo(1, 0), Array.Empty<int>(), "PopFromTo empty range");
+        AssertSequence(emptyRanges, new[] { 1, 2, 3 }, "PopFromTo empty range does not mutate");
+
+        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.From(-1), "From negative");
+        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.To(3), "To past end");
+        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.FromTo(2, 0), "FromTo reversed non-empty range");
+        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.First(4), "First past end");
+        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.Last(-1), "Last negative");
+        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.DeleteFrom(-1), "DeleteFrom negative");
+        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.DeleteFromTo(2, 0), "DeleteFromTo invalid range");
+        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.Insert(4, 9), "Insert past end");
+        CheckThrows<ArgumentOutOfRangeException>(() => emptyRanges.CopyTo(0, new int[2], 0, 4), "CopyTo source range past end");
+
+        var invalidShift = CreateWithValues(create, 0, 1, 2, 3, 4);
+        CheckThrows<ArgumentOutOfRangeException>(() => invalidShift.shiftEnd(1, 3, 4), "Shift count greater than range");
+        AssertSequence(invalidShift, new[] { 0, 1, 2, 3, 4 }, "Invalid shift leaves array unchanged");
+
+        var segmented = create();
+        var longValues = Enumerable.Range(0, 96).ToArray();
+        segmented.Insert(longValues);
+        segmented.DeleteFrom(37);
+        AssertSequence(segmented, longValues.Take(37), "DeleteFrom removes every trailing segment");
+        segmented.Clear();
+        AssertSequence(segmented, Array.Empty<int>(), "Clear removes every segment");
+        segmented.Insert(new[] { 100, 101 });
+        AssertSequence(segmented, new[] { 100, 101 }, "Insert after Clear");
+    }
+
+    private static void RunEnumerableHelperEdgeCases()
+    {
+        var projectedEnumerations = 0;
+        IEnumerable<int> ProjectionSource()
+        {
+            projectedEnumerations++;
+            if (projectedEnumerations > 1)
+                throw new InvalidOperationException("Browse must only enumerate its source once.");
+            yield return 2;
+            yield return 4;
+            yield return 6;
+        }
+
+        AssertSequence(ProjectionSource().Browse(value => value * 10), new[] { 20, 40, 60 }, "IEnumerable Browse projection");
+        Check(projectedEnumerations == 1, "Browse projection must enumerate its source exactly once.");
+
+        var filteredEnumerations = 0;
+        IEnumerable<int> FilterSource()
+        {
+            filteredEnumerations++;
+            if (filteredEnumerations > 1)
+                throw new InvalidOperationException("Filtered Browse must only enumerate its source once.");
+            yield return 1;
+            yield return 2;
+            yield return 3;
+            yield return 4;
+        }
+
+        AssertSequence(FilterSource().Browse(value => value % 2 == 0), new[] { 2, 4 }, "IEnumerable Browse predicate");
+        Check(filteredEnumerations == 1, "Browse predicate must enumerate its source exactly once.");
+
+        var disposed = false;
+        IEnumerable<int> DisposableSource()
+        {
+            try
+            {
+                yield return 3;
+                yield return 5;
+                yield return 7;
+            }
+            finally
+            {
+                disposed = true;
+            }
+        }
+
+        var aggregate = DisposableSource().Result(
+            value => value,
+            pair => pair.Current + pair.Before);
+        Check(aggregate.Value == 15, "Result aggregate must combine source values.");
+        Check(disposed, "Result must dispose its enumerator.");
+    }
+
+    private static void RunArrayExtensionOperations()
+    {
+        var inserted = new[] { 1, 2, 3, 4 };
+        ArrayUtilities.Insert(ref inserted, new[] { 8, 9 }, 2);
+        AssertSequence(inserted, new[] { 1, 2, 8, 9, 3, 4 }, "Ref array insert at arbitrary index");
+
+        var returnedInsert = ArrayUtilities.Insert(new[] { 1, 2, 3, 4 }, new[] { 8, 9 }, 2);
+        AssertSequence(returnedInsert, new[] { 1, 2, 8, 9, 3, 4 }, "Array extension insert at arbitrary index");
+
+        var enumerableCount = 0;
+        IEnumerable<int> SingleUseValues()
+        {
+            enumerableCount++;
+            if (enumerableCount > 1)
+                throw new InvalidOperationException("This enumerable may only be enumerated once.");
+            yield return 7;
+            yield return 8;
+        }
+
+        var enumerableInsert = new[] { 1, 4 };
+        ArrayUtilities.Insert(ref enumerableInsert, SingleUseValues(), 1);
+        AssertSequence(enumerableInsert, new[] { 1, 7, 8, 4 }, "Ref array insert single-use enumerable");
+        Check(enumerableCount == 1, "Array extension Insert(IEnumerable) must enumerate once.");
+
+        var popSource = new[] { 1, 2, 3, 4, 5, 6 };
+        var popped = ArrayUtilities.PopFromTo(ref popSource, 2, 4);
+        AssertSequence(popped, new[] { 3, 4, 5 }, "Ref array PopFromTo range");
+        AssertSequence(popSource, new[] { 1, 2, 6 }, "Ref array PopFromTo remaining values");
+
+        var shifted = new[] { 0, 1, 2, 3, 4, 5, 6 };
+        var removed = ArrayUtilities.shiftExtraBegin(shifted, 1, 5, 2);
+        AssertSequence(removed, new[] { 1, 2 }, "Array extension shiftExtraBegin removed values");
+        AssertSequence(shifted, new[] { 0, 3, 4, 5, 4, 5, 6 }, "Array extension shiftExtraBegin respects subrange end");
+
+        CheckThrows<ArgumentOutOfRangeException>(() => ArrayUtilities.Insert(ref inserted, new[] { 7 }, -1), "Ref array insert negative position");
+        CheckThrows<ArgumentOutOfRangeException>(() => ArrayUtilities.Insert(ref inserted, new[] { 7 }, inserted.Length + 1), "Ref array insert past end");
+    }
+
     private static void RunShiftOperations(Func<CoreArray> create)
     {
         var shiftedEnd = CreateWithValues(create, 0, 1, 2, 3, 4, 5);
@@ -246,6 +404,16 @@ internal static class Program
 
         sorted.BinaryInsert(new[] { 2, 3 });
         AssertSequence(sorted, new[] { 2, 3, 4, 5 }, "BinaryInsert(IEnumerable)");
+
+        var bounded = CreateWithValues(create, 10, 20, 30, 40, 50);
+        var outsideRange = bounded.BinarySearch(20, 2, 2);
+        Check(outsideRange.Index == ~2, "BinarySearch must not find values outside its requested range.");
+        var insideRange = bounded.BinarySearch(30, 2, 2);
+        Check(insideRange.Index == 2 && insideRange.Value == 30, "BinarySearch must find a value inside its requested range.");
+
+        CheckThrows<KeyNotFoundException>(() => bounded.BinaryPop(99), "BinaryPop missing key");
+        CheckThrows<KeyNotFoundException>(() => bounded.BinaryUpdate(99, 100), "BinaryUpdate missing old value");
+        AssertSequence(bounded, new[] { 10, 20, 30, 40, 50 }, "Missing binary operations must not mutate the array.");
     }
 
     private static void RunPointerOperations(Func<CoreArray> create)
@@ -300,6 +468,17 @@ internal static class Program
         var binaryPop = pointer.BinaryPop(4);
         Check(binaryPop.Poped == 4, "Pointer BinaryPop must return the removed item.");
         AssertSequence(binaryPop.ArrayResult, new[] { 1, 2, 3, 5 }, "Pointer BinaryPop result");
+
+        CheckThrows<ArgumentOutOfRangeException>(() => _ = pointer[-1], "Pointer negative index");
+        CheckThrows<ArgumentOutOfRangeException>(() => _ = pointer[pointer.Length], "Pointer index past end");
+        CheckThrows<ArgumentOutOfRangeException>(() => pointer.Insert(-1, new[] { 8 }.ToPointer()), "Pointer insert negative position");
+        CheckThrows<ArgumentOutOfRangeException>(() => pointer.Insert(pointer.Length + 1, new[] { 8 }.ToPointer()), "Pointer insert past end");
+        CheckThrows<KeyNotFoundException>(() => pointer.BinaryPop(99), "Pointer BinaryPop missing key");
+
+        var descending = new[] { 5, 4, 3, 2, 1 }.ToPointer();
+        descending.Comparer = Comparer<int>.Create((left, right) => right.CompareTo(left));
+        Check(descending.Reverse().BinarySearch(3).Index == 2, "Pointer Reverse must reverse its comparer as well as its values.");
+        Check(descending.SkipFirst(2).BinarySearch(3).Index == 0, "Pointer slices must preserve their comparer.");
     }
 
     private static void RunQueryableOperations(Func<CoreArray> create)
@@ -394,6 +573,15 @@ internal static class Program
 
         Check(overflowThrown, "FixedSize.Array must reject an insertion beyond its capacity.");
         AssertSequence(array, new[] { 1, 2 }, "FixedSize capacity guard");
+
+        var multiInsert = new FixedSizeArray(4);
+        CheckThrows<OverflowException>(() => multiInsert.Insert(new[] { 1, 2, 3, 4, 5 }), "FixedSize multi-item overflow");
+        AssertSequence(multiInsert, Array.Empty<int>(), "FixedSize overflow must leave Length unchanged");
+
+        var preallocated = new FixedSizeArray(new[] { 7, 8, 0, 0, 0 }, 2);
+        preallocated.Insert(new[] { 1, 2, 3 });
+        AssertSequence(preallocated, new[] { 7, 8, 1, 2, 3 }, "FixedSize constructor preserves backing capacity");
+        Check(preallocated.IsFull, "FixedSize IsFull must reflect backing capacity");
     }
 
     private static void AssertSequence(IEnumerable<int> actual, IEnumerable<int> expected, string scenario)
@@ -404,6 +592,22 @@ internal static class Program
         Check(
             actualValues.SequenceEqual(expectedValues),
             $"{scenario}: expected [{string.Join(", ", expectedValues)}], actual [{string.Join(", ", actualValues)}].");
+    }
+
+    private static void CheckThrows<TException>(Action action, string scenario)
+        where TException : Exception
+    {
+        var thrown = false;
+        try
+        {
+            action();
+        }
+        catch (TException)
+        {
+            thrown = true;
+        }
+
+        Check(thrown, scenario + ": expected " + typeof(TException).Name + ".");
     }
 
     private static void Check(bool condition, string message)

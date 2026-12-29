@@ -30,8 +30,10 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.OneArrayBase
 
         internal override System.Array GetArrayFrom(int From, out int Ar_From, out int Ar_Len)
         {
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
             Ar_From = From;
-            Ar_Len = Length;
+            Ar_Len = Length - From;
             return ar;
         }
 
@@ -46,7 +48,25 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.OneArrayBase
 
         internal override void SetFromTo(int From, System.Array Ar, int Ar_From, int Ar_Len)
         {
+            if (Ar == null)
+                throw new ArgumentNullException(nameof(Ar));
+            if (From < 0 || Ar_From < 0 || Ar_Len < 0 ||
+                From > Length || Ar_From > Ar.Length ||
+                Ar_Len > Length - From || Ar_Len > Ar.Length - Ar_From)
+                throw new ArgumentOutOfRangeException(nameof(Ar_Len));
             System.Array.Copy(Ar, Ar_From, ar, From, Ar_Len);
+        }
+
+        public override void CopyFrom(int sourceIndex, ArrayType[] sourceArray, int destinationIndex, int Length)
+        {
+            if (sourceArray == null)
+                throw new ArgumentNullException(nameof(sourceArray));
+            if (sourceIndex < 0 || destinationIndex < 0 || Length < 0 ||
+                sourceIndex > sourceArray.Length || Length > sourceArray.Length - sourceIndex ||
+                destinationIndex > this.Length || Length > this.Length - destinationIndex)
+                throw new ArgumentOutOfRangeException(nameof(Length));
+
+            System.Array.Copy(sourceArray, sourceIndex, ar, destinationIndex, Length);
         }
     }
 }

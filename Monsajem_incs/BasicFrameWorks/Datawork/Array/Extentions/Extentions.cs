@@ -50,6 +50,10 @@ namespace Monsajem_Incs.Collection.Array
 
         public static void DeleteByPosition<t>(ref t[] ar, int Position)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (Position < 0 || Position >= ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
             if (Position == ar.Length - 1)
             {
                 System.Array.Resize(ref ar, Position);
@@ -62,17 +66,38 @@ namespace Monsajem_Incs.Collection.Array
 
         public static void DeleteFrom<t>(ref t[] ar, int from)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (from < 0 || from > ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(from));
             System.Array.Resize(ref ar, from);
         }
         public static void DeleteFromTo<t>(ref t[] ar, int from, int To)
         {
-            System.Array.Copy(ar, To + 1, ar, from, ar.Length - (To + 1));
-            System.Array.Resize(ref ar, ar.Length - (To - from + 1));
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (from < 0 || from > ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(from));
+            if (To < from - 1 || To >= ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(To));
+            if (To == from - 1)
+                return;
+
+            var Count = To - from + 1;
+            System.Array.Copy(ar, To + 1, ar, from, ar.Length - To - 1);
+            System.Array.Resize(ref ar, ar.Length - Count);
         }
         public static void DeleteTo<t>(ref t[] ar, int To)
         {
-            System.Array.Copy(ar, To + 1, ar, 0, ar.Length - (To + 1));
-            System.Array.Resize(ref ar, ar.Length - (To + 1));
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (To < -1 || To >= ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(To));
+            if (To == -1)
+                return;
+
+            System.Array.Copy(ar, To + 1, ar, 0, ar.Length - To - 1);
+            System.Array.Resize(ref ar, ar.Length - To - 1);
         }
 
         public static t Pop<t>(ref t[] ar)
@@ -95,7 +120,16 @@ namespace Monsajem_Incs.Collection.Array
         }
         public static t[] PopFromTo<t>(ref t[] ar, int From, int To)
         {
-            var Result = ar.From(From).To(To);
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (From < 0 || From > ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (To < From - 1 || To >= ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(To));
+
+            var Result = From <= To
+                ? ar.From(From).To(To - From)
+                : System.Array.Empty<t>();
             DeleteFromTo(ref ar, From, To);
             return Result;
         }
@@ -228,6 +262,8 @@ namespace Monsajem_Incs.Collection.Array
         private static (int OldPlace, int NewPlace)
             BinaryUpdate<t>(t[] ar, t OldValue, t NewValue, int OldPlace, int NewPlace)
         {
+            if (OldPlace < 0)
+                throw new KeyNotFoundException($"The value '{OldValue}' was not found.");
             if (NewPlace < 0)
                 NewPlace = (NewPlace * -1) - 1;
 
@@ -261,48 +297,51 @@ namespace Monsajem_Incs.Collection.Array
         }
         public static void Insert<t>(ref t[] ar, IEnumerable<t> Values)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+
+            var Snapshot = Values.ToArray();
             var From = ar.Length;
-            var Count = Values.Count();
-            System.Array.Resize(ref ar, ar.Length + Count);
-            var i = From;
-            Count = ar.Length;
-            var Reader = Values.GetEnumerator();
-            _ = Reader.MoveNext();
-            while (i < Count)
-            {
-                ar[i] = Reader.Current;
-                _ = Reader.MoveNext();
-                i++;
-            }
-            Reader.Dispose();
+            System.Array.Resize(ref ar, checked(ar.Length + Snapshot.Length));
+            System.Array.Copy(Snapshot, 0, ar, From, Snapshot.Length);
         }
         public static void Insert<t>(ref t[] ar, t[] Values, int From)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            if (From < 0 || From > ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+
             var ArLen = ar.Length;
-            System.Array.Resize(ref ar, ar.Length + Values.Length);
-            System.Array.Copy(ar, From, ar, ArLen + 1, ArLen - From);
+            System.Array.Resize(ref ar, checked(ar.Length + Values.Length));
+            System.Array.Copy(ar, From, ar, From + Values.Length, ArLen - From);
             System.Array.Copy(Values, 0, ar, From, Values.Length);
         }
         public static void Insert<t>(ref t[] ar, IEnumerable<t> Values, int From)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            if (From < 0 || From > ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+
+            var Snapshot = Values.ToArray();
             var ArLen = ar.Length;
-            var Count = Values.Count();
-            System.Array.Resize(ref ar, ar.Length + Count);
-            System.Array.Copy(ar, From, ar, ArLen + 1, ArLen - From);
-            var i = From;
-            Count = ar.Length;
-            var Reader = Values.GetEnumerator();
-            _ = Reader.MoveNext();
-            while (i < Count)
-            {
-                ar[i] = Reader.Current;
-                _ = Reader.MoveNext();
-                i++;
-            }
-            Reader.Dispose();
+            System.Array.Resize(ref ar, checked(ar.Length + Snapshot.Length));
+            System.Array.Copy(ar, From, ar, From + Snapshot.Length, ArLen - From);
+            System.Array.Copy(Snapshot, 0, ar, From, Snapshot.Length);
         }
         public static void Insert<t>(ref t[] ar, t Value, int Position)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (Position < 0 || Position > ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
             System.Array.Resize(ref ar, ar.Length + 1);
             if (Position == ar.Length - 1)
                 ar[Position] = Value;
@@ -358,10 +397,12 @@ namespace Monsajem_Incs.Collection.Array
 
         public static void shiftEnd<t>(t[] ar, int From, int To, int Len)
         {
+            ValidateShiftRange(ar, From, To, Len);
             System.Array.Copy(ar, From, ar, From + Len, To - From + 1 - Len);
         }
         public static void shiftBegin<t>(t[] ar, int From, int To, int Len)
         {
+            ValidateShiftRange(ar, From, To, Len);
             System.Array.Copy(ar, From + Len, ar, From, To - From + 1 - Len);
         }
 
@@ -380,6 +421,7 @@ namespace Monsajem_Incs.Collection.Array
 
         public static t[] shiftExtraEnd<t>(t[] ar, int From, int To, int Len)
         {
+            ValidateShiftRange(ar, From, To, Len);
             var Roll = new t[Len];
             To = To + 1 - Len;
             System.Array.Copy(ar, To, Roll, 0, Len);
@@ -388,11 +430,22 @@ namespace Monsajem_Incs.Collection.Array
         }
         public static t[] shiftExtraBegin<t>(t[] ar, int From, int To, int Len)
         {
+            ValidateShiftRange(ar, From, To, Len);
             var Roll = new t[Len];
             To = To + 1 - Len;
             System.Array.Copy(ar, From, Roll, 0, Len);
-            System.Array.Copy(ar, From + Len, ar, From, To);
+            System.Array.Copy(ar, From + Len, ar, From, To - From);
             return Roll;
+        }
+
+        private static void ValidateShiftRange<t>(t[] ar, int From, int To, int Len)
+        {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (From < 0 || To < From || To >= ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (Len < 0 || Len > To - From + 1)
+                throw new ArgumentOutOfRangeException(nameof(Len));
         }
     }
 }
