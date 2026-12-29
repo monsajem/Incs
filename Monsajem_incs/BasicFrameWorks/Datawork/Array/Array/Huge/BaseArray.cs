@@ -39,6 +39,10 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         public Array(int MinCount, int Sub, int MinSub)
         {
+            if (MinCount < 3)
+                throw new ArgumentOutOfRangeException(nameof(MinCount), "MinCount must be at least 3 for segment splitting.");
+            if (Sub < 0 || Sub == 1 || MinSub < 0)
+                throw new ArgumentOutOfRangeException(nameof(Sub));
             if (Sub == 0)
                 Sub = MinCount + 1;
             MyOptions = (MinCount, Sub, MinSub);
@@ -83,6 +87,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
             [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
             get
             {
+                if (Pos < 0 || Pos >= Length)
+                    throw new ArgumentOutOfRangeException(nameof(Pos));
                 ArrayInstance Myar;
                 var arInfo = ar.BinarySearch(new ArrayInstance() { FromPos = Pos });
                 var Index = arInfo.Index;
@@ -99,6 +105,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
             [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
             set
             {
+                if (Pos < 0 || Pos >= Length)
+                    throw new ArgumentOutOfRangeException(nameof(Pos));
                 ArrayInstance Myar;
                 var arInfo = ar.BinarySearch(new ArrayInstance() { FromPos = Pos });
                 var Index = arInfo.Index;
@@ -129,9 +137,22 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
         private int Optimization(DynamicSize.Array<ArrayInstance> ar, int Pos)
         {
             var OldAr = ar[Pos];
+
+            Array.Base.IArray<ArrayType> MergeSegments(ArrayInstance First, ArrayInstance Second)
+            {
+                // A segment may be a FixedSize array created by an earlier split
+                // and may not have spare capacity. Rebuild the merged segment
+                // through MakeInner instead of growing either source in place.
+                var Merged = MakeInner();
+                Merged.Insert(First.ar.ToArray());
+                Merged.Insert(Second.ar.ToArray());
+                return Merged;
+            }
+
             if (OldAr.ar.Length > MaxLen)
             {
-                var NewAr = (Base.IArray<ArrayType>)OldAr.ar.PopFrom(MaxLen_Div2);
+                var SplitPosition = Math.Max(1, MaxLen_Div2);
+                var NewAr = (Base.IArray<ArrayType>)OldAr.ar.PopFrom(SplitPosition);
                 ar.Insert(new ArrayInstance()
                 {
                     FromPos = OldAr.FromPos + OldAr.ar.Length,
@@ -144,7 +165,6 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
             {
                 if (ar.Length > 1)
                 {
-
                     ar.DeleteByPosition(Pos);
                     return -1;
                 }
@@ -158,9 +178,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                         var NextAr = ar[1];
                         if ((NextAr.ar.Length + OldAr.ar.Length) < MaxLen_Div2)
                         {
-                            NextAr.ar.Insert(0, OldAr.ar.ToArray());
-                            NextAr.FromPos = 0;
-                            ar.DeleteByPosition(0);
+                            NextAr.ar = MergeSegments(OldAr, NextAr);
+                            NextAr.FromPos = OldAr.FromPos;
+                            ar.DeleteByPosition(Pos);
                             return -1;
                         }
                     }
@@ -170,7 +190,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                     var BeforeAr = ar[Pos - 1];
                     if ((BeforeAr.ar.Length + OldAr.ar.Length) < MaxLen_Div2)
                     {
-                        BeforeAr.ar.Insert(OldAr.ar.ToArray());
+                        BeforeAr.ar = MergeSegments(BeforeAr, OldAr);
                         ar.DeleteByPosition(Pos);
                         return -1;
                     }
@@ -180,7 +200,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                     var NextAr = ar[Pos + 1];
                     if ((NextAr.ar.Length + OldAr.ar.Length) < MaxLen_Div2)
                     {
-                        NextAr.ar.Insert(0, OldAr.ar.ToArray());
+                        NextAr.ar = MergeSegments(OldAr, NextAr);
                         NextAr.FromPos = OldAr.FromPos;
                         ar.DeleteByPosition(Pos);
                         return -1;
@@ -190,7 +210,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                         var BeforeAr = ar[Pos - 1];
                         if ((BeforeAr.ar.Length + OldAr.ar.Length) < MaxLen_Div2)
                         {
-                            BeforeAr.ar.Insert(OldAr.ar.ToArray());
+                            BeforeAr.ar = MergeSegments(BeforeAr, OldAr);
                             ar.DeleteByPosition(Pos);
                             return -1;
                         }
@@ -203,6 +223,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override void Insert(ArrayType Value, int Position)
         {
+            if (Position < 0 || Position > Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
 
             var arInfo = ar.BinarySearch(new ArrayInstance() { FromPos = Position });
             var arPos = arInfo.Index;
@@ -267,6 +289,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         public override void DeleteByPosition(int Position)
         {
+            if (Position < 0 || Position >= Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
+
             var arPos = ar.BinarySearch(new ArrayInstance() { FromPos = Position }).Index;
             if (arPos < 0)
             {
@@ -295,25 +320,56 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         public override void DeleteFrom(int from)
         {
+            if (from < 0 || from > Length)
+                throw new ArgumentOutOfRangeException(nameof(from));
+            if (from == Length)
+                return;
+
+            if (from == 0)
+            {
+                // Keep one empty segment so later insertions still have a
+                // valid segment at logical position zero.
+                ar = new DynamicSize.Array<ArrayInstance>();
+                ar.Insert(new ArrayInstance()
+                {
+                    ar = MakeInner(),
+                    FromPos = 0
+                }, 0);
+                Length = 0;
+                return;
+            }
+
             var arPos = ar.BinarySearch(new ArrayInstance() { FromPos = from }).Index;
             if (arPos < 0)
             {
                 arPos = (arPos * -1) - 2;
                 var MyAr = ar[arPos];
                 MyAr.ar.DeleteFrom(from - MyAr.FromPos);
+                // The logical suffix may span multiple segments. Remove all
+                // segments after the one that contains the truncation point.
+                ar.DeleteFrom(arPos + 1);
             }
             else
             {
-                if (arPos == 0)
-                    ar[0].ar.DeleteFrom(0);
-                else
-                    ar.DeleteFrom(arPos);
+                // The truncation starts exactly at a segment boundary.
+                ar.DeleteFrom(arPos);
             }
+
             Length = from;
         }
 
         internal override void AddFromTo(int From, System.Array Ar, int Ar_From, int Ar_Len)
         {
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (Ar == null)
+                throw new ArgumentNullException(nameof(Ar));
+            if (Ar_From < 0 || Ar_Len < 0 ||
+                Ar_From > Ar.Length || Ar_Len > Ar.Length - Ar_From)
+                throw new ArgumentOutOfRangeException(nameof(Ar_From));
+            if (Ar_Len == 0)
+                return;
+
             var arPos = ar.BinarySearch(new ArrayInstance() { FromPos = From }).Index;
             if (arPos < 0)
             {
@@ -331,11 +387,15 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                 }, arPos);
             }
 
-            var Values = new ArrayType[Ar_Len];
+            // A segment needs capacity to grow up to its configured split
+            // threshold. Larger incoming ranges are stored as-is and split by
+            // Optimization immediately afterwards.
+            var SegmentCapacity = Math.Max(MinCount, Ar_Len);
+            var Values = new ArrayType[SegmentCapacity];
             System.Array.Copy(Ar, Ar_From, Values, 0, Ar_Len);
             var Instance = new ArrayInstance()
             {
-                ar = new FixedSize.Array<ArrayType>(Values),
+                ar = new FixedSize.Array<ArrayType>(Values, Ar_Len),
                 FromPos = From
             };
 

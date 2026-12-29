@@ -27,7 +27,12 @@ namespace Monsajem_Incs.Collection.Array.Base
         public ArrayType this[int Pos]
         {
             [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-            get => GetValue(Pos);
+            get
+            {
+                if (Pos < 0 || Pos >= GetLength)
+                    throw new ArgumentOutOfRangeException(nameof(Pos));
+                return GetValue(Pos);
+            }
         }
 
         public virtual IEnumerator<ArrayType> GetEnumerator()
@@ -87,7 +92,8 @@ namespace Monsajem_Incs.Collection.Array.Base
                     else
                         return ar2[Pos - ar1.GetLength];
                 },
-                GetLength = NewLength
+                GetLength = NewLength,
+                Comparer = ar1.Comparer
             };
         }
         
@@ -97,8 +103,10 @@ namespace Monsajem_Incs.Collection.Array.Base
             var LastPos = GetLength - 1;
             return new IPointerArray<ArrayType>
             {
-                GetValue = (Pos) =>this[LastPos-Pos],
-                GetLength = GetLength
+                GetValue = (Pos) => this[LastPos - Pos],
+                GetLength = GetLength,
+                Comparer = System.Collections.Generic.Comparer<ArrayType>.Create(
+                    (x, y) => Comparer.Compare(y, x))
             };
         }
 
@@ -115,7 +123,8 @@ namespace Monsajem_Incs.Collection.Array.Base
                         Pos += 1;
                     return this[Pos];
                 },
-                GetLength = GetLength - 1
+                GetLength = GetLength - 1,
+                Comparer = Comparer
             };
         }
 
@@ -130,7 +139,8 @@ namespace Monsajem_Incs.Collection.Array.Base
                     {
                         throw new ArgumentOutOfRangeException(nameof(Pos));
                     },
-                    GetLength = 0
+                    GetLength = 0,
+                    Comparer = Comparer
                 };
             }
 
@@ -143,7 +153,8 @@ namespace Monsajem_Incs.Collection.Array.Base
                 {
                     return this[Pos];
                 },
-                GetLength = Position
+                GetLength = Position,
+                Comparer = Comparer
             };
         }
 
@@ -159,7 +170,8 @@ namespace Monsajem_Incs.Collection.Array.Base
                     {
                         throw new ArgumentOutOfRangeException("Index is out of range");
                     },
-                    GetLength = 0
+                    GetLength = 0,
+                    Comparer = Comparer
                 };
             var NewLength = (GetLength - Position)-1;
             var StartFrom = GetLength - NewLength;
@@ -169,7 +181,8 @@ namespace Monsajem_Incs.Collection.Array.Base
                 {
                     return this[Pos+StartFrom];
                 },
-                GetLength = NewLength
+                GetLength = NewLength,
+                Comparer = Comparer
             };
         }
 
@@ -263,6 +276,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         public (ArrayType Poped,IPointerArray<ArrayType> ArrayResult) BinaryPop(ArrayType Key)
         {
             var Result = BinarySearch(Key);
+            if (Result.Index < 0)
+                throw new KeyNotFoundException($"The value '{Key}' was not found.");
             return (Result.Value, SkipPosition(Result.Index));
         }
 
@@ -275,6 +290,11 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public IPointerArray<ArrayType> Insert(int From, IPointerArray<ArrayType> sourceArray)
         {
+            if (sourceArray == null)
+                throw new ArgumentNullException(nameof(sourceArray));
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+
             if(From==0)
                return sourceArray + this;
             else if (From < Length)
@@ -416,28 +436,29 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public virtual (int Index, ArrayType Value) BinarySearch(ArrayType key, int minNum, int maxNum)
         {
+            if (minNum < 0 || maxNum < 0 ||
+                minNum > Length || maxNum > Length - minNum)
+                throw new ArgumentOutOfRangeException(nameof(minNum));
+
             var Comparer = this.Comparer;
-            maxNum = minNum + maxNum - 1;
-            ArrayType Value;
-            while (minNum <= maxNum)
+            var Start = minNum;
+            var End = minNum + maxNum;
+            while (Start < End)
             {
-                int mid = (minNum + maxNum) / 2;
-                Value = this[mid];
-                var cmp = Comparer.Compare(Value, key);
-                if (cmp == 0)
-                {
-                    return (mid, Value);
-                }
-                else if (cmp > 0)
-                {
-                    maxNum = mid - 1;
-                }
+                var Mid = Start + ((End - Start) / 2);
+                if (Comparer.Compare(this[Mid], key) < 0)
+                    Start = Mid + 1;
                 else
-                {
-                    minNum = mid + 1;
-                }
+                    End = Mid;
             }
-            return ((minNum + 1) * -1, default);
+
+            if (Start < minNum + maxNum)
+            {
+                var Value = this[Start];
+                if (Comparer.Compare(Value, key) == 0)
+                    return (Start, Value);
+            }
+            return (~Start, default);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
