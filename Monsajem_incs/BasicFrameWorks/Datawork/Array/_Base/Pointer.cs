@@ -650,55 +650,7 @@ namespace Monsajem_Incs.Collection.Array.Base
             return (OldIndex, Inserted.Index, Inserted.ArrayResult);
         }
 
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public virtual int BinaryInsert(ArrayType Value)
-        //{
-        //    var Place = BinarySearch(Value, 0, Length).Index;
-        //    if (Place < 0)
-        //        Place = ~Place;
-        //    Insert(Value, Place);
-        //    return Place;
-        //}
 
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public int BinaryInsert(ref ArrayType Value)
-        //{
-        //    var Place = BinarySearch(Value, 0, Length);
-        //    var Index = Place.Index;
-        //    if (Index < 0)
-        //    {
-        //        Insert(Value, ~Index);
-        //        return Index;
-        //    }
-        //    Value = Place.Value;
-        //    return Index;
-        //}
-
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public void BinaryInsert(params ArrayType[] Values)
-        //{
-        //    for (int i = 0; i < Values.Length; i++)
-        //    {
-        //        _ = BinaryInsert(Values[i]);
-        //    }
-        //}
-
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public void BinaryInsert(IEnumerable<ArrayType> Values)
-        //{
-        //    foreach (var Value in Values)
-        //    {
-        //        _ = BinaryInsert(Value);
-        //    }
-        //}
-
-        //[MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-        //public virtual (int OldIndex, int NewIndex) BinaryUpdate(ArrayType OldValue, ArrayType NewValue)
-        //{
-        //    var OldIndex = BinaryDelete(OldValue).Index;
-        //    var NewIndex = BinaryInsert(NewValue);
-        //    return (OldIndex, NewIndex);
-        //}
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public (int Index, ArrayType Value) BinarySearch(ArrayType key)
