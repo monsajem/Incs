@@ -41,19 +41,12 @@ namespace Monsajem_Incs.Net.Virtual
         }
 
         private readonly AsyncQueue<OprationType> ParityOperations = new();
-        private readonly AsyncQueue<OprationType> ParityResponses = new();
 
         internal void SendParityOperation(OprationType Type) =>
             OtherSide.ParityOperations.Enqueue(Type);
 
         internal Task<OprationType> ReceiveParityOperation() =>
             ParityOperations.Dequeue();
-
-        internal void SendParityResponse(OprationType Type) =>
-            OtherSide.ParityResponses.Enqueue(Type);
-
-        internal Task<OprationType> ReceiveParityResponse() =>
-            ParityResponses.Dequeue();
 #endif
 
         public Socket()
@@ -162,26 +155,24 @@ namespace Monsajem_Incs.Net.Virtual
 
 #if DEBUG
 
-        private async Task SendParity(OprationType ThisType, OprationType ThatType)
+        private Task SendParity(OprationType ThisType, OprationType ThatType)
         {
+            // Publish the outgoing operation without waiting for the peer to
+            // begin reading. The peer may be sending data in the opposite
+            // direction at the same time; a request/ack handshake here would
+            // deadlock two valid full-duplex SendData calls.
             Socket.SendParityOperation(ThisType);
-
-            var Status = await Socket.ReceiveParityResponse();
-            if (Status != ThatType)
-            {
-                var EX = "Wrong opration, This side is '" + ThisType.ToString() + "'" +
-                                      " And other side must be '" + ThatType.ToString() + "'" +
-                                      " But that is '" + Status.ToString() + "'";
-                throw new InvalidOperationException(EX);
-            }
+            return Task.CompletedTask;
         }
 
         private async Task GetParity(
                       OprationType ThisType,
                       OprationType ThatType)
         {
+            // Each receive consumes the next operation marker from the peer's
+            // outgoing stream. SendLock/ReceiveLock keep this marker sequence
+            // aligned with the corresponding payload sequence.
             var Status = await Socket.ReceiveParityOperation();
-            Socket.SendParityResponse(ThisType);
             if (Status != ThatType)
             {
                 var EX = "Wrong opration, This side is '" + ThisType.ToString() + "'" +
