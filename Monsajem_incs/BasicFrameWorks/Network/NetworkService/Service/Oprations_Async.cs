@@ -344,10 +344,19 @@ namespace Monsajem_Incs.Net.Base.Service
                             null,
                             async (inputs) =>
                             {
+#if DEBUG
+                                Console.WriteLine($"[SYNCABLE] {Field.Name}: request transmission starting");
+#endif
                                 await ((Task)RemoteDG.DynamicInvoke(inputs))
                                     .ConfigureAwait(false);
+#if DEBUG
+                                Console.WriteLine($"[SYNCABLE] {Field.Name}: request transmitted; local handler starting");
+#endif
                                 await ((Task)LocalDG.DynamicInvoke(inputs))
                                     .ConfigureAwait(false);
+#if DEBUG
+                                Console.WriteLine($"[SYNCABLE] {Field.Name}: local handler completed");
+#endif
                             },
                             null);
                         Field.SetValue(obj, Combined);

@@ -46,7 +46,15 @@ namespace Monsajem_Incs.Database.Base
                 {
                     var IsPartOfTable = this.IsPartOfTable;
                     var len = MyUpCodes.Length;
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine($"[DBSYNC-S] SendUpdate starts, count={len}");
+#endif
                     await Client.SendData(len);
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine("[DBSYNC-S] count sent");
+#endif
                     for (int i = 0; i < len; i++)
                     {
                         var MyUpCode = MyUpCodes[i];
@@ -60,11 +68,24 @@ namespace Monsajem_Incs.Database.Base
                             await Client.SendData(ParentUpdate.UpdateCode);
                         }
                     }
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine("[DBSYNC-S] metadata sent; reading include flags");
+#endif
                     for (int i = 0; i < len; i++)
                     {
-                        if (await Client.GetData<bool>())
+                        var Include = await Client.GetData<bool>();
+#if DEBUG
+                        if (IsPartOfTable)
+                            Console.WriteLine($"[DBSYNC-S] include[{i}]={Include}");
+#endif
+                        if (Include)
                             await Client.SendData(await GetItem(MyUpCodes[i].Key));
                     }
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine("[DBSYNC-S] SendUpdate completed");
+#endif
                 }
 
                 UpdateFromPosToUpCode = async (Pos, ClientUpCode) =>
@@ -76,8 +97,16 @@ namespace Monsajem_Incs.Database.Base
                 };
                 UpdateFromPosToEnd = async (Pos) =>
                 {
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine($"[DBSYNC-S] UpdateFromPosToEnd invoked at {Pos}");
+#endif
                     var MyUpCodes = UpdateCodes.Skip(Pos).ToArray();
                     await SendUpdate(MyUpCodes);
+#if DEBUG
+                    if (IsPartOfTable)
+                        Console.WriteLine("[DBSYNC-S] UpdateFromPosToEnd completed");
+#endif
                 };
 
 #if DEBUG_UpdateAble
