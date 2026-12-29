@@ -200,7 +200,7 @@ namespace Monsajem_Incs.Database.Base
 #if TRACE
                             Console.WriteLine(">> OldKey != null");
 #endif
-                            ThisRelation.LinkArray.Update((ToKeyType)ThisRelationArray.Key,
+                            ThisRelation.LinkArray.Update((ToKeyType)OldKey,
                             (c) =>
                             {
                                 ThatRelation.Field.Value(c).Ignore(ChangedKey);
@@ -233,7 +233,7 @@ namespace Monsajem_Incs.Database.Base
                                     {
                                         var MyInfo = info.Info[KeyPos];
                                         ThatRelation.Field.Value(c).UpdateAble.Changed(
-                                            (KeyType)MyInfo.OldKey, (KeyType)MyInfo.OldKey);
+                                            (KeyType)MyInfo.OldKey, (KeyType)MyInfo.Key);
                                     });
                                 }
                             }
