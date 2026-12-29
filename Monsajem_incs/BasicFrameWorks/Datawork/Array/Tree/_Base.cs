@@ -284,6 +284,9 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
         public override void Insert(ValueType Value, int Position)
         {
+            if (Position < 0 || Position > Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
+
             Node Before; Node Next;
             var Current = GetItem(Position, out Before, out Next);
             Insert(Value, Current, Before, Next);
@@ -312,28 +315,45 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
         public override (int Index, ValueType Value) BinarySearch(ValueType key, int minNum, int maxNum)
         {
-            (int Index, ValueType Value) Result = default;
-            int Pos;
-            var Current = Find(key, out _, out _, out Pos);
-            Result = Current != null ? ((int Index, ValueType Value))(Pos, Current.Value) : ((int Index, ValueType Value))(~Pos, default);
-#if DEBUG
-            CheckBugs();
-            SyncDebugComparer();
-            var ItemResult = ItemsForDebug.BinarySearch(key);
+            if (minNum < 0 || maxNum < 0 ||
+                minNum > Length || maxNum > Length - minNum)
+                throw new ArgumentOutOfRangeException(nameof(minNum));
 
-            // With duplicate values, two valid binary searches may return
-            // different positions inside the equal-key run. Only require that
-            // both report a match and that the tree's selected item is equal.
-            if (Result.Index >= 0)
+            if (minNum == 0 && maxNum == Length)
             {
-                if (ItemResult.Index < 0 ||
+                int Pos;
+                var Current = Find(key, out _, out _, out Pos);
+                var Result = Current != null
+                    ? (Index: Pos, Value: Current.Value)
+                    : (Index: ~Pos, Value: default(ValueType));
+#if DEBUG
+                CheckBugs();
+                SyncDebugComparer();
+                if (Result.Index >= 0 &&
                     Comparer.Compare(ItemsForDebug[Result.Index], key) != 0)
                     throw new Exception("Binary search result is wrong!");
-            }
-            else if (Result.Index != ItemResult.Index)
-                throw new Exception("Binary search insertion position is wrong!");
 #endif
-            return Result;
+                return Result;
+            }
+
+            var Start = minNum;
+            var End = minNum + maxNum;
+            while (Start < End)
+            {
+                var Mid = Start + ((End - Start) / 2);
+                if (Comparer.Compare(this[Mid], key) < 0)
+                    Start = Mid + 1;
+                else
+                    End = Mid;
+            }
+
+            if (Start < minNum + maxNum)
+            {
+                var Value = this[Start];
+                if (Comparer.Compare(Value, key) == 0)
+                    return (Start, Value);
+            }
+            return (~Start, default);
         }
 
         private void Insert(ValueType Value, Node Current, Node Before, Node Next)

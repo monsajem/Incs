@@ -16,6 +16,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override void DeleteByPosition(int Position)
         {
+            if (Position < 0 || Position >= Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
             if (Position == Length - 1)
             {
                 DeleteFrom(Position);
@@ -118,11 +120,21 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
 
         public void CopyTo(int sourceIndex, IArray<ArrayType> destination, int destinationIndex, int Length)
         {
+            if (destination == null)
+                throw new ArgumentNullException(nameof(destination));
+            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
+            if (Length == 0)
+                return;
             Copy(this, sourceIndex, destination, destinationIndex, Length);
         }
 
         public override void CopyTo(int sourceIndex, Array.Base.IArray<ArrayType> destination, int destinationIndex, int Length)
         {
+            if (destination == null)
+                throw new ArgumentNullException(nameof(destination));
+            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
+            if (Length == 0)
+                return;
             if (destination.GetType().IsAssignableTo(typeof(IArray<ArrayType>)))
                 CopyTo(sourceIndex, (IArray<ArrayType>)destination, destinationIndex, Length);
             else
@@ -131,7 +143,20 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
 
         public override void CopyTo(int sourceIndex, ArrayType[] destination, int destinationIndex, int Length)
         {
+            if (destination == null)
+                throw new ArgumentNullException(nameof(destination));
+            ValidateCopyTo(sourceIndex, destination.Length, destinationIndex, Length);
+            if (Length == 0)
+                return;
             Copy(this, sourceIndex, destination, destinationIndex, Length);
+        }
+
+        protected void ValidateCopyTo(int sourceIndex, int destinationLength, int destinationIndex, int Count)
+        {
+            if (Count < 0 || sourceIndex < 0 || destinationIndex < 0 ||
+                sourceIndex > Length || Count > Length - sourceIndex ||
+                destinationIndex > destinationLength || Count > destinationLength - destinationIndex)
+                throw new ArgumentOutOfRangeException(nameof(Count));
         }
 
         protected virtual IEnumerator<ArrayType> _GetEnumerator()
@@ -172,28 +197,30 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
 
             public bool MoveNext()
             {
-                CurrentPos++;
-                var Result = CurrentPos < CurrnetLen;
-                if (Result == false)
+                while (true)
                 {
+                    CurrentPos++;
+                    if (CurrentPos < CurrnetLen)
+                        return true;
+
                     ArPos++;
                     if (ArPos > ArLastPos)
                         return false;
+
                     var AR = _ar[ArPos];
                     CurrnetAr = (ArrayType[])AR.Ar;
                     CurrnetLen = AR.To;
-                    CurrentPos = AR.From;
-                    Result = CurrentPos < CurrnetLen;
+                    CurrentPos = AR.From - 1;
                 }
-                return Result;
             }
 
             public void Reset()
             {
                 ArPos = 0;
-                CurrnetAr = (ArrayType[])_ar[0].Ar;
-                CurrnetLen = CurrnetAr.Length;
-                CurrentPos = -1;
+                var First = _ar[0];
+                CurrnetAr = (ArrayType[])First.Ar;
+                CurrnetLen = First.To;
+                CurrentPos = First.From - 1;
             }
         }
 
@@ -220,6 +247,16 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override void Insert(int From, Array.Base.IArray<ArrayType> sourceArray, int sourceIndex, int length)
         {
+            if (sourceArray == null)
+                throw new ArgumentNullException(nameof(sourceArray));
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (sourceIndex < 0 || length < 0 ||
+                sourceIndex > sourceArray.Length || length > sourceArray.Length - sourceIndex)
+                throw new ArgumentOutOfRangeException(nameof(sourceIndex));
+            if (length == 0)
+                return;
+
             if (sourceArray is IArray<ArrayType> ArraySource)
                 Insert(From, ArraySource, sourceIndex, length);
             else
@@ -229,6 +266,25 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public void Insert(int From, IArray<ArrayType> sourceArray, int sourceIndex, int length)
         {
+            if (sourceArray == null)
+                throw new ArgumentNullException(nameof(sourceArray));
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (sourceIndex < 0 || length < 0 ||
+                sourceIndex > sourceArray.Length || length > sourceArray.Length - sourceIndex)
+                throw new ArgumentOutOfRangeException(nameof(sourceIndex));
+            if (length == 0)
+                return;
+
+            if (ReferenceEquals(sourceArray, this))
+            {
+                var Snapshot = new ArrayType[length];
+                for (int i = 0; i < length; i++)
+                    Snapshot[i] = sourceArray[sourceIndex + i];
+                AddFromTo(From, Snapshot, 0, length);
+                return;
+            }
+
             try
             {
                 int Source_From; int Source_Len;
@@ -269,28 +325,23 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override void Insert(int From, ArrayType[] Values, int Values_From, int ValuesLen)
         {
-            _ = Length;
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (Values_From < 0 || ValuesLen < 0 ||
+                Values_From > Values.Length || ValuesLen > Values.Length - Values_From)
+                throw new ArgumentOutOfRangeException(nameof(Values_From));
             AddFromTo(From, Values, Values_From, ValuesLen);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override void Insert(int From, IEnumerable<ArrayType> Values)
         {
-            _ = Length;
-            var Count = Values.Count();
-            AddLength(Count);
-            shiftEndFrom(From, Count);
-            var i = From;
-            Count = Count + i;
-            var Reader = Values.GetEnumerator();
-            _ = Reader.MoveNext();
-            while (i < Count)
-            {
-                this[i] = Reader.Current;
-                _ = Reader.MoveNext();
-                i++;
-            }
-            Reader.Dispose();
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            var Snapshot = Values.ToArray();
+            Insert(From, Snapshot, 0, Snapshot.Length);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
@@ -335,6 +386,13 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         }
         internal virtual void AddFromTo(int From, System.Array Ar, int Ar_From, int Ar_Len)
         {
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (Ar == null)
+                throw new ArgumentNullException(nameof(Ar));
+            if (Ar_From < 0 || Ar_Len < 0 ||
+                Ar_From > Ar.Length || Ar_Len > Ar.Length - Ar_From)
+                throw new ArgumentOutOfRangeException(nameof(Ar_From));
             if (Ar_Len == 0)
                 return;
             _ = Length;

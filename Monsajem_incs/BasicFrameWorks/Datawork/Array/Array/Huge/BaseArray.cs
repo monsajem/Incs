@@ -39,6 +39,10 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         public Array(int MinCount, int Sub, int MinSub)
         {
+            if (MinCount <= 0)
+                throw new ArgumentOutOfRangeException(nameof(MinCount));
+            if (Sub < 0 || MinSub < 0)
+                throw new ArgumentOutOfRangeException(nameof(Sub));
             if (Sub == 0)
                 Sub = MinCount + 1;
             MyOptions = (MinCount, Sub, MinSub);
@@ -83,6 +87,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
             [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
             get
             {
+                if (Pos < 0 || Pos >= Length)
+                    throw new ArgumentOutOfRangeException(nameof(Pos));
                 ArrayInstance Myar;
                 var arInfo = ar.BinarySearch(new ArrayInstance() { FromPos = Pos });
                 var Index = arInfo.Index;
@@ -99,6 +105,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
             [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
             set
             {
+                if (Pos < 0 || Pos >= Length)
+                    throw new ArgumentOutOfRangeException(nameof(Pos));
                 ArrayInstance Myar;
                 var arInfo = ar.BinarySearch(new ArrayInstance() { FromPos = Pos });
                 var Index = arInfo.Index;
@@ -203,6 +211,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override void Insert(ArrayType Value, int Position)
         {
+            if (Position < 0 || Position > Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
 
             var arInfo = ar.BinarySearch(new ArrayInstance() { FromPos = Position });
             var arPos = arInfo.Index;
@@ -267,6 +277,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         public override void DeleteByPosition(int Position)
         {
+            if (Position < 0 || Position >= Length)
+                throw new ArgumentOutOfRangeException(nameof(Position));
+
             var arPos = ar.BinarySearch(new ArrayInstance() { FromPos = Position }).Index;
             if (arPos < 0)
             {
@@ -295,6 +308,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         public override void DeleteFrom(int from)
         {
+            if (from < 0 || from > Length)
+                throw new ArgumentOutOfRangeException(nameof(from));
+
             var arPos = ar.BinarySearch(new ArrayInstance() { FromPos = from }).Index;
             if (arPos < 0)
             {
@@ -314,6 +330,16 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
 
         internal override void AddFromTo(int From, System.Array Ar, int Ar_From, int Ar_Len)
         {
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (Ar == null)
+                throw new ArgumentNullException(nameof(Ar));
+            if (Ar_From < 0 || Ar_Len < 0 ||
+                Ar_From > Ar.Length || Ar_Len > Ar.Length - Ar_From)
+                throw new ArgumentOutOfRangeException(nameof(Ar_From));
+            if (Ar_Len == 0)
+                return;
+
             var arPos = ar.BinarySearch(new ArrayInstance() { FromPos = From }).Index;
             if (arPos < 0)
             {

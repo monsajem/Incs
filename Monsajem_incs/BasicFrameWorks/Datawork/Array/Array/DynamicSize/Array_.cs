@@ -25,6 +25,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize
 
         private void SetMyOptions(int value)
         {
+            if (value < 0)
+                throw new ArgumentOutOfRangeException(nameof(value));
             MinCount = value;
             if (ar == null)
             {
@@ -46,6 +48,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize
 
         public override void DeleteFrom(int from)
         {
+            if (from < 0 || from > Length)
+                throw new ArgumentOutOfRangeException(nameof(from));
             Length = from;
             if (Length < MinLen)
             {
@@ -56,7 +60,9 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize
         }
         internal override void AddLength(int Count)
         {
-            Length += Count;
+            if (Count < 0)
+                throw new ArgumentOutOfRangeException(nameof(Count));
+            Length = checked(Length + Count);
             if (Length > MaxLen)
             {
                 MaxLen = Length + MinCount;
