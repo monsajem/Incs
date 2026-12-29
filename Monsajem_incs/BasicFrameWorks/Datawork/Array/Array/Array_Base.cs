@@ -229,27 +229,40 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public void Insert(int From, IArray<ArrayType> sourceArray, int sourceIndex, int length)
         {
-            int Source_From; int Source_Len;
-            var Source_Ar = sourceArray.GetArrayFrom(sourceIndex, out Source_From, out Source_Len);
-            if (Source_Len >= length)
+            try
             {
-                AddFromTo(From, Source_Ar, Source_From, length);
-                return;
-            }
-            else
-                AddFromTo(From, Source_Ar, Source_From, Source_Len);
-            var Ar_Pos = 1;
-            while (true)
-            {
-                length -= Source_Len;
-                From += Source_Len;
-                Source_Ar = sourceArray.GetArrayPos(Ar_Pos++, out Source_From, out Source_Len);
+                int Source_From; int Source_Len;
+                var Source_Ar = sourceArray.GetArrayFrom(sourceIndex, out Source_From, out Source_Len);
                 if (Source_Len >= length)
                 {
                     AddFromTo(From, Source_Ar, Source_From, length);
                     return;
                 }
-                AddFromTo(From, Source_Ar, Source_From, Source_Len);
+                else
+                    AddFromTo(From, Source_Ar, Source_From, Source_Len);
+                var Ar_Pos = 1;
+                while (true)
+                {
+                    length -= Source_Len;
+                    From += Source_Len;
+                    Source_Ar = sourceArray.GetArrayPos(Ar_Pos++, out Source_From, out Source_Len);
+                    if (Source_Len >= length)
+                    {
+                        AddFromTo(From, Source_Ar, Source_From, length);
+                        return;
+                    }
+                    AddFromTo(From, Source_Ar, Source_From, Source_Len);
+                }
+            }
+            catch (NotSupportedException)
+            {
+                // Non-contiguous arrays may intentionally hide their storage
+                // segments. Materialize the requested range before modifying
+                // the destination so self-insertion and overlap remain safe.
+                var Values = new ArrayType[length];
+                for (int i = 0; i < length; i++)
+                    Values[i] = sourceArray[sourceIndex + i];
+                AddFromTo(From, Values, 0, length);
             }
         }
 
