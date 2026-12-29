@@ -48,8 +48,9 @@ namespace Monsajem_Incs.Database.Base
             Result.Events.loading += (Value) => Events.loading?.Invoke(Value);
             Result.Events.Saving += (Value) => Events.Saving?.Invoke(Value);
 
-            Result.AutoFillRelations = AutoFillRelations;
-            Result.MoveRelations = MoveRelations;
+            Result.AutoFillRelations = (Value) => AutoFillRelations?.Invoke(Value);
+            Result.MoveRelations = (OldValue, NewValue) =>
+                MoveRelations?.Invoke(OldValue, NewValue);
 
             BasicActions.Keys += 1;
             return Result;
