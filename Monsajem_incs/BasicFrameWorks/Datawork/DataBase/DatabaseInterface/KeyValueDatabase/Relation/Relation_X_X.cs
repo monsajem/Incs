@@ -145,7 +145,7 @@ namespace Monsajem_Incs.Database.Base
                                     {
                                         var MyInfo = info.Info[KeyPos];
                                         ThatRelation.Field.Value(c).UpdateAble.Changed(
-                                            (KeyType)MyInfo.OldKey, (KeyType)MyInfo.OldKey);
+                                            (KeyType)MyInfo.OldKey, (KeyType)MyInfo.Key);
                                     });
                                 }
                             }
