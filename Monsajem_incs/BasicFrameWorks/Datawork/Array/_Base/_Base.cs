@@ -557,7 +557,12 @@ namespace Monsajem_Incs.Collection.Array.Base
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         protected abstract new OwnerType MakeSameNew();
 
-        protected override IArray<ArrayType> _MakeSameNew() => MakeSameNew();
+        protected override IArray<ArrayType> _MakeSameNew()
+        {
+            var NewAr = MakeSameNew();
+            NewAr.Comparer = Comparer;
+            return NewAr;
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public new OwnerType Copy() => (OwnerType)base.Copy();
