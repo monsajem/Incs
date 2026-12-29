@@ -22,7 +22,7 @@ The supplied keys must already exist in the parent table. Use GetElseItems to cr
 
 Accept checks that the key is not already in the subset and that it exists in the parent. Ignore removes the key from the subset.
 
-These operations change subset membership; they do not mean "delete the parent record". To delete a record from the parent table, call the parent table's Delete(key) method explicitly.
+These operations change subset membership; they do not mean "delete the parent record". The inherited `Delete(key)` method on a `PartOfTable` also removes only that key from the view. To delete the underlying record itself, call `selectedProducts.DeleteUnderlyingRecord(key)` (or `DeleteUnderlyingRecord()` to delete every record currently in the view).
 
 ## Work with a subset
 
