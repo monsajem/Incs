@@ -456,6 +456,51 @@ internal static class Program
         AssertSequence(removed, new[] { 1, 2 }, "Array extension shiftExtraBegin removed values");
         AssertSequence(shifted, new[] { 0, 3, 4, 5, 4, 5, 6 }, "Array extension shiftExtraBegin respects subrange end");
 
+        var raw = new[] { 1, 2, 3 };
+        AssertSequence(ArrayUtilities.From(raw, -100), raw, "Raw array From clamps below zero");
+        AssertSequence(ArrayUtilities.From(raw, 100), Array.Empty<int>(), "Raw array From beyond end is empty");
+        AssertSequence(ArrayUtilities.To(raw, -100), Array.Empty<int>(), "Raw array To below zero is empty");
+        AssertSequence(ArrayUtilities.To(raw, 100), raw, "Raw array To beyond end clamps");
+        AssertSequence(ArrayUtilities.first(raw, -1), Array.Empty<int>(), "Raw array first negative count is empty");
+        AssertSequence(ArrayUtilities.first(raw, 100), raw, "Raw array first overlong count clamps");
+        AssertSequence(ArrayUtilities.Last(raw, -1), Array.Empty<int>(), "Raw array Last negative count is empty");
+        AssertSequence(ArrayUtilities.Last(raw, 100), raw, "Raw array Last overlong count clamps");
+
+        var rawDelete = new[] { 1, 2, 3 };
+        ArrayUtilities.DeleteFrom(ref rawDelete, -100);
+        AssertSequence(rawDelete, Array.Empty<int>(), "Raw array DeleteFrom clamps below zero");
+        rawDelete = new[] { 1, 2, 3 };
+        ArrayUtilities.DeleteTo(ref rawDelete, 100);
+        AssertSequence(rawDelete, Array.Empty<int>(), "Raw array DeleteTo clamps beyond end");
+        rawDelete = new[] { 1, 2, 3 };
+        ArrayUtilities.DeleteFromTo(ref rawDelete, -100, 0);
+        AssertSequence(rawDelete, new[] { 2, 3 }, "Raw array DeleteFromTo clamps lower boundary");
+
+        var rawPop = new[] { 1, 2, 3 };
+        AssertSequence(ArrayUtilities.PopFromTo(ref rawPop, -100, 1), new[] { 1, 2 }, "Raw array PopFromTo clamps lower boundary");
+        AssertSequence(rawPop, new[] { 3 }, "Raw array PopFromTo removes only intersecting range");
+        rawPop = Array.Empty<int>();
+        Check(ArrayUtilities.Pop(ref rawPop) == default && rawPop.Length == 0, "Empty raw Pop returns default without mutation.");
+        var emptyTuplePop = ArrayUtilities.Pop(Array.Empty<int>());
+        Check(emptyTuplePop.Poped == default && emptyTuplePop.Array.Length == 0, "Empty raw tuple Pop returns default without mutation.");
+
+        var zeroInsert = new[] { 1, 2 };
+        ArrayUtilities.Insert(ref zeroInsert, Array.Empty<int>(), int.MaxValue);
+        AssertSequence(zeroInsert, new[] { 1, 2 }, "Empty raw array insertion ignores out-of-range position");
+        var returnedZeroInsert = ArrayUtilities.Insert(new[] { 1, 2 }, Array.Empty<int>(), int.MaxValue);
+        AssertSequence(returnedZeroInsert, new[] { 1, 2 }, "Empty returned-array insertion ignores out-of-range position");
+        ArrayUtilities.Insert(ref zeroInsert, Enumerable.Empty<int>(), int.MaxValue);
+        AssertSequence(zeroInsert, new[] { 1, 2 }, "Empty raw enumerable insertion ignores out-of-range position");
+
+        var shiftNoOp = new[] { 1, 2, 3 };
+        ArrayUtilities.shiftEnd(shiftNoOp, -1, int.MaxValue, 0);
+        ArrayUtilities.shiftBegin(shiftNoOp, -1, int.MaxValue, 0);
+        ArrayUtilities.shiftRollEnd(shiftNoOp, -1, int.MaxValue, 0);
+        ArrayUtilities.shiftRollBegin(shiftNoOp, -1, int.MaxValue, 0);
+        AssertSequence(ArrayUtilities.shiftExtraEnd(shiftNoOp, -1, int.MaxValue, 0), Array.Empty<int>(), "Raw shiftExtraEnd zero count returns empty");
+        AssertSequence(ArrayUtilities.shiftExtraBegin(shiftNoOp, -1, int.MaxValue, 0), Array.Empty<int>(), "Raw shiftExtraBegin zero count returns empty");
+        AssertSequence(shiftNoOp, new[] { 1, 2, 3 }, "Raw zero-count shifts are no-ops");
+
         CheckThrows<ArgumentOutOfRangeException>(() => ArrayUtilities.Insert(ref inserted, new[] { 7 }, -1), "Ref array insert negative position");
         CheckThrows<ArgumentOutOfRangeException>(() => ArrayUtilities.Insert(ref inserted, new[] { 7 }, inserted.Length + 1), "Ref array insert past end");
     }
@@ -586,7 +631,9 @@ internal static class Program
         CheckThrows<ArgumentOutOfRangeException>(() => _ = pointer[pointer.Length], "Pointer index past end");
         CheckThrows<ArgumentOutOfRangeException>(() => pointer.Insert(-1, new[] { 8 }.ToPointer()), "Pointer insert negative position");
         CheckThrows<ArgumentOutOfRangeException>(() => pointer.Insert(pointer.Length + 1, new[] { 8 }.ToPointer()), "Pointer insert past end");
-        CheckThrows<KeyNotFoundException>(() => pointer.BinaryPop(99), "Pointer BinaryPop missing key");
+        var missingPointerPop = pointer.BinaryPop(99);
+        Check(missingPointerPop.Poped == default, "Pointer BinaryPop missing key returns default.");
+        Check(ReferenceEquals(missingPointerPop.ArrayResult, pointer), "Pointer BinaryPop missing key returns the unchanged pointer.");
 
         var descending = new[] { 5, 4, 3, 2, 1 }.ToPointer();
         descending.Comparer = Comparer<int>.Create((left, right) => right.CompareTo(left));
