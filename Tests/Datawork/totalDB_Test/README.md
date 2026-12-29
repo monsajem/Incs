@@ -28,9 +28,22 @@ and the final summary lists all failures.
   `DeleteUnderlyingRecord`, and subset update tracking.
 - The three `IQueryable` entry points, index-range predicates, unsupported
   predicate fallbacks, subset queries and secondary-index restrictions.
-- One-to-one, one-to-many and many-to-many relation behavior.
+- One-to-one, one-to-many and many-to-many relation registration, lazy view
+  materialization, and simple bidirectional navigation.
 - Deterministic randomized state-machine checks, parallel callers and
   virtual-socket full/incremental synchronization.
+
+## Known implementation limits surfaced by the tests
+
+- `GetElseItems` currently throws `NotImplementedException` because its
+  array path reaches an unimplemented `MakeSameNew` operation. The test
+  asserts this current behavior explicitly; it does not claim that exclusion
+  queries are implemented.
+- Relation write-through operations that update a record containing an
+  embedded `PartOfTable` are not currently asserted here. The current
+  copy/reload path can reach a `PartOfTable` with missing `KeysInfo` state
+  while rebuilding its relation view. Relation mutation/reassignment should
+  be added after that underlying serialization/reload path is corrected.
 
 The console harness deliberately avoids external services. Browser-only
 IndexedDB behavior, HTTP CDN transport, UI rendering in `RuntimeInfo`, and
