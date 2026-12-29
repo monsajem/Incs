@@ -32,3 +32,20 @@ dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration R
 
 The program exits with code 0 only when all assertions pass. The random seed is
 fixed so a regression is reproducible on local machines and in CI.
+
+
+## Additional defect-audit checks
+
+The test executable also runs a separate audit pass after the established regression suite. These checks are deliberately diagnostic: they record each failure and continue to the next case, then return a failing exit code so CI can show multiple independent findings.
+
+The audit currently probes:
+
+- Consistent negative/upper index validation across active implementations.
+- Preservation of custom comparers by `Copy`, `FromTo`, `ToPointer`, and the implicit array-to-pointer conversion.
+- Consistent `BinaryDelete` behavior when a key is absent.
+- Tree-array positional-cache initialization after its `ISerializable.SetData` restoration path.
+- Clearing references from unused backing-array slots after `Clear` and `DeleteByPosition`.
+- Multidimensional `Array.ForEach` behavior for arrays with non-zero lower bounds.
+- Empty raw-array `Pop` behavior.
+
+These tests do not alter production array code. Some findings are potential API-contract questions (notably missing-key `BinaryDelete` behavior and reference clearing); their expected behavior should be agreed before deciding whether to fix or revise those tests.
