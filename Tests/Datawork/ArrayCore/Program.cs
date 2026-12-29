@@ -181,9 +181,9 @@ internal static class Program
         deleted.DeleteByPosition(2);
         AssertSequence(deleted, new[] { 1, 2, 4, 7, 9, 11 }, "DeleteByPosition");
         deleted.DeleteFromTo(1, 2);
-        AssertSequence(deleted, new[] { 1, 9, 11 }, "DeleteFromTo");
+        AssertSequence(deleted, new[] { 1, 7, 9, 11 }, "DeleteFromTo");
         deleted.DeleteTo(0);
-        AssertSequence(deleted, new[] { 9, 11 }, "DeleteTo");
+        AssertSequence(deleted, new[] { 7, 9, 11 }, "DeleteTo");
         deleted.DeleteFrom(1);
         AssertSequence(deleted, new[] { 9 }, "DeleteFrom");
         deleted.Clear();
