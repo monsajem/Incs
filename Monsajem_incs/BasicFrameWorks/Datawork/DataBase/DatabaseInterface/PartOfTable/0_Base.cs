@@ -1,5 +1,6 @@
 ﻿using Monsajem_Incs.Collection.Array.TreeBased;
 using System;
+using System.Linq;
 
 namespace Monsajem_Incs.Database.Base
 {
@@ -7,7 +8,6 @@ namespace Monsajem_Incs.Database.Base
         Table<ValueType, KeyType>
         where KeyType : IComparable<KeyType>
     {
-
         [Serialization.NonSerialized]
         public TableExtras Extras;
 
@@ -20,64 +20,142 @@ namespace Monsajem_Incs.Database.Base
         [Serialization.NonSerialized]
         public (dynamic Table, object Key) HolderTable;
 
+        private bool _ReadyForUpdateAble;
+
         public PartOfTable(KeyType[] NewKEys, Table<ValueType, KeyType> Parent)
         {
-            this.Parent = Parent;
+            this.Parent = Parent ?? throw new ArgumentNullException(nameof(Parent));
 
             base.BasicActions = new BasicActions<ValueType>();
             base.Events = new Events<ValueType>();
             base.SecurityEvents = new SecurityEvents<ValueType>();
 
+            // A PartOfTable has its own key list, but its values and update
+            // codes are read from the parent table.
+            base.BasicActions.Keys = Parent.BasicActions.Keys;
+            base.KeyPos = Parent.KeyPosition;
+            base.GetKey = Parent.GetKey;
+
             base.BasicActions.Items = new Collection.Array.Base.DynamicArray<(ValueType, ulong)>()
             {
                 _GetItem = (pos) =>
                 {
-                    var Value = Parent.GetItem(KeysInfo.Keys[pos]);
+                    var Value = this.Parent.GetItem(KeysInfo.Keys[pos]);
                     return (Value.Value, Value.UpdateCode);
                 }
             };
-            base.BasicActions.Keys = Parent.BasicActions.Keys;
 
+            // Normalize and validate the incoming key set. All lookup and
+            // membership operations on this view rely on sorted unique keys.
+            base.KeysInfo.Keys = new Array<KeyType>();
+            if (NewKEys == null)
+                throw new ArgumentNullException(nameof(NewKEys));
+
+            foreach (var Key in NewKEys)
+            {
+                if (Parent.IsExist(Key) == false)
+                    throw new ArgumentOutOfRangeException(
+                        nameof(NewKEys), Key, "A PartOfTable key must exist in its parent table.");
+
+                if (KeysInfo.Keys.BinarySearch(Key).Index >= 0)
+                    throw new ArgumentException(
+                        $"Duplicate key '{Key}' was supplied to PartOfTable.",
+                        nameof(NewKEys));
+
+                _ = KeysInfo.Keys.BinaryInsert(Key);
+            }
+
+            // Give each table/view its own re-entrancy slot.
+            IgnoreUpdateAble_pos = UpdateAbles<KeyType>.IgnoreUpdateAble_Len;
+            UpdateAbles<KeyType>.IgnoreUpdateAble_Len++;
+
+            // Find the storage-owning table. Nested PartOfTable instances
+            // subscribe to the root so a direct parent update/delete cannot
+            // leave a stale key in a nested view.
+            var RootParent = Parent;
+            while (RootParent is PartOfTable<ValueType, KeyType> Part &&
+                   Part.Parent != null)
+                RootParent = Part.Parent;
+
+            // Insertions and updates are still performed by the parent.
             base.Events.Inserting += (inf) => Parent.Events.Inserting?.Invoke(inf);
             base.SecurityEvents.Inserting += (inf) => Parent.SecurityEvents.Inserting?.Invoke(inf);
             base.Events.Inserted += (inf) => Parent.Events.Inserted?.Invoke(inf);
 
-            base.SecurityEvents.Deleting += (inf) => Parent.SecurityEvents.Deleting?.Invoke(inf);
-            base.Events.Deleting += (inf) => Parent.Events.Deleting?.Invoke(inf);
-            base.Events.Deleted += (inf) => Parent.Events.Deleted?.Invoke(inf);
-
-            base.SecurityEvents.MakeKeys += (inf) => Parent.SecurityEvents.MakeKeys?.Invoke(inf);
-            base.SecurityEvents.Updating += (inf) => Parent.SecurityEvents.Updating?.Invoke(inf);
-            base.Events.Updating += (inf) => Parent.Events.Updating?.Invoke(inf);
-            base.Events.Updated += (inf) =>
+            // Delete on a view means removing membership only. The local
+            // security event supplies the position in this view's own key
+            // list; it deliberately does not invoke the parent's delete path.
+            base.SecurityEvents.Deleting += (inf) =>
             {
-                var OldKey = (KeyType)inf.Info[KeyPos].OldKey;
-                var NewKey = (KeyType)inf.Info[KeyPos].Key;
-                if (OldKey.CompareTo(NewKey) != 0)
-                {
-                    _ = KeysInfo.Keys.BinaryDelete(OldKey);
-                    _ = KeysInfo.Keys.BinaryInsert(NewKey);
-                }
-                Parent.Events.Updated?.Invoke(inf);
-            };
+                var Key = GetKey(inf.Value);
+                var Position = KeysInfo.Keys.BinarySearch(Key).Index;
+                if (Position < 0)
+                    throw new ArgumentOutOfRangeException(nameof(Key), Key, "Key is not in this PartOfTable.");
 
-            base.Events.loading = Parent.Events.loading;
-            base.Events.Saving = Parent.Events.Saving;
-
-            base.GetKey = Parent.GetKey;
-
-
-            base.KeysInfo.Keys = new Array<KeyType>(NewKEys);
-
-            base.Events.Inserted += (inf) =>
-            {
-                _ = Accept(GetKey(inf.Value));
+                var MyInfo = inf.Info[KeyPos];
+                MyInfo.Key = Key;
+                MyInfo.Pos = Position;
             };
 
             base.Events.Deleted += (info) =>
             {
                 _ = Ignore(GetKey(info.Value));
             };
+
+            // Update metadata is generated by, and committed through, the
+            // parent table's update pipeline.
+            base.SecurityEvents.MakeKeys += (inf) => Parent.SecurityEvents.MakeKeys?.Invoke(inf);
+            base.SecurityEvents.Updating += (inf) => Parent.SecurityEvents.Updating?.Invoke(inf);
+            base.Events.Updating += (inf) => Parent.Events.Updating?.Invoke(inf);
+            base.Events.Updated += (inf) => Parent.Events.Updated?.Invoke(inf);
+
+            base.Events.loading = Parent.Events.loading;
+            base.Events.Saving = Parent.Events.Saving;
+
+            // Keep this view aligned when a record is updated directly through
+            // the root table, not only when the update originates from this view.
+            RootParent.Events.Updated += (info) =>
+            {
+                var MyInfo = info.Info[KeyPos];
+                var OldKey = (KeyType)MyInfo.OldKey;
+                var NewKey = (KeyType)MyInfo.Key;
+
+                var OldPosition = KeysInfo.Keys.BinarySearch(OldKey).Index;
+                var NewPosition = KeysInfo.Keys.BinarySearch(NewKey).Index;
+
+                if (OldPosition >= 0 && OldKey.CompareTo(NewKey) != 0)
+                {
+                    KeysInfo.Keys.DeleteByPosition(OldPosition);
+                    if (NewPosition < 0)
+                        _ = KeysInfo.Keys.BinaryInsert(NewKey);
+                }
+
+                if (_UpdateAble != null &&
+                    OldPosition >= 0 &&
+                    IgnoreUpdateAble.BlockLengths == 0)
+                    _UpdateAble.Changed(OldKey, NewKey);
+            };
+
+            // If the underlying record is really deleted from the root table,
+            // remove it from this view. This is separate from view.Delete().
+            RootParent.Events.Deleted += (info) =>
+            {
+                var Key = GetKey(info.Value);
+                if (KeysInfo.Keys.BinarySearch(Key).Index >= 0)
+                    _ = Ignore(Key);
+            };
+
+            // If this view is nested in another PartOfTable, removing a key
+            // from the immediate parent view must also remove it here.
+            if (Parent is PartOfTable<ValueType, KeyType> ParentPart &&
+                ParentPart.Extras != null)
+            {
+                ParentPart.Extras.Ignoring += (info) =>
+                {
+                    if (KeysInfo.Keys.BinarySearch(info.Key).Index >= 0)
+                        _ = Ignore(info.Key);
+                };
+            }
 
             Extras = new TableExtras();
 
@@ -95,21 +173,40 @@ namespace Monsajem_Incs.Database.Base
                     ReadyForUpdateAble();
             };
 
+            // A view gets its own in-memory update stream when its root table
+            // tracks updates. Existing members inherit the root's current code.
+            if (RootParent.UpdateAble != null)
+            {
+                base.BasicActions.UpdateCode = new Register.MemoryRegister<ulong>();
+                var OldCodes = KeysInfo.Keys.Select((Key) =>
+                {
+                    var ParentUpdate = RootParent.UpdateAble[Key];
+                    return (Key, ParentUpdate?.UpdateCode ?? 0UL);
+                });
+                UpdateAble = new UpdateAbles<KeyType>(
+                    base.BasicActions.UpdateCode,
+                    OldCodes);
+            }
+
             IUpdateOrInsert = (OldKey, NewCreator) =>
             {
-                if (PositionOf(OldKey) < 0)
-                {
-                    var Result = Parent.IUpdateOrInsert(OldKey, NewCreator);
-                    Accept(Result);
-                    return Result;
-                }
-                else
-                    return Parent.IUpdateOrInsert(OldKey, NewCreator);
+                var WasMember = PositionOf(OldKey) >= 0;
+                var Result = Parent.IUpdateOrInsert(OldKey, NewCreator);
+
+                if (WasMember == false)
+                    Accept(GetKey(Result));
+
+                return Result;
             };
         }
 
         internal new void ReadyForUpdateAble()
         {
+            if (_ReadyForUpdateAble || _UpdateAble == null || Extras == null)
+                return;
+
+            _ReadyForUpdateAble = true;
+
             Extras.Accepting += (TableExtras.KeyInfo info) =>
             {
                 _UpdateAble.Insert(info.Key);
@@ -125,6 +222,5 @@ namespace Monsajem_Incs.Database.Base
         {
             return "PartTable " + typeof(ValueType).ToString();
         }
-
     }
 }
