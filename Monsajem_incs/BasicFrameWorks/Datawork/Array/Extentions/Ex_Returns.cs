@@ -20,30 +20,27 @@ namespace Monsajem_Incs.Collection.Array
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (Length < 0 || Length > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(Length));
+            Length = Math.Clamp(Length, 0, ar.Length);
             if (ar.Length <= Length)
                 return ar;
-            return ar.To(Length-1);
+            return ar.To(Length - 1);
         }
 
         public static t[] Last<t>(this t[] ar, int Length)
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (Length < 0 || Length > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(Length));
+            Length = Math.Clamp(Length, 0, ar.Length);
             if (ar.Length <= Length)
                 return ar;
-            return ar.From(ar.Length-Length);
+            return ar.From(ar.Length - Length);
         }
 
         public static t[] From<t>(this t[] ar, int from)
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (from < 0 || from > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(from));
+            from = Math.Clamp(from, 0, ar.Length);
             var Result = new t[ar.Length - from];
             System.Array.Copy(ar, from, Result, 0, Result.Length);
             return Result;
@@ -52,8 +49,7 @@ namespace Monsajem_Incs.Collection.Array
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (to < -1 || to >= ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(to));
+            to = Math.Clamp(to, -1, ar.Length - 1);
             if (to == -1)
                 return System.Array.Empty<t>();
             var Result = new t[to + 1];
@@ -112,6 +108,10 @@ namespace Monsajem_Incs.Collection.Array
 
         public static (t Poped, t[] Array) Pop<t>(this t[] ar)
         {
+            if (ar == null)
+                throw new ArgumentNullException(nameof(ar));
+            if (ar.Length == 0)
+                return (default, ar);
             var Item = ar[ar.Length - 1];
             System.Array.Resize(ref ar, ar.Length - 1);
             return (Item, ar);
@@ -199,6 +199,8 @@ namespace Monsajem_Incs.Collection.Array
             if (From < 0 || From > ar.Length)
                 throw new ArgumentOutOfRangeException(nameof(From));
 
+            if (Values.Length == 0)
+                return ar;
             var ArLen = ar.Length;
             System.Array.Resize(ref ar, checked(ar.Length + Values.Length));
             System.Array.Copy(ar, From, ar, From + Values.Length, ArLen - From);
@@ -215,6 +217,8 @@ namespace Monsajem_Incs.Collection.Array
                 throw new ArgumentOutOfRangeException(nameof(From));
 
             var Snapshot = Values.ToArray();
+            if (Snapshot.Length == 0)
+                return ar;
             var ArLen = ar.Length;
             System.Array.Resize(ref ar, checked(ar.Length + Snapshot.Length));
             System.Array.Copy(ar, From, ar, From + Snapshot.Length, ArLen - From);
