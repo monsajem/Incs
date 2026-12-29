@@ -301,7 +301,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Base
                 return;
             _ = Length;
             AddLength(Ar_Len);
-            shiftEndFrom(From, 1);
+            shiftEndFrom(From, Ar_Len);
             SetFromTo(From, Ar, Ar_From, Ar_Len);
         }
     }
