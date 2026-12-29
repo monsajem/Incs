@@ -61,6 +61,8 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.OneArrayBase
         {
             if (sourceArray == null)
                 throw new ArgumentNullException(nameof(sourceArray));
+            if (Length == 0)
+                return;
             if (sourceIndex < 0 || destinationIndex < 0 || Length < 0 ||
                 sourceIndex > sourceArray.Length || Length > sourceArray.Length - sourceIndex ||
                 destinationIndex > this.Length || Length > this.Length - destinationIndex)
