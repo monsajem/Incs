@@ -212,7 +212,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
                 arPos = (arPos * -1) - 2;
                 MyAr = ar[arPos];
 
-                if (MyAr.ar.Length == MinCount)
+                if (MyAr.ar.Length >= MinCount)
                 {
                     Position -= MyAr.FromPos;
                     if (Position == MyAr.ar.Length)
@@ -246,7 +246,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.Hyper
             else
             {
                 MyAr = arInfo.Value;
-                if (MyAr.ar.Length == MinCount)
+                if (MyAr.ar.Length >= MinCount)
                 {
                     var InnerAr = MakeInner();
                     InnerAr.Insert(Value);
