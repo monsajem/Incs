@@ -493,6 +493,11 @@ internal static class Program
         var emptyTuplePop = ArrayUtilities.Pop(Array.Empty<int>());
         Check(emptyTuplePop.Poped == default && emptyTuplePop.Array.Length == 0, "Empty raw tuple Pop returns default without mutation.");
 
+        var rawSorted = new[] { 1, 3, 5 };
+        var missingRawUpdate = ArrayUtilities.BinaryUpdate(rawSorted, 4, 6);
+        Check(missingRawUpdate.OldPlace == ~2 && missingRawUpdate.NewPlace == -1, "Raw BinaryUpdate missing key reports no new position.");
+        AssertSequence(rawSorted, new[] { 1, 3, 5 }, "Raw BinaryUpdate missing key does not mutate");
+
         var zeroInsert = new[] { 1, 2 };
         ArrayUtilities.Insert(ref zeroInsert, Array.Empty<int>(), int.MaxValue);
         AssertSequence(zeroInsert, new[] { 1, 2 }, "Empty raw array insertion ignores out-of-range position");
