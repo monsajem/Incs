@@ -20,14 +20,24 @@ namespace Monsajem_Incs.Database.KeyValue.DirBased
             _ = System.IO.Directory.CreateDirectory(Dir);
             var DirInfo = new DirectoryInfo(Dir);
             var Files = DirInfo.GetFiles().Select(
-                (c) => System.Convert.FromBase64String(c.Name).Deserialize<KeyType>()).ToArray();
+                (c) => DeserializeKey(c.Name)).ToArray();
             _Keys = new Collection.Array.TreeBased.Array<KeyType>(Files);
         }
 
+        // Standard Base64 contains '/' which is a path separator on Windows.
+        // '_' is not part of the standard Base64 alphabet, so this substitution is reversible.
+        private static string SerializeKey(KeyType key) =>
+            System.Convert.ToBase64String(key.Serialize()).Replace('/', '_');
+
+        private static KeyType DeserializeKey(string fileName) =>
+            System.Convert.FromBase64String(fileName.Replace('_', '/')).Deserialize<KeyType>();
+
+        private string GetValuePath(KeyType key) => Dir + SerializeKey(key);
+
         public ValueType this[KeyType Key]
         {
-            get => File.ReadAllBytes(Dir + System.Convert.ToBase64String(Key.Serialize())).Deserialize<ValueType>();
-            set => File.WriteAllBytes(Dir + System.Convert.ToBase64String(Key.Serialize()), value.Serialize());
+            get => File.ReadAllBytes(GetValuePath(Key)).Deserialize<ValueType>();
+            set => File.WriteAllBytes(GetValuePath(Key), value.Serialize());
         }
         public ValueType this[int Position]
         {
@@ -56,7 +66,7 @@ namespace Monsajem_Incs.Database.KeyValue.DirBased
         {
             if (Keys.BinaryDelete(key).Index > -1)
             {
-                File.Delete(Dir + System.Convert.ToBase64String(key.Serialize()));
+                File.Delete(GetValuePath(key));
                 return true;
             }
             return false;
