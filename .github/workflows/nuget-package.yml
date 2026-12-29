@@ -19,6 +19,31 @@ permissions:
   contents: read
 
 jobs:
+  debug-tests:
+    name: Debug tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Run IQueryable tests (Debug)
+        run: dotnet run --project Tests/Datawork/Queryable/Queryable.csproj --configuration Debug
+
+      - name: Run DatabaseInterface totalDB tests (Debug)
+        run: dotnet run --project Tests/Datawork/totalDB_Test/totalDB_Test.csproj --configuration Debug
+
   pack:
     runs-on: ubuntu-latest
 

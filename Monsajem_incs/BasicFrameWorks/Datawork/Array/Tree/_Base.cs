@@ -28,8 +28,17 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
         private Array.ArrayBased.DynamicSize.Array<ValueType> ItemsForDebug =
             new(100);
 
+        private void SyncDebugComparer()
+        {
+            ItemsForDebug.Comparer = Comparer;
+        }
+
         private void CheckBugs()
         {
+            // The debug mirror must use the same ordering as the tree. Use
+            // binary lookup below so invariant checks remain practical for
+            // large collections.
+            SyncDebugComparer();
 
             (int Len, int Deep) CheckInners(Node Current)
             {
@@ -90,7 +99,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                         throw new Exception("Some Data lost!");
                     else if (Current.IsNext == false && Current != Current.Holder.Before)
                         throw new Exception("Some Data lost!");
-                    if (ItemsForDebug.Count((c) => Comparer.Compare(c, Current.Holder.Value) == 0) == 0)
+                    if (ItemsForDebug.BinarySearch(Current.Holder.Value).Index < 0)
                         throw new Exception("Some Data lost!");
                 }
 
@@ -286,22 +295,15 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
         public override int BinaryInsert(ValueType Value)
         {
-#if DEBUG
-            if (
-            BinarySearch(Value)
-                .Index > -1)
-                throw new Exception("Dup")
-                ;
-#endif
             Node Before; Node Next; int Pos;
             var Current = Find(Value, out Before, out Next, out Pos);
             Insert(Value, Current, Before, Next);
 
 #if DEBUG
-            ItemsForDebug.BinaryInsert(Value);
-            var ItemResult = ItemsForDebug.BinarySearch(Value);
-            if (Pos != ItemResult.Index)
-                throw new Exception("Binary insert result is wrong!");
+            // BinaryInsert is an ordered insertion, not a unique-key insertion.
+            // Keep the debug mirror at the exact same position so equal keys
+            // remain supported and the mirror stays aligned with the tree.
+            ItemsForDebug.Insert(Value, Pos);
             CheckBugs();
 #endif
             return Pos;
@@ -315,9 +317,20 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             Result = Current != null ? ((int Index, ValueType Value))(Pos, Current.Value) : ((int Index, ValueType Value))(~Pos, default);
 #if DEBUG
             CheckBugs();
+            SyncDebugComparer();
             var ItemResult = ItemsForDebug.BinarySearch(key);
-            if (Result.Index != ItemResult.Index)
-                throw new Exception("Binary search result is wrong!");
+
+            // With duplicate values, two valid binary searches may return
+            // different positions inside the equal-key run. Only require that
+            // both report a match and that the tree's selected item is equal.
+            if (Result.Index >= 0)
+            {
+                if (ItemResult.Index < 0 ||
+                    Comparer.Compare(ItemsForDebug[Result.Index], key) != 0)
+                    throw new Exception("Binary search result is wrong!");
+            }
+            else if (Result.Index != ItemResult.Index)
+                throw new Exception("Binary search insertion position is wrong!");
 #endif
             return Result;
         }
@@ -432,10 +445,14 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             CacheData.RemoveAt(this.Length);
 
 #if DEBUG
-            var ItemResult = ItemsForDebug.BinaryDelete(Value);
-            CheckBugs();
-            if (Pos != ItemResult.Index)
+            if (Pos < 0 || Pos >= ItemsForDebug.Length ||
+                Comparer.Compare(ItemsForDebug[Pos], Value) != 0)
                 throw new Exception("Binary delete result is wrong!");
+
+            // Delete the same occurrence from the mirror. BinarySearch may
+            // select a different equal item when duplicate keys are present.
+            ItemsForDebug.DeleteByPosition(Pos);
+            CheckBugs();
 #endif
             return Result;
         }
