@@ -71,8 +71,7 @@ namespace Monsajem_Incs.Collection.Array
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (from < 0 || from > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(from));
+            from = Math.Clamp(from, 0, ar.Length);
             System.Array.Resize(ref ar, from);
             return ar;
         }
@@ -80,11 +79,9 @@ namespace Monsajem_Incs.Collection.Array
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (from < 0 || from > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(from));
-            if (To < from - 1 || To >= ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(To));
-            if (To == from - 1)
+            from = Math.Clamp(from, 0, ar.Length);
+            To = Math.Clamp(To, -1, ar.Length - 1);
+            if (To < from)
                 return ar;
 
             var Count = To - from + 1;
@@ -96,8 +93,7 @@ namespace Monsajem_Incs.Collection.Array
         {
             if (ar == null)
                 throw new ArgumentNullException(nameof(ar));
-            if (To < -1 || To >= ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(To));
+            To = Math.Clamp(To, -1, ar.Length - 1);
             if (To == -1)
                 return ar;
 
@@ -196,11 +192,10 @@ namespace Monsajem_Incs.Collection.Array
                 throw new ArgumentNullException(nameof(ar));
             if (Values == null)
                 throw new ArgumentNullException(nameof(Values));
-            if (From < 0 || From > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(From));
-
             if (Values.Length == 0)
                 return ar;
+            if (From < 0 || From > ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
             var ArLen = ar.Length;
             System.Array.Resize(ref ar, checked(ar.Length + Values.Length));
             System.Array.Copy(ar, From, ar, From + Values.Length, ArLen - From);
@@ -213,12 +208,11 @@ namespace Monsajem_Incs.Collection.Array
                 throw new ArgumentNullException(nameof(ar));
             if (Values == null)
                 throw new ArgumentNullException(nameof(Values));
-            if (From < 0 || From > ar.Length)
-                throw new ArgumentOutOfRangeException(nameof(From));
-
             var Snapshot = Values.ToArray();
             if (Snapshot.Length == 0)
                 return ar;
+            if (From < 0 || From > ar.Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
             var ArLen = ar.Length;
             System.Array.Resize(ref ar, checked(ar.Length + Snapshot.Length));
             System.Array.Copy(ar, From, ar, From + Snapshot.Length, ArLen - From);
