@@ -45,6 +45,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             if (destination == null)
                 throw new System.ArgumentNullException(nameof(destination));
+            if (Length == 0)
+                return;
             if (Length < 0 || sourceIndex < 0 || destinationIndex < 0 ||
                 sourceIndex > this.Length || Length > this.Length - sourceIndex ||
                 destinationIndex > destination.Length || Length > destination.Length - destinationIndex)
@@ -58,6 +60,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             if (destination == null)
                 throw new System.ArgumentNullException(nameof(destination));
+            if (Length == 0)
+                return;
             if (Length < 0 || sourceIndex < 0 || destinationIndex < 0 ||
                 sourceIndex > this.Length || Length > this.Length - sourceIndex ||
                 destinationIndex > destination.Length || Length > destination.Length - destinationIndex)
@@ -72,6 +76,8 @@ namespace Monsajem_Incs.Collection.Array.Base
         {
             if (sourceArray == null)
                 throw new System.ArgumentNullException(nameof(sourceArray));
+            if (Length == 0)
+                return;
             if (Length < 0 || sourceIndex < 0 || destinationIndex < 0 ||
                 sourceIndex > sourceArray.Length || Length > sourceArray.Length - sourceIndex ||
                 destinationIndex > this.Length || Length > this.Length - destinationIndex)

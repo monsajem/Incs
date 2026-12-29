@@ -30,6 +30,7 @@ namespace Monsajem_Incs.Collection.Array.ArrayBased.MultiplierSize
         [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override void DeleteFrom(int from)
         {
+            from = Math.Clamp(from, 0, Length);
             Length = from;
             from = Length + 1000;
             if (Length < MinLen)
