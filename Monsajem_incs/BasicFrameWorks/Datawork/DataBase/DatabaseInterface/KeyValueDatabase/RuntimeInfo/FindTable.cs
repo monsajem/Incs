@@ -111,7 +111,7 @@ namespace Monsajem_Incs.Database.Base
                     string Key,
                     Action<(TableInfo TableInfo, object Key)> OnUpdate = null,
                     Action<(TableInfo TableInfo, object Key)> OnDelete = null) =>
-                MakeShowViewForItem(ConvertStringToKey(Key));
+                MakeShowViewForItem(ConvertStringToKey(Key), OnUpdate, OnDelete);
 
             public HTMLElement MakeEditView(
                     string Key,
