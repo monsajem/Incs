@@ -62,7 +62,9 @@ A table can create additional key views over the same underlying records:
     var customersByEmail = customers.MakeUniqueKey(
         customer => customer.Name);
 
-MakeKey creates a non-unique key view. MakeUniqueKey enforces uniqueness for that secondary key. Both reuse the same underlying records, so changes to a record are visible through each key view.
+MakeKey creates a non-unique key view. MakeUniqueKey enforces uniqueness for that secondary key. Both reuse the same underlying records. Existing rows are indexed immediately, and later inserts, updates, key changes, and deletes in the primary table keep the secondary index synchronized. Reading a secondary index resolves its key to the underlying record; duplicate keys enumerate each matching record.
+
+Secondary indexes are read-only views. Insert, update, and delete records through the primary table so all indexes and update tracking are changed together. A secondary index cannot be used to create another secondary index.
 
 Choose a key selector whose value is stable and whose comparer provides the desired order. A non-unique key view is appropriate when several records may share the same secondary value.
 

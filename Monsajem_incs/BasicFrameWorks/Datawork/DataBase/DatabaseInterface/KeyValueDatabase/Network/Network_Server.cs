@@ -33,6 +33,9 @@ namespace Monsajem_Incs.Database.Base
                 {
                     PartTable = (PartOfTable<ValueType, KeyType>)Table;
                     ParentTable = PartTable.Parent;
+                    if (ParentTable.UpdateAble == null)
+                        throw new InvalidOperationException(
+                            "PartOfTable synchronization requires update tracking on its parent table.");
                     Table.MoveRelations = ParentTable.MoveRelations;
                 }
 
@@ -49,7 +52,13 @@ namespace Monsajem_Incs.Database.Base
                         var MyUpCode = MyUpCodes[i];
                         await Client.SendData(MyUpCode.UpdateCode);
                         if (IsPartOfTable)
-                            await Client.SendData(ParentTable.UpdateAble[MyUpCode.Key].UpdateCode);
+                        {
+                            var ParentUpdate = ParentTable.UpdateAble[MyUpCode.Key];
+                            if (ParentUpdate == null)
+                                throw new InvalidOperationException(
+                                    $"Parent update tracking does not contain key '{MyUpCode.Key}'.");
+                            await Client.SendData(ParentUpdate.UpdateCode);
+                        }
                     }
                     for (int i = 0; i < len; i++)
                     {
@@ -105,6 +114,10 @@ namespace Monsajem_Incs.Database.Base
                     bool IsPartOfTable)
                    where KeyType : IComparable<KeyType>
         {
+            if (Table.UpdateAble == null)
+                throw new InvalidOperationException(
+                    "SendUpdate requires update tracking to be enabled on the table.");
+
             var LastUpdateCode = await Client.GetData<ulong>();//1
             _ = await Client.SendData(Table.UpdateAble.UpdateCode.Value);//2
             if (Table.UpdateAble.UpdateCode < LastUpdateCode)
