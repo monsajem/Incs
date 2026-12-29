@@ -1,48 +1,31 @@
 name: Database performance benchmarks
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'Monsajem_incs/BasicFrameWorks/Datawork/DataBase/**'
-      - 'Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/**'
-      - 'Benchmarks/Datawork/DatabaseProviders/**'
-      - '.github/workflows/database-performance.yml'
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'Monsajem_incs/BasicFrameWorks/Datawork/DataBase/**'
-      - 'Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/**'
-      - 'Benchmarks/Datawork/DatabaseProviders/**'
-      - '.github/workflows/database-performance.yml'
   workflow_dispatch:
-  schedule:
-    - cron: '30 2 * * 1'
+    inputs:
+      run_description:
+        description: Optional note shown in the report
+        required: false
+        type: string
+
+# Serialize all benchmark runs across branches. A second dispatch cannot run
+# concurrently with the active benchmark run.
+concurrency:
+  group: incs-database-benchmark-exclusive
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   benchmark:
-    name: ${{ matrix.provider }} provider
+    name: Sequential database benchmark suite
     runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        provider:
-          - array-table
-          - directory-table
-          - keyvalue-dirbased
-          - stream-table
-          - cdn-table
+    timeout-minutes: 360
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: 'true'
-      DB_BENCH_PROVIDER: ${{ matrix.provider }}
+      DB_BENCH_RUN_DESCRIPTION: ${{ github.event.inputs.run_description }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,6 +34,23 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Capture runner hardware
+        shell: pwsh
+        run: |
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name)
+          $ramGb = [Math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 2)
+          if (-not $cpu) { $cpu = $env:PROCESSOR_IDENTIFIER }
+          "DB_BENCH_CPU=$cpu" >> $env:GITHUB_ENV
+          "DB_BENCH_RAM_GB=$ramGb" >> $env:GITHUB_ENV
+          Write-Host "CPU: $cpu"
+          Write-Host "RAM: $ramGb GB"
+          Write-Host "Logical processors: $env:NUMBER_OF_PROCESSORS"
 
       - name: Restore and build once
         shell: pwsh
@@ -62,154 +62,155 @@ jobs:
           dotnet build $project --configuration Release --no-restore -p:Optimize=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run 16 independent CRUD tests (120-second limit per test)
+      - name: Run every provider and operation sequentially (120 seconds per test)
         shell: pwsh
         run: |
-          $provider = $env:DB_BENCH_PROVIDER
+          $providerIds = @("array-table", "directory-table", "keyvalue-dirbased", "stream-table", "cdn-table")
+          $recordCounts = @(100, 1000, 10000, 1000000)
+          $operations = @("insert", "read", "update", "delete")
           $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\DatabaseProviders\bin\Release\net8.0\DatabaseProviders.dll"
+          $resultsDir = Join-Path $env:GITHUB_WORKSPACE "benchmark-results"
+          New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
           if (-not (Test-Path $dll)) { throw "Benchmark assembly not found: $dll" }
 
-          $counts = @(100, 1000, 10000, 1000000)
-          $operations = @("insert", "read", "update", "delete")
           $suiteFailed = $false
+          $testNumber = 0
+          $totalTests = $providerIds.Count * $recordCounts.Count * $operations.Count
 
-          foreach ($count in $counts) {
-            foreach ($operation in $operations) {
-              $output = Join-Path $env:GITHUB_WORKSPACE "result-$provider-$count-$operation.json"
-              $stdout = Join-Path $env:RUNNER_TEMP "benchmark-$provider-$count-$operation.stdout.txt"
-              $stderr = Join-Path $env:RUNNER_TEMP "benchmark-$provider-$count-$operation.stderr.txt"
-              Remove-Item $output, $stdout, $stderr -Force -ErrorAction SilentlyContinue
+          # Deliberately use nested foreach loops and one child process at a time.
+          # No matrix, background start, task fan-out, or parallel provider execution.
+          foreach ($provider in $providerIds) {
+            foreach ($count in $recordCounts) {
+              foreach ($operation in $operations) {
+                $testNumber++
+                $fileName = "result-$provider-$count-$operation.json"
+                $output = Join-Path $resultsDir $fileName
+                $stdout = Join-Path $env:RUNNER_TEMP "$testNumber.stdout.txt"
+                $stderr = Join-Path $env:RUNNER_TEMP "$testNumber.stderr.txt"
+                Remove-Item $output, $stdout, $stderr -Force -ErrorAction SilentlyContinue
 
-              Write-Host "Starting independent test: $provider / $count records / $operation (hard limit: 120 seconds)."
-              $arguments = "$dll --provider $provider --count $count --operation $operation --output $output"
-              $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+                Write-Host ""
+                Write-Host "[$testNumber/$totalTests] $provider | $count records | $operation"
+                Write-Host "Starting exactly one isolated process; hard wall-clock limit is 120 seconds."
 
-              $completed = $process.WaitForExit(120000)
-              if (-not $completed) {
-                Write-Warning "$provider / $count / $operation exceeded 120 seconds; stopping this test only."
-                & "$env:WINDIR\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
+                $arguments = '"{0}" --provider {1} --count {2} --operation {3} --output "{4}"' -f $dll, $provider, $count, $operation, $output
+                $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 
-                if (Test-Path $output) {
-                  try {
-                    $timeoutResult = Get-Content $output -Raw | ConvertFrom-Json
-                    $timeoutResult.status = "TimedOut"
-                    $timeoutResult.error = "Hard timeout: this provider/count/operation test was stopped after 120 seconds."
-                    $timeoutResult.completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
+                $completed = $process.WaitForExit(120000)
+
+                if (-not $completed) {
+                  Write-Warning "$provider / $count / $operation exceeded 120 seconds. Stopping only this process."
+                  & "$env:WINDIR\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
+
+                  $timeoutResult = $null
+                  if (Test-Path $output) {
+                    try {
+                      $timeoutResult = Get-Content $output -Raw | ConvertFrom-Json
+                      $timeoutResult.status = "TimedOut"
+                      $timeoutResult.error = "Hard timeout: this provider/count/operation test was stopped after 120 seconds. Completed samples are retained."
+                      $timeoutResult.completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
+                    }
+                    catch {
+                      $timeoutResult = $null
+                    }
                   }
-                  catch {
+
+                  if ($null -eq $timeoutResult) {
                     $timeoutResult = [ordered]@{
                       provider = $provider
                       operation = $operation
                       recordCount = [int]$count
                       status = "TimedOut"
-                      sampleCount = 0
                       requestedSamples = 100
                       windowSize = 20
-                      error = "Hard timeout after 120 seconds; the partial result file could not be parsed."
+                      sampleCount = 0
+                      samplesMilliseconds = @()
+                      samplesAllocatedBytes = @()
+                      samplesGen0 = @()
+                      samplesGen1 = @()
+                      samplesGen2 = @()
+                      error = "Hard timeout after 120 seconds; no complete sample result was available."
+                      completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
                     }
                   }
-                }
-                else {
-                  $timeoutResult = [ordered]@{
-                    provider = $provider
-                    operation = $operation
-                    recordCount = [int]$count
-                    status = "TimedOut"
-                    sampleCount = 0
-                    requestedSamples = 100
-                    windowSize = 20
-                    error = "Hard timeout after 120 seconds; no partial sample result was written."
-                  }
-                }
 
-                $timeoutResult | ConvertTo-Json -Depth 10 | Set-Content -Path $output -Encoding utf8
-                $suiteFailed = $true
-              }
-              else {
-                $process.Refresh()
-                if (Test-Path $stdout) { Get-Content $stdout -Raw | Write-Host }
-                if (Test-Path $stderr) { Get-Content $stderr -Raw | Write-Host }
-
-                if (-not (Test-Path $output)) {
-                  $failedResult = [ordered]@{
-                    provider = $provider
-                    operation = $operation
-                    recordCount = [int]$count
-                    status = "Failed"
-                    sampleCount = 0
-                    requestedSamples = 100
-                    windowSize = 20
-                    error = "Benchmark process exited with code $($process.ExitCode) without producing a result file."
-                  }
-                  $failedResult | ConvertTo-Json -Depth 10 | Set-Content -Path $output -Encoding utf8
-                }
-
-                if ($process.ExitCode -ne 0) {
-                  Write-Warning "$provider / $count / $operation failed with exit code $($process.ExitCode)."
+                  $timeoutResult | ConvertTo-Json -Depth 20 | Set-Content -Path $output -Encoding utf8
                   $suiteFailed = $true
                 }
+                else {
+                  $process.Refresh()
+                  if (Test-Path $stdout) { Get-Content $stdout -Raw | Write-Host }
+                  if (Test-Path $stderr) { Get-Content $stderr -Raw | Write-Host }
+
+                  if (-not (Test-Path $output)) {
+                    $failedResult = [ordered]@{
+                      provider = $provider
+                      operation = $operation
+                      recordCount = [int]$count
+                      status = "Failed"
+                      requestedSamples = 100
+                      windowSize = 20
+                      sampleCount = 0
+                      samplesMilliseconds = @()
+                      samplesAllocatedBytes = @()
+                      samplesGen0 = @()
+                      samplesGen1 = @()
+                      samplesGen2 = @()
+                      error = "Benchmark process exited with code $($process.ExitCode) without producing a result file."
+                      completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
+                    }
+                    $failedResult | ConvertTo-Json -Depth 20 | Set-Content -Path $output -Encoding utf8
+                  }
+
+                  if ($process.ExitCode -ne 0) {
+                    Write-Warning "$provider / $count / $operation failed with exit code $($process.ExitCode)."
+                    $suiteFailed = $true
+                  }
+                }
+
+                Write-Host "Finished [$testNumber/$totalTests]. No next test starts before this process has exited."
               }
             }
           }
 
           if ($suiteFailed) {
-            Write-Error "At least one independent CRUD benchmark test failed or timed out for $provider."
+            Write-Error "One or more independent benchmark tests failed or timed out. All remaining tests were still executed."
             exit 1
           }
 
-      - name: Upload provider results
+      - name: Generate BLite-style Markdown and CSV reports
+        id: generate-report
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: database-benchmark-${{ matrix.provider }}
-          path: result-${{ matrix.provider }}-*.json
-          if-no-files-found: warn
-          retention-days: 30
-
-  report:
-    name: Generate consolidated Markdown report
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: benchmark
-    if: always()
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Download individual case results
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          pattern: database-benchmark-*
-          path: benchmark-results
-          merge-multiple: true
-
-      - name: Generate Markdown report
+        shell: pwsh
         env:
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
-          python3 Benchmarks/Datawork/DatabaseProviders/generate_report.py benchmark-results Benchmarks/Results/DataBase/latest.md
+          python Benchmarks/Datawork/DatabaseProviders/generate_report.py benchmark-results Benchmarks/Results/DataBase/latest.md Benchmarks/Results/DataBase/latest.csv
 
-      - name: Upload consolidated report
+      - name: Upload raw results and reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: database-performance-report
-          path: Benchmarks/Results/DataBase/latest.md
-          if-no-files-found: error
+          name: database-performance-report-and-raw-results
+          path: |
+            benchmark-results/*.json
+            Benchmarks/Results/DataBase/latest.md
+            Benchmarks/Results/DataBase/latest.csv
+          if-no-files-found: warn
           retention-days: 90
 
-      - name: Commit report to the current branch
-        if: github.event_name != 'pull_request' && github.ref_type == 'branch'
+      - name: Commit report to the manually selected branch
+        if: always() && steps.generate-report.outcome == 'success' && github.ref_type == 'branch'
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Benchmarks/Results/DataBase/latest.md
+          git add Benchmarks/Results/DataBase/latest.md Benchmarks/Results/DataBase/latest.csv
           if git diff --cached --quiet; then
-            echo "Benchmark report has not changed."
+            echo "Benchmark reports have not changed."
           else
-            git commit -m "Update database benchmark results"
+            git commit -m "Update database benchmark report"
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi
