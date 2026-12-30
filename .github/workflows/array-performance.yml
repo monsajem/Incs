@@ -24,7 +24,7 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: 'true'
-      ARRAY_BENCH_RUN_DESCRIPTION: ${ github.event.inputs.run_description }
+      ARRAY_BENCH_RUN_DESCRIPTION: ${{ github.event.inputs.run_description }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -137,9 +137,9 @@ jobs:
         if: always()
         shell: pwsh
         env:
-          GITHUB_SHA: ${ github.sha }
-          GITHUB_RUN_ID: ${ github.run_id }
-          GITHUB_REF_NAME: ${ github.ref_name }
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           python Benchmarks/Datawork/ArrayPerformance/generate_report.py array-benchmark-results Benchmarks/Results/ArrayPerformance/latest.md Benchmarks/Results/ArrayPerformance/latest.csv
 
