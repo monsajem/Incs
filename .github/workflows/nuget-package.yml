@@ -38,6 +38,12 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      - name: Run Serializer, Database providers and TCP integration tests (Debug)
+        run: dotnet run --project Tests/Datawork/Serialization/DatabaseNetwork/DatabaseNetwork.csproj --configuration Debug
+
+      - name: Run RuntimeSerializer tests (Debug)
+        run: dotnet run --project Tests/Datawork/Serialization/Runtime/RuntimeSerialization.csproj --configuration Debug
+
       - name: Run IQueryable tests (Debug)
         run: dotnet run --project Tests/Datawork/Queryable/Queryable.csproj --configuration Debug
 
@@ -83,6 +89,11 @@ jobs:
       - name: Run ArrayCore regression and contract audit (Release)
         run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Release
 
+      - name: Run Serializer, Database providers and TCP integration tests (Release)
+        run: dotnet run --project Tests/Datawork/Serialization/DatabaseNetwork/DatabaseNetwork.csproj --configuration Release
+
+      - name: Run RuntimeSerializer tests (Release)
+        run: dotnet run --project Tests/Datawork/Serialization/Runtime/RuntimeSerialization.csproj --configuration Release
       - name: Run KeyValueDB regression tests (Release)
         run: dotnet run --project Tests/Datawork/KeyValueDBRegression/KeyValueDBRegression.csproj --configuration Release
 
