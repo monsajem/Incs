@@ -178,11 +178,7 @@ internal static class Program
         }
         finally
         {
-            // KeyValue.DirBased has an internal periodic index-save loop.
-            // Let its final save cycle finish before removing this provider's files.
-            if (result.Provider == "keyvalue-dirbased")
-                Thread.Sleep(1100);
-
+            // The KeyValue.DirBased table stops and joins its saver during Dispose.
             TryDeleteDirectory(root);
         }
     }
@@ -462,9 +458,6 @@ internal static class Program
         }
         finally
         {
-            if (provider == "keyvalue-dirbased")
-                Thread.Sleep(1100);
-
             TryDeleteDirectory(root);
         }
     }

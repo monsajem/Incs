@@ -11,34 +11,64 @@ namespace Monsajem_Incs.Database.KeyValue.DirBased
     public class FileDictionary<KeyType, ValueType> :
         Collection.IDictionary<KeyType, ValueType>
     {
-        private string Dir;
+        private readonly string Dir;
         [Serialization.NonSerialized]
         private Collection.Array.Base.IArray<KeyType> _Keys;
+
         public FileDictionary(string Dir)
         {
-            this.Dir = Dir + "\\";
-            _ = System.IO.Directory.CreateDirectory(Dir);
+            this.Dir = Dir;
+            _ = Directory.CreateDirectory(Dir);
+
             var DirInfo = new DirectoryInfo(Dir);
-            var Files = DirInfo.GetFiles().Select(
-                (c) => DeserializeKey(c.Name)).ToArray();
+            // BinarySearch and BinaryInsert require the in-memory key index to be sorted.
+            var Files = DirInfo.GetFiles()
+                .Select(file => DeserializeKey(file.Name))
+                .OrderBy(key => key)
+                .ToArray();
+
             _Keys = new Collection.Array.TreeBased.Array<KeyType>(Files);
         }
 
-        // Standard Base64 contains '/' which is a path separator on Windows.
-        // '_' is not part of the standard Base64 alphabet, so this substitution is reversible.
+        // New names use a prefix that cannot occur in the legacy Base64 alphabet.
+        // Hex is case-insensitive-safe on Windows, unlike Base64.
         private static string SerializeKey(KeyType key) =>
-            System.Convert.ToBase64String(key.Serialize()).Replace('/', '_');
+            "!" + Convert.ToHexString(key.Serialize());
 
-        private static KeyType DeserializeKey(string fileName) =>
-            System.Convert.FromBase64String(fileName.Replace('_', '/')).Deserialize<KeyType>();
+        private static string SerializeLegacyKey(KeyType key) =>
+            Convert.ToBase64String(key.Serialize()).Replace('/', '_');
 
-        private string GetValuePath(KeyType key) => Dir + SerializeKey(key);
+        private static KeyType DeserializeKey(string fileName)
+        {
+            if (fileName.StartsWith("!", StringComparison.Ordinal))
+                return Convert.FromHexString(fileName.Substring(1)).Deserialize<KeyType>();
+
+            // Keep existing Base64-backed tables readable.
+            return Convert.FromBase64String(fileName.Replace('_', '/')).Deserialize<KeyType>();
+        }
+
+        private string GetNewValuePath(KeyType key) =>
+            Path.Combine(Dir, SerializeKey(key));
+
+        private string GetLegacyValuePath(KeyType key) =>
+            Path.Combine(Dir, SerializeLegacyKey(key));
+
+        private string GetValuePath(KeyType key)
+        {
+            var newPath = GetNewValuePath(key);
+            if (File.Exists(newPath))
+                return newPath;
+
+            var legacyPath = GetLegacyValuePath(key);
+            return File.Exists(legacyPath) ? legacyPath : newPath;
+        }
 
         public ValueType this[KeyType Key]
         {
             get => File.ReadAllBytes(GetValuePath(Key)).Deserialize<ValueType>();
             set => File.WriteAllBytes(GetValuePath(Key), value.Serialize());
         }
+
         public ValueType this[int Position]
         {
             get => this[Keys[Position]];
@@ -53,8 +83,20 @@ namespace Monsajem_Incs.Database.KeyValue.DirBased
         {
             if (Keys.BinarySearch(key).Index > -1)
                 throw new Exception("Value Is Exist");
+
             _ = Keys.BinaryInsert(key);
-            this[key] = value;
+            try
+            {
+                // Always write new records with the collision-safe format.
+                // Do not fall back to a legacy filename here: another legacy key
+                // may map to the same Windows path after case folding.
+                File.WriteAllBytes(GetNewValuePath(key), value.Serialize());
+            }
+            catch
+            {
+                _ = Keys.BinaryDelete(key);
+                throw;
+            }
         }
 
         public bool ContainKey(KeyType Key)
@@ -79,6 +121,7 @@ namespace Monsajem_Incs.Database.KeyValue.DirBased
                 value = this[key];
                 return true;
             }
+
             value = default;
             return false;
         }
@@ -97,9 +140,16 @@ namespace Monsajem_Incs.Database.KeyValue.DirBased
     {
         public Table(string Dir,
             Func<ValueType, KeyType> GetKey, bool IsUpdatAble) :
-            base((b) => File.WriteAllBytes(Dir + "\\K", b),
-                 () => File.Exists(Dir + "\\K") ? File.ReadAllBytes(Dir + "\\K") : null,
-                 new FileDictionary<KeyType, (ValueType, ulong)>(Dir + "\\V"), GetKey, IsUpdatAble)
+            base(
+                bytes => File.WriteAllBytes(Path.Combine(Dir, "K"), bytes),
+                () =>
+                {
+                    var path = Path.Combine(Dir, "K");
+                    return File.Exists(path) ? File.ReadAllBytes(path) : null;
+                },
+                new FileDictionary<KeyType, (ValueType, ulong)>(Path.Combine(Dir, "V")),
+                GetKey,
+                IsUpdatAble)
         {
             TableName = new DirectoryInfo(Dir).Name;
         }

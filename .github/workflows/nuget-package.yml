@@ -47,6 +47,9 @@ jobs:
       - name: Run ArrayCore regression and contract audit (Debug)
         run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Debug
 
+      - name: Run KeyValueDB regression tests (Debug)
+        run: dotnet run --project Tests/Datawork/KeyValueDBRegression/KeyValueDBRegression.csproj --configuration Debug
+
   pack:
     runs-on: ubuntu-latest
 
@@ -73,6 +76,9 @@ jobs:
 
       - name: Run ArrayCore regression and contract audit (Release)
         run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Release
+
+      - name: Run KeyValueDB regression tests (Release)
+        run: dotnet run --project Tests/Datawork/KeyValueDBRegression/KeyValueDBRegression.csproj --configuration Release
 
       - name: Pack
         shell: bash
