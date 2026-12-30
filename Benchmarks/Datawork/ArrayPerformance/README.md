@@ -10,7 +10,6 @@ This project measures the concrete array implementations that use the shared Mon
 - ArrayHuge<T>
 - TreeBased.Array<T>
 - Base.DynamicArray<T>, using a delegate-backed System.Array store
-- StreamCollection<T>, which is implemented under Datawork/Stream but derives from the same Array base interface
 
 The internal MultiplierSize.Array<T> cannot be instantiated from this external benchmark project. The Array/Stream/Array_.cs file is currently commented out, so it does not provide a compiled implementation. Abstract types in _Base are tested through their concrete descendants.
 
