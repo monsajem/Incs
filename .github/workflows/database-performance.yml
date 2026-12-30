@@ -21,6 +21,7 @@ jobs:
   benchmark:
     name: Sequential database benchmark suite
     runs-on: windows-latest
+    # No per-test timeout is applied. This is the GitHub Actions job-level limit.
     timeout-minutes: 360
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -62,12 +63,11 @@ jobs:
           dotnet build $project --configuration Release --no-restore -p:Optimize=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run every provider and operation sequentially (120 seconds per test)
+      - name: Run each provider/count once, sequentially
         shell: pwsh
         run: |
           $providerIds = @("array-table", "directory-table", "keyvalue-dirbased", "stream-table", "cdn-table")
           $recordCounts = @(100, 1000, 10000, 1000000)
-          $operations = @("insert", "read", "update", "delete")
           $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\DatabaseProviders\bin\Release\net8.0\DatabaseProviders.dll"
           $resultsDir = Join-Path $env:GITHUB_WORKSPACE "benchmark-results"
           New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
@@ -75,111 +75,65 @@ jobs:
 
           $suiteFailed = $false
           $testNumber = 0
-          $totalTests = $providerIds.Count * $recordCounts.Count * $operations.Count
+          $totalTests = $providerIds.Count * $recordCounts.Count
 
-          # Deliberately use nested foreach loops and one child process at a time.
-          # No matrix, background start, task fan-out, or parallel provider execution.
+          # A process handles one provider + one Count. It prepares the dataset once,
+          # then runs FindItem, Update, Insert, Delete in that fixed order.
+          # The next process does not start until this one exits.
           foreach ($provider in $providerIds) {
             foreach ($count in $recordCounts) {
-              foreach ($operation in $operations) {
-                $testNumber++
-                $fileName = "result-$provider-$count-$operation.json"
-                $output = Join-Path $resultsDir $fileName
-                $stdout = Join-Path $env:RUNNER_TEMP "$testNumber.stdout.txt"
-                $stderr = Join-Path $env:RUNNER_TEMP "$testNumber.stderr.txt"
-                Remove-Item $output, $stdout, $stderr -Force -ErrorAction SilentlyContinue
+              $testNumber++
+              $fileName = "result-$provider-$count.json"
+              $output = Join-Path $resultsDir $fileName
+              $stdout = Join-Path $env:RUNNER_TEMP "$testNumber.stdout.txt"
+              $stderr = Join-Path $env:RUNNER_TEMP "$testNumber.stderr.txt"
+              Remove-Item $output, $stdout, $stderr -Force -ErrorAction SilentlyContinue
 
-                Write-Host ""
-                Write-Host "[$testNumber/$totalTests] $provider | $count records | $operation"
-                Write-Host "Starting exactly one isolated process; hard wall-clock limit is 120 seconds."
+              Write-Host ""
+              Write-Host "[$testNumber/$totalTests] $provider | $count records"
+              Write-Host "One table preparation; then 20 distributed actions for each operation in fixed order."
+              Write-Host "There is no per-test two-minute timeout. Waiting for this process to exit."
 
-                $arguments = '"{0}" --provider {1} --count {2} --operation {3} --output "{4}"' -f $dll, $provider, $count, $operation, $output
-                $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+              $arguments = '"{0}" --provider {1} --count {2} --output "{3}"' -f $dll, $provider, $count, $output
+              $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 
-                $completed = $process.WaitForExit(120000)
+              # Intentionally wait without a per-test timeout.
+              $process.WaitForExit()
+              $process.Refresh()
 
-                if (-not $completed) {
-                  Write-Warning "$provider / $count / $operation exceeded 120 seconds. Stopping only this process."
-                  & "$env:WINDIR\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
-                  $process.WaitForExit()
+              if (Test-Path $stdout) { Get-Content $stdout -Raw | Write-Host }
+              if (Test-Path $stderr) { Get-Content $stderr -Raw | Write-Host }
 
-                  $timeoutResult = $null
-                  if (Test-Path $output) {
-                    try {
-                      $timeoutResult = Get-Content $output -Raw | ConvertFrom-Json
-                      $timeoutResult.status = "TimedOut"
-                      $timeoutResult.error = "Hard timeout: this provider/count/operation test was stopped after 120 seconds. Completed samples are retained."
-                      $timeoutResult.completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
-                    }
-                    catch {
-                      $timeoutResult = $null
-                    }
-                  }
-
-                  if ($null -eq $timeoutResult) {
-                    $timeoutResult = [ordered]@{
-                      provider = $provider
-                      operation = $operation
-                      recordCount = [int]$count
-                      status = "TimedOut"
-                      requestedSamples = 100
-                      windowSize = 20
-                      sampleCount = 0
-                      samplesMilliseconds = @()
-                      samplesAllocatedBytes = @()
-                      samplesGen0 = @()
-                      samplesGen1 = @()
-                      samplesGen2 = @()
-                      error = "Hard timeout after 120 seconds; no complete sample result was available."
-                      completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
-                    }
-                  }
-
-                  $timeoutResult | ConvertTo-Json -Depth 20 | Set-Content -Path $output -Encoding utf8
-                  $suiteFailed = $true
+              if (-not (Test-Path $output)) {
+                $failedResult = [ordered]@{
+                  provider = $provider
+                  recordCount = [int]$count
+                  status = "Failed"
+                  expectedActionsPerOperation = 20
+                  preparedRecordCount = 0
+                  finalRecordCount = 0
+                  operations = @()
+                  error = "Benchmark process exited with code $($process.ExitCode) without producing a result file."
+                  completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
                 }
-                else {
-                  $process.Refresh()
-                  if (Test-Path $stdout) { Get-Content $stdout -Raw | Write-Host }
-                  if (Test-Path $stderr) { Get-Content $stderr -Raw | Write-Host }
-
-                  if (-not (Test-Path $output)) {
-                    $failedResult = [ordered]@{
-                      provider = $provider
-                      operation = $operation
-                      recordCount = [int]$count
-                      status = "Failed"
-                      requestedSamples = 100
-                      windowSize = 20
-                      sampleCount = 0
-                      samplesMilliseconds = @()
-                      samplesAllocatedBytes = @()
-                      samplesGen0 = @()
-                      samplesGen1 = @()
-                      samplesGen2 = @()
-                      error = "Benchmark process exited with code $($process.ExitCode) without producing a result file."
-                      completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
-                    }
-                    $failedResult | ConvertTo-Json -Depth 20 | Set-Content -Path $output -Encoding utf8
-                  }
-
-                  if ($process.ExitCode -ne 0) {
-                    Write-Warning "$provider / $count / $operation failed with exit code $($process.ExitCode)."
-                    $suiteFailed = $true
-                  }
-                }
-
-                Write-Host "Finished [$testNumber/$totalTests]. No next test starts before this process has exited."
+                $failedResult | ConvertTo-Json -Depth 20 | Set-Content -Path $output -Encoding utf8
               }
+
+              if ($process.ExitCode -ne 0) {
+                Write-Warning "$provider / $count failed with exit code $($process.ExitCode)."
+                $suiteFailed = $true
+              }
+
+              Write-Host "Finished [$testNumber/$totalTests]. No next process starts before this process has exited."
             }
           }
 
           if ($suiteFailed) {
-            Write-Error "One or more independent benchmark tests failed or timed out. All remaining tests were still executed."
+            Write-Error "One or more provider/count runs failed. All remaining sequential runs were still attempted."
             exit 1
           }
 
-      - name: Generate BLite-style Markdown and CSV reports
+      - name: Generate Markdown and CSV reports
         id: generate-report
         if: always()
         shell: pwsh

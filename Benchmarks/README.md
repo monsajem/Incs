@@ -7,14 +7,18 @@ This directory contains executable performance experiments for selected data str
 ## Projects
 
 - Datawork: array, file database, key-value database, serialization, stream collection, and database provider workloads.
-- DatabaseProviders: sequential, manually triggered CRUD measurements for ArrayTable, DirectoryTable, KeyValue.DirBased.Table, StreamTable, and CDNTable.
+- DatabaseProviders: manual, sequential performance measurements for ArrayTable, DirectoryTable, KeyValue.DirBased.Table, StreamTable, and CDNTable.
 - Serializer: comparison sample using BenchmarkDotNet and several external serializers.
 
 ## Database provider benchmark
 
-The database provider workflow runs only on an explicit `workflow_dispatch`. It never starts because of pushes, pull requests, or a schedule. One Windows runner executes all providers, record counts, and operations sequentially; only one benchmark process is active at a time. Each independent provider/count/operation test is capped at 120 seconds.
+The database provider workflow runs only on an explicit workflow_dispatch. It never starts because of pushes, pull requests, or a schedule. One Windows runner executes five providers and four dataset sizes sequentially. There is one process for each provider/count pair, and all four operation stages run inside that process.
 
-Each test attempts up to 100 samples and reports the minimum of the last up to 20 completed samples, along with Mean, 95% confidence half-width, StdDev, Median, allocation, GC counts, and ratio against ArrayTable.
+For each pair, the table is filled exactly once. The sequence is FindItem, Update, Insert, Delete; each stage times 20 individual operations on records distributed across the original table. Initial records have even keys; 20 new odd keys are inserted between existing records across the table; then 20 other seeded rows are deleted. The final row count is checked, so the table does not need to be refilled between stages.
+
+There is no per-test two-minute timeout. The workflow retains a 360-minute job-level ceiling.
+
+The report uses Count, best/worst Action Time, best/worst actions/s, and Job Done (Count × Action Time). Job Done is an extrapolated estimate, not a measured full-table duration. The CSV also contains mean/median latency, allocation and GC diagnostics, and preparation time.
 
 See [DatabaseProviders README](Datawork/DatabaseProviders/README.md), [latest Markdown report](Results/DataBase/latest.md), and [latest CSV](Results/DataBase/latest.csv).
 
@@ -31,6 +35,7 @@ The data-work projects in this repository target older .NET versions (many targe
 The projects use a mix of the Timing helper, custom sampling, and BenchmarkDotNet. They do not all use identical warm-up, iteration, memory diagnostics, or input datasets. Results from different projects are therefore not directly comparable.
 
 Before reporting a performance result:
+
 1. Build in Release mode.
 2. Run on the same machine and runtime as the comparison.
 3. Use the same input size and operation mix.

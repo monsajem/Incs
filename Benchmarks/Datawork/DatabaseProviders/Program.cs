@@ -11,37 +11,40 @@ using Monsajem_Incs.Database.Stream;
 internal static class Program
 {
     private const string InitialPayload = "Incs database benchmark payload 000000000000000000000000";
-    private const string UpdatedPayload = "Incs database benchmark updated payload 000000000000000000";
-    private const int MaximumSamples = 100;
-    private const int TailWindowSize = 20;
-    private const int WarmupRecords = 16;
+    private const string UpdatedPayload = "Incs database benchmark payload 111111111111111111111111";
+    private const string InsertedPayload = "Incs database benchmark payload 222222222222222222222222";
+    private const int ActionsPerOperation = 20;
+    private const int WarmupRecordCount = 100;
 
     private static int Main(string[] args)
     {
-        var provider = GetOption(args, "--provider");
-        var operation = GetOption(args, "--operation");
-        var countText = GetOption(args, "--count");
-        var output = GetOption(args, "--output");
+        string provider;
+        string countText;
+        string output;
 
-        if (!int.TryParse(countText, out var count) || count <= 0)
+        try
         {
-            Console.Error.WriteLine("--count must be a positive integer.");
+            provider = GetOption(args, "--provider");
+            countText = GetOption(args, "--count");
+            output = GetOption(args, "--output");
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine(exception.Message);
             return 2;
         }
 
-        if (!IsValidOperation(operation))
+        if (!int.TryParse(countText, out var count) || count < ActionsPerOperation * 5)
         {
-            Console.Error.WriteLine("--operation must be one of: insert, read, update, delete.");
+            Console.Error.WriteLine($"--count must be at least {ActionsPerOperation * 5} so the 20-position samples stay distinct.");
             return 2;
         }
 
         var result = new BenchmarkResult
         {
             Provider = provider,
-            Operation = operation,
             RecordCount = count,
-            RequestedSamples = MaximumSamples,
-            WindowSize = TailWindowSize,
+            ExpectedActionsPerOperation = ActionsPerOperation,
             StartedUtc = DateTimeOffset.UtcNow,
             OperatingSystem = RuntimeInformation.OSDescription,
             Runtime = RuntimeInformation.FrameworkDescription,
@@ -74,11 +77,18 @@ internal static class Program
         }
 
         Console.WriteLine(
-            $"{result.Provider} / {result.RecordCount:N0} / {result.Operation} | " +
-            $"{result.Status} | n={result.SampleCount} | " +
-            $"best-tail={result.BestTailMilliseconds:N2} ms | " +
-            $"mean={result.MeanMilliseconds:N2} ms | " +
-            $"allocated={result.MeanAllocatedBytes / 1024d:N2} KB");
+            $"{result.Provider} / {result.RecordCount:N0} records | {result.Status} | " +
+            $"{result.Operations.Count} operation stages | " +
+            $"prepared={result.PreparedRecordCount:N0} | final={result.FinalRecordCount:N0}");
+
+        foreach (var operation in result.Operations)
+        {
+            Console.WriteLine(
+                $"  {operation.Name}: {operation.Status}, " +
+                $"{operation.Samples.Count}/{ActionsPerOperation} actions, " +
+                $"best={operation.BestActionTimeMilliseconds:N6} ms, " +
+                $"worst={operation.WorstActionTimeMilliseconds:N6} ms");
+        }
 
         return result.Status == "Passed" ? 0 : 1;
     }
@@ -90,9 +100,6 @@ internal static class Program
             throw new ArgumentException($"Missing required option: {name}");
         return args[index + 1];
     }
-
-    private static bool IsValidOperation(string operation) =>
-        operation is "insert" or "read" or "update" or "delete";
 
     private static void RunBenchmark(BenchmarkResult result, string output)
     {
@@ -106,49 +113,73 @@ internal static class Program
 
         try
         {
-            WarmUp(result.Provider, result.Operation, Path.Combine(root, "warmup"));
+            // Warm-up uses a separate temporary table and is never part of the measured dataset.
+            WarmUp(result.Provider, Path.Combine(root, "warmup"));
+
+            using var lease = CreateTable(result.Provider, Path.Combine(root, "measured"));
+            var table = lease.Table;
+
+            // Phase 1: prepare the complete dataset exactly once. No timing data is taken here.
+            var preparation = Stopwatch.StartNew();
+            InsertInitialRecords(table, result.RecordCount);
+            preparation.Stop();
+
+            result.PreparationMilliseconds = preparation.Elapsed.TotalMilliseconds;
+            result.PreparedRecordCount = table.KeysInfo.Keys.Length;
+            if (result.PreparedRecordCount != result.RecordCount)
+                throw new InvalidOperationException(
+                    $"Preparation mismatch: expected {result.RecordCount:N0}, " +
+                    $"found {result.PreparedRecordCount:N0} records.");
+
             SaveResult(output, result);
 
-            using (var lease = CreateTable(result.Provider, Path.Combine(root, "measured")))
+            // Each operation selects one distinct point from each of 20 equal-width regions.
+            // Even keys are seeded; odd keys are available for interleaved inserts.
+            var findPositions = GetDistributedPositions(result.RecordCount, 1, 5);
+            var updatePositions = GetDistributedPositions(result.RecordCount, 2, 5);
+            var insertPositions = GetDistributedPositions(result.RecordCount, 3, 5);
+            var deletePositions = GetDistributedPositions(result.RecordCount, 4, 5);
+
+            // Phase 2: fixed operation order. No stage refills or recreates the measured table.
+            RunOperation(result, output, "FindItem_1",
+                operation => RunFindItem(table, findPositions, operation));
+
+            RunOperation(result, output, "Update_2",
+                operation => RunUpdate(table, updatePositions, operation));
+
+            RunOperation(result, output, "Insert_3",
+                operation => RunInsert(table, insertPositions, operation));
+
+            RunOperation(result, output, "Delete_4",
+                operation => RunDelete(table, deletePositions, operation));
+
+            result.FinalRecordCount = table.KeysInfo.Keys.Length;
+            if (result.FinalRecordCount != result.RecordCount)
+                throw new InvalidOperationException(
+                    $"Final row-count mismatch: expected {result.RecordCount:N0}, " +
+                    $"found {result.FinalRecordCount:N0}. Insert and delete stages must balance.");
+
+            // Confirm updated records remain changed and inserted records still exist.
+            foreach (var position in updatePositions)
             {
-                var table = lease.Table;
-                var count = result.RecordCount;
+                var id = position * 2;
+                var item = table.GetItemOrDefaultItem(id);
+                if (item is null || item.Value.Id != id || item.Value.Payload != UpdatedPayload)
+                    throw new InvalidOperationException($"Update final verification failed for record {id}.");
+            }
 
-                if (result.Operation is "read" or "update" or "delete")
-                    AddPreparationTime(result, () => InsertRecords(table, count));
-
-                for (var sampleIndex = 0; sampleIndex < MaximumSamples; sampleIndex++)
-                {
-                    if (result.Operation == "delete" && sampleIndex > 0)
-                        AddPreparationTime(result, () => InsertRecords(table, count));
-
-                    var measurement = MeasureOperation(result.Operation, table, count);
-
-                    VerifyAfterSample(result.Operation, table, count);
-
-                    result.SamplesMilliseconds.Add(measurement.ElapsedMilliseconds);
-                    result.SamplesAllocatedBytes.Add(measurement.AllocatedBytes);
-                    result.SamplesGen0.Add(measurement.Gen0Collections);
-                    result.SamplesGen1.Add(measurement.Gen1Collections);
-                    result.SamplesGen2.Add(measurement.Gen2Collections);
-                    result.SampleCount = result.SamplesMilliseconds.Count;
-
-                    UpdateSummary(result);
-                    result.CompletedUtc = DateTimeOffset.UtcNow;
-                    SaveResult(output, result);
-
-                    // Restore the exact initial state outside the timed section.
-                    if (result.Operation == "insert")
-                        AddPreparationTime(result, () => DeleteRecords(table, count));
-                    else if (result.Operation == "update")
-                        AddPreparationTime(result, () => RestoreRecords(table, count));
-                }
+            foreach (var position in insertPositions)
+            {
+                var id = position * 2 + 1;
+                var item = table.GetItemOrDefaultItem(id);
+                if (item is null || item.Value.Id != id || item.Value.Payload != InsertedPayload)
+                    throw new InvalidOperationException($"Insert final verification failed for record {id}.");
             }
         }
         finally
         {
             // KeyValue.DirBased has an internal periodic index-save loop.
-            // Let its final save cycle finish before removing this test's files.
+            // Let its final save cycle finish before removing this provider's files.
             if (result.Provider == "keyvalue-dirbased")
                 Thread.Sleep(1100);
 
@@ -156,7 +187,241 @@ internal static class Program
         }
     }
 
-    private static void WarmUp(string provider, string operation, string root)
+    private static void RunOperation(
+        BenchmarkResult result,
+        string output,
+        string name,
+        Action<OperationResult> execute)
+    {
+        var operation = new OperationResult
+        {
+            Name = name,
+            Status = "Running",
+            RecordCount = result.RecordCount,
+            ExpectedActions = ActionsPerOperation,
+            StartedUtc = DateTimeOffset.UtcNow
+        };
+
+        result.Operations.Add(operation);
+        SaveResult(output, result);
+
+        try
+        {
+            execute(operation);
+            if (operation.Samples.Count != ActionsPerOperation)
+                throw new InvalidOperationException(
+                    $"{name} completed {operation.Samples.Count} actions; expected {ActionsPerOperation}.");
+
+            UpdateOperationSummary(operation);
+            operation.Status = "Passed";
+        }
+        catch (Exception exception)
+        {
+            operation.Status = "Failed";
+            operation.Error = exception.ToString();
+            throw;
+        }
+        finally
+        {
+            operation.CompletedUtc = DateTimeOffset.UtcNow;
+            UpdateOperationSummary(operation);
+            SaveResult(output, result);
+        }
+    }
+
+    private static void RunFindItem(
+        Table<BenchmarkRecord, int> table,
+        int[] positions,
+        OperationResult operation)
+    {
+        for (var index = 0; index < positions.Length; index++)
+        {
+            var key = positions[index] * 2;
+            BenchmarkRecord found = null;
+
+            var sample = MeasureAction(index + 1, key,
+                () => found = table.GetItemOrDefaultItem(key)?.Value);
+
+            if (found is null || found.Id != key || found.Payload != InitialPayload)
+                throw new InvalidOperationException($"FindItem verification failed for key {key}.");
+
+            operation.Samples.Add(sample);
+        }
+    }
+
+    private static void RunUpdate(
+        Table<BenchmarkRecord, int> table,
+        int[] positions,
+        OperationResult operation)
+    {
+        for (var index = 0; index < positions.Length; index++)
+        {
+            var key = positions[index] * 2;
+            var oldValue = new BenchmarkRecord { Id = key, Payload = InitialPayload };
+
+            var sample = MeasureAction(index + 1, key,
+                () => table.Update(oldValue, value => value.Payload = UpdatedPayload));
+
+            var updated = table.GetItemOrDefaultItem(key);
+            if (updated is null || updated.Value.Id != key || updated.Value.Payload != UpdatedPayload)
+                throw new InvalidOperationException($"Update verification failed for key {key}.");
+
+            operation.Samples.Add(sample);
+        }
+    }
+
+    private static void RunInsert(
+        Table<BenchmarkRecord, int> table,
+        int[] positions,
+        OperationResult operation)
+    {
+        for (var index = 0; index < ActionsPerOperation; index++)
+        {
+            var key = positions[index] * 2 + 1;
+
+            var sample = MeasureAction(index + 1, key, () =>
+                table.Insert(value =>
+                {
+                    value.Id = key;
+                    value.Payload = InsertedPayload;
+                }));
+
+            var inserted = table.GetItemOrDefaultItem(key);
+            if (inserted is null || inserted.Value.Id != key || inserted.Value.Payload != InsertedPayload)
+                throw new InvalidOperationException($"Insert verification failed for key {key}.");
+
+            operation.Samples.Add(sample);
+        }
+    }
+
+    private static void RunDelete(
+        Table<BenchmarkRecord, int> table,
+        int[] positions,
+        OperationResult operation)
+    {
+        // Delete by key, not mutable position. Descending key order keeps selection deterministic.
+        var descending = positions.OrderByDescending(position => position).ToArray();
+
+        for (var index = 0; index < descending.Length; index++)
+        {
+            var position = descending[index];
+            var key = position * 2;
+            var oldValue = new BenchmarkRecord { Id = key, Payload = InitialPayload };
+
+            var sample = MeasureAction(index + 1, key, () => table.Delete(oldValue));
+
+            if (table.GetItemOrDefaultItem(key) is not null)
+                throw new InvalidOperationException($"Delete verification failed for key {key}.");
+
+            operation.Samples.Add(sample);
+        }
+    }
+
+    private static ActionSample MeasureAction(int actionIndex, int recordId, Action action)
+    {
+        // Timer and diagnostic counters are prepared before the measured interval.
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var gen0Before = GC.CollectionCount(0);
+        var gen1Before = GC.CollectionCount(1);
+        var gen2Before = GC.CollectionCount(2);
+
+        var start = Stopwatch.GetTimestamp();
+        action();
+        var elapsedTicks = Stopwatch.GetTimestamp() - start;
+
+        return new ActionSample
+        {
+            Index = actionIndex,
+            RecordId = recordId,
+            ElapsedTicks = elapsedTicks,
+            ElapsedMilliseconds = elapsedTicks * 1000d / Stopwatch.Frequency,
+            AllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore,
+            Gen0Collections = GC.CollectionCount(0) - gen0Before,
+            Gen1Collections = GC.CollectionCount(1) - gen1Before,
+            Gen2Collections = GC.CollectionCount(2) - gen2Before
+        };
+    }
+
+    private static void UpdateOperationSummary(OperationResult operation)
+    {
+        var times = operation.Samples
+            .Select(sample => sample.ElapsedMilliseconds)
+            .Where(value => double.IsFinite(value) && value >= 0)
+            .OrderBy(value => value)
+            .ToArray();
+
+        operation.CompletedActions = times.Length;
+        if (times.Length == 0)
+            return;
+
+        operation.BestActionTimeMilliseconds = times[0];
+        operation.WorstActionTimeMilliseconds = times[^1];
+        operation.MeanActionTimeMilliseconds = times.Average();
+        operation.MedianActionTimeMilliseconds = Median(times);
+
+        operation.BestActionsPerSecond = RatePerSecond(operation.BestActionTimeMilliseconds);
+        operation.WorstActionsPerSecond = RatePerSecond(operation.WorstActionTimeMilliseconds);
+
+        operation.BestJobDoneMilliseconds =
+            operation.RecordCount * operation.BestActionTimeMilliseconds;
+        operation.WorstJobDoneMilliseconds =
+            operation.RecordCount * operation.WorstActionTimeMilliseconds;
+
+        operation.MeanAllocatedBytes = operation.Samples.Count == 0
+            ? 0
+            : operation.Samples.Average(sample => (double)sample.AllocatedBytes);
+        operation.MeanGen0 = operation.Samples.Average(sample => (double)sample.Gen0Collections);
+        operation.MeanGen1 = operation.Samples.Average(sample => (double)sample.Gen1Collections);
+        operation.MeanGen2 = operation.Samples.Average(sample => (double)sample.Gen2Collections);
+    }
+
+    private static double RatePerSecond(double actionTimeMilliseconds) =>
+        actionTimeMilliseconds <= 0 ? 0 : 1000d / actionTimeMilliseconds;
+
+    private static double Median(double[] sortedValues)
+    {
+        var middle = sortedValues.Length / 2;
+        return sortedValues.Length % 2 == 0
+            ? (sortedValues[middle - 1] + sortedValues[middle]) / 2d
+            : sortedValues[middle];
+    }
+
+    private static int[] GetDistributedPositions(int recordCount, int slotNumerator, int slotDenominator)
+    {
+        if (recordCount < ActionsPerOperation * 5)
+            throw new ArgumentOutOfRangeException(nameof(recordCount));
+
+        var positions = new int[ActionsPerOperation];
+
+        for (var index = 0; index < ActionsPerOperation; index++)
+        {
+            var start = (long)index * recordCount / ActionsPerOperation;
+            var end = (long)(index + 1) * recordCount / ActionsPerOperation;
+            var width = end - start;
+            var offset = width * slotNumerator / slotDenominator;
+            positions[index] = checked((int)(start + offset));
+        }
+
+        if (positions.Distinct().Count() != ActionsPerOperation)
+            throw new InvalidOperationException("Distributed sample positions are not unique.");
+
+        return positions;
+    }
+
+    private static void InsertInitialRecords(Table<BenchmarkRecord, int> table, int count)
+    {
+        for (var key = 0; key < count; key++)
+        {
+            var currentKey = key;
+            table.Insert(value =>
+            {
+                value.Id = currentKey * 2;
+                value.Payload = InitialPayload;
+            });
+        }
+    }
+
+    private static void WarmUp(string provider, string root)
     {
         Directory.CreateDirectory(root);
 
@@ -165,10 +430,35 @@ internal static class Program
             using var lease = CreateTable(provider, root);
             var table = lease.Table;
 
-            if (operation != "insert")
-                InsertRecords(table, WarmupRecords);
+            InsertInitialRecords(table, WarmupRecordCount);
 
-            _ = MeasureOperation(operation, table, WarmupRecords);
+            var find = GetDistributedPositions(WarmupRecordCount, 1, 5);
+            var update = GetDistributedPositions(WarmupRecordCount, 2, 5);
+            var insert = GetDistributedPositions(WarmupRecordCount, 3, 5);
+            var delete = GetDistributedPositions(WarmupRecordCount, 4, 5);
+
+            foreach (var position in find)
+                _ = table.GetItemOrDefaultItem(position * 2);
+
+            foreach (var position in update)
+                table.Update(new BenchmarkRecord { Id = position * 2, Payload = InitialPayload },
+                    value => value.Payload = UpdatedPayload);
+
+            for (var index = 0; index < ActionsPerOperation; index++)
+            {
+                var key = insert[index] * 2 + 1;
+                table.Insert(value =>
+                {
+                    value.Id = key;
+                    value.Payload = InsertedPayload;
+                });
+            }
+
+            foreach (var position in delete.OrderByDescending(value => value))
+                table.Delete(new BenchmarkRecord { Id = position * 2, Payload = InitialPayload });
+
+            if (table.KeysInfo.Keys.Length != WarmupRecordCount)
+                throw new InvalidOperationException("Warm-up table did not return to its original record count.");
         }
         finally
         {
@@ -179,193 +469,13 @@ internal static class Program
         }
     }
 
-    private static void AddPreparationTime(BenchmarkResult result, Action action)
-    {
-        var stopwatch = Stopwatch.StartNew();
-        action();
-        stopwatch.Stop();
-        result.PreparationMillisecondsTotal += stopwatch.Elapsed.TotalMilliseconds;
-    }
-
-    private static BenchmarkSample MeasureOperation(
-        string operation,
-        Table<BenchmarkRecord, int> table,
-        int count)
-    {
-        // Allocate the timer and read counters before the measured interval.
-        var stopwatch = new Stopwatch();
-        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        var gen0Before = GC.CollectionCount(0);
-        var gen1Before = GC.CollectionCount(1);
-        var gen2Before = GC.CollectionCount(2);
-        stopwatch.Start();
-
-        switch (operation)
-        {
-            case "insert":
-                InsertRecords(table, count);
-                break;
-            case "read":
-                _ = ReadAndVerifyRecords(table, count);
-                break;
-            case "update":
-                UpdateRecords(table, count);
-                break;
-            case "delete":
-                DeleteRecords(table, count);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unknown operation.");
-        }
-
-        stopwatch.Stop();
-
-        return new BenchmarkSample
-        {
-            ElapsedMilliseconds = stopwatch.Elapsed.TotalMilliseconds,
-            AllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore,
-            Gen0Collections = GC.CollectionCount(0) - gen0Before,
-            Gen1Collections = GC.CollectionCount(1) - gen1Before,
-            Gen2Collections = GC.CollectionCount(2) - gen2Before
-        };
-    }
-
-    private static void InsertRecords(Table<BenchmarkRecord, int> table, int count)
-    {
-        for (var key = 0; key < count; key++)
-        {
-            var currentKey = key;
-            table.Insert(value =>
-            {
-                value.Id = currentKey;
-                value.Payload = InitialPayload;
-            });
-        }
-    }
-
-    private static long ReadAndVerifyRecords(Table<BenchmarkRecord, int> table, int count)
-    {
-        long checksum = 0;
-
-        for (var key = 0; key < count; key++)
-        {
-            var value = table.GetItem(key).Value;
-            if (value.Id != key || value.Payload != InitialPayload)
-                throw new InvalidOperationException($"Read verification failed for key {key}.");
-
-            checksum += value.Id;
-        }
-
-        return checksum;
-    }
-
-    private static void UpdateRecords(Table<BenchmarkRecord, int> table, int count)
-    {
-        for (var key = 0; key < count; key++)
-            table.Update(key, value => value.Payload = UpdatedPayload);
-    }
-
-    private static void RestoreRecords(Table<BenchmarkRecord, int> table, int count)
-    {
-        for (var key = 0; key < count; key++)
-            table.Update(key, value => value.Payload = InitialPayload);
-    }
-
-    private static void DeleteRecords(Table<BenchmarkRecord, int> table, int count)
-    {
-        // Descending deletes avoid unnecessary shifting in array-backed providers.
-        for (var key = count - 1; key >= 0; key--)
-            table.Delete(key);
-    }
-
-    private static void VerifyAfterSample(
-        string operation,
-        Table<BenchmarkRecord, int> table,
-        int count)
-    {
-        switch (operation)
-        {
-            case "insert":
-            {
-                var last = table.GetItem(count - 1).Value;
-                if (last.Id != count - 1 || last.Payload != InitialPayload)
-                    throw new InvalidOperationException("Insert verification failed.");
-                break;
-            }
-            case "update":
-            {
-                var last = table.GetItem(count - 1).Value;
-                if (last.Id != count - 1 || last.Payload != UpdatedPayload)
-                    throw new InvalidOperationException("Update verification failed.");
-                break;
-            }
-            case "delete":
-                if (table.KeysInfo.Keys.Length != 0)
-                    throw new InvalidOperationException("Delete verification failed: table is not empty.");
-                break;
-        }
-    }
-
-    private static void UpdateSummary(BenchmarkResult result)
-    {
-        var all = result.SamplesMilliseconds.ToArray();
-        var tail = all.TakeLast(result.WindowSize).ToArray();
-
-        result.SelectedSampleCount = tail.Length;
-        result.BestTailMilliseconds = tail.Length == 0 ? 0 : tail.Min();
-        result.MeanMilliseconds = all.Length == 0 ? 0 : all.Average();
-        result.MedianMilliseconds = all.Length == 0 ? 0 : Median(all);
-        result.StandardDeviationMilliseconds = StandardDeviation(all);
-        result.Error95Milliseconds = all.Length < 2
-            ? 0
-            : 1.96 * result.StandardDeviationMilliseconds / Math.Sqrt(all.Length);
-
-        result.MeanAllocatedBytes = Average(result.SamplesAllocatedBytes);
-        result.MeanGen0 = Average(result.SamplesGen0);
-        result.MeanGen1 = Average(result.SamplesGen1);
-        result.MeanGen2 = Average(result.SamplesGen2);
-        result.OperationsPerSecond = OperationsPerSecond(result.RecordCount, result.BestTailMilliseconds);
-    }
-
-    private static double Average(List<long> values) =>
-        values.Count == 0 ? 0 : values.Average(value => (double)value);
-
-    private static double Average(List<int> values) =>
-        values.Count == 0 ? 0 : values.Average(value => (double)value);
-
-    private static double Median(double[] values)
-    {
-        var ordered = values.OrderBy(value => value).ToArray();
-        var middle = ordered.Length / 2;
-
-        return ordered.Length % 2 == 0
-            ? (ordered[middle - 1] + ordered[middle]) / 2d
-            : ordered[middle];
-    }
-
-    private static double StandardDeviation(double[] values)
-    {
-        if (values.Length < 2)
-            return 0;
-
-        var mean = values.Average();
-        var sumSquares = values.Sum(value => (value - mean) * (value - mean));
-        return Math.Sqrt(sumSquares / (values.Length - 1));
-    }
-
-    private static double OperationsPerSecond(int operations, double milliseconds)
-    {
-        var seconds = milliseconds / 1000d;
-        return seconds <= 0 ? 0 : operations / seconds;
-    }
-
     private static ProviderLease CreateTable(string provider, string root)
     {
         Directory.CreateDirectory(root);
 
         if (provider == "cdn-table")
         {
-            // One fresh register for each independent provider/count/operation test.
+            // Use one fresh in-memory register for the complete provider/count run.
             DataRegister.Register = new MemoryRegister<object>();
             DataRegister.AutoSave = true;
         }
@@ -382,7 +492,8 @@ internal static class Program
                 Directory.CreateDirectory(storagePath);
                 return new ProviderLease(new DirectoryTable<BenchmarkRecord, int>(storagePath, getKey, IsUpdateAble: false));
             case "keyvalue-dirbased":
-                return new ProviderLease(new Monsajem_Incs.Database.KeyValue.DirBased.Table<BenchmarkRecord, int>(storagePath, getKey, IsUpdatAble: false));
+                return new ProviderLease(new Monsajem_Incs.Database.KeyValue.DirBased.Table<BenchmarkRecord, int>(
+                    storagePath, getKey, IsUpdatAble: false));
             case "stream-table":
             {
                 var stream = new FileStream(
@@ -402,7 +513,15 @@ internal static class Program
 
     private static void ValidateProvider(string provider)
     {
-        string[] allowed = ["array-table", "directory-table", "keyvalue-dirbased", "stream-table", "cdn-table"];
+        string[] allowed =
+        [
+            "array-table",
+            "directory-table",
+            "keyvalue-dirbased",
+            "stream-table",
+            "cdn-table"
+        ];
+
         if (!allowed.Contains(provider, StringComparer.Ordinal))
             throw new ArgumentException($"Unknown provider '{provider}'.");
     }
@@ -431,7 +550,7 @@ internal static class Program
         }
         catch
         {
-            // Cleanup is intentionally best-effort and is not part of a timed operation.
+            // Cleanup is intentionally best-effort and outside the measured operations.
         }
     }
 
@@ -464,8 +583,11 @@ internal static class Program
     }
 }
 
-internal sealed class BenchmarkSample
+internal sealed class ActionSample
 {
+    public int Index { get; set; }
+    public int RecordId { get; set; }
+    public long ElapsedTicks { get; set; }
     public double ElapsedMilliseconds { get; set; }
     public long AllocatedBytes { get; set; }
     public int Gen0Collections { get; set; }
@@ -473,11 +595,36 @@ internal sealed class BenchmarkSample
     public int Gen2Collections { get; set; }
 }
 
+internal sealed class OperationResult
+{
+    public string Name { get; set; } = "";
+    public string Status { get; set; } = "Pending";
+    public int RecordCount { get; set; }
+    public int ExpectedActions { get; set; }
+    public int CompletedActions { get; set; }
+    public List<ActionSample> Samples { get; set; } = [];
+    public double BestActionTimeMilliseconds { get; set; }
+    public double WorstActionTimeMilliseconds { get; set; }
+    public double MeanActionTimeMilliseconds { get; set; }
+    public double MedianActionTimeMilliseconds { get; set; }
+    public double BestActionsPerSecond { get; set; }
+    public double WorstActionsPerSecond { get; set; }
+    public double BestJobDoneMilliseconds { get; set; }
+    public double WorstJobDoneMilliseconds { get; set; }
+    public double MeanAllocatedBytes { get; set; }
+    public double MeanGen0 { get; set; }
+    public double MeanGen1 { get; set; }
+    public double MeanGen2 { get; set; }
+    public DateTimeOffset StartedUtc { get; set; }
+    public DateTimeOffset CompletedUtc { get; set; }
+    public string? Error { get; set; }
+}
+
 internal sealed class BenchmarkResult
 {
     public string Provider { get; set; } = "";
-    public string Operation { get; set; } = "";
     public int RecordCount { get; set; }
+    public int ExpectedActionsPerOperation { get; set; }
     public string Status { get; set; } = "Running";
     public DateTimeOffset StartedUtc { get; set; }
     public DateTimeOffset CompletedUtc { get; set; }
@@ -488,25 +635,9 @@ internal sealed class BenchmarkResult
     public string RamGb { get; set; } = "";
     public int ProcessorCount { get; set; }
     public string Commit { get; set; } = "";
-    public int RequestedSamples { get; set; }
-    public int WindowSize { get; set; }
-    public int SampleCount { get; set; }
-    public int SelectedSampleCount { get; set; }
-    public List<double> SamplesMilliseconds { get; set; } = [];
-    public List<long> SamplesAllocatedBytes { get; set; } = [];
-    public List<int> SamplesGen0 { get; set; } = [];
-    public List<int> SamplesGen1 { get; set; } = [];
-    public List<int> SamplesGen2 { get; set; } = [];
-    public double MeanMilliseconds { get; set; }
-    public double Error95Milliseconds { get; set; }
-    public double StandardDeviationMilliseconds { get; set; }
-    public double MedianMilliseconds { get; set; }
-    public double BestTailMilliseconds { get; set; }
-    public double OperationsPerSecond { get; set; }
-    public double MeanAllocatedBytes { get; set; }
-    public double MeanGen0 { get; set; }
-    public double MeanGen1 { get; set; }
-    public double MeanGen2 { get; set; }
-    public double PreparationMillisecondsTotal { get; set; }
+    public int PreparedRecordCount { get; set; }
+    public int FinalRecordCount { get; set; }
+    public double PreparationMilliseconds { get; set; }
+    public List<OperationResult> Operations { get; set; } = [];
     public string? Error { get; set; }
 }

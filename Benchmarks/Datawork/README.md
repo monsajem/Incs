@@ -8,7 +8,7 @@ This directory contains executable experiments for the data structure and databa
 |---|---|
 | ArrayDb | Large insert/update/delete workloads against ArrayTable |
 | ArrayExtentions | Randomized and stress tests for collection/array operations, plus optional read/insert/delete timing methods |
-| DatabaseProviders | Manual, single-runner, sequential CRUD benchmarks for five database providers |
+| DatabaseProviders | Manual, single-runner, sequential performance measurements for five database providers |
 | FileDatabase | DirectoryTable insert, update, lookup, delete, relation, and mixed-operation workloads |
 | KeyValueDB | A basic directory-backed key-value table storage check |
 | Serialization | Repeated serialization/deserialization of an object graph |
@@ -16,9 +16,9 @@ This directory contains executable experiments for the data structure and databa
 
 ## Database provider benchmark
 
-See [DatabaseProviders/README.md](DatabaseProviders/README.md). Its GitHub Actions workflow is **manual only** and performs 80 independent tests on one runner, one process at a time. Each provider/count/operation test has its own 120-second process timeout. The benchmark project is built once.
+See [DatabaseProviders/README.md](DatabaseProviders/README.md). Its GitHub Actions workflow is **manual only** and performs 20 provider/count runs on one runner, one process at a time. Each process prepares its dataset once and executes four operations in the order FindItem, Update, Insert, Delete. There is no per-test two-minute timeout; the workflow retains a 360-minute job-level ceiling.
 
-The report is structured by Insert, Read, Update, and Delete, with provider comparison tables for each input size. It also reports Mean, 95% confidence half-width, StdDev, Median, best of the last up to 20 samples, allocation, GC counts, and ratio against ArrayTable.
+Each operation measures 20 individual calls against records distributed across the table. The output shows best/worst Action Time, actions/s, and Job Done (Count × Action Time). Job Done is an extrapolated estimate for performing Count actions; it is not a measured full-table run. The report also documents the actual BenchmarkRecord test class, its key layout, operation sequence, validation, preparation, and runner details.
 
 Latest reports:
 - [Markdown benchmark report](../Results/DataBase/latest.md)
