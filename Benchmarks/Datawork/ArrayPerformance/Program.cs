@@ -316,7 +316,6 @@ internal static class Program
             "tree-based" => new CreatedArray(
                 new Monsajem_Incs.Collection.Array.TreeBased.Array<int>()),
             "dynamic-adapter" => CreateDynamicAdapter(capacity),
-            "stream-collection" => CreateStreamCollection(),
             _ => throw new ArgumentException("Unknown implementation: " + implementationId)
         };
     }
@@ -364,14 +363,6 @@ internal static class Program
         };
 
         return new CreatedArray(adapter);
-    }
-
-    private static CreatedArray CreateStreamCollection()
-    {
-        var stream = new MemoryStream();
-        return new CreatedArray(
-            new Monsajem_Incs.Collection.StreamCollection<int>(stream),
-            stream);
     }
 
     private static BenchmarkMetric Measure(string name, int operationCount, Func<long> action)
@@ -424,7 +415,6 @@ internal static class Program
             "array-huge" => "ArrayHuge (segmented preset)",
             "tree-based" => "Tree-based array",
             "dynamic-adapter" => "Delegate-backed DynamicArray",
-            "stream-collection" => "Serialized StreamCollection",
             _ => id
         };
     }
