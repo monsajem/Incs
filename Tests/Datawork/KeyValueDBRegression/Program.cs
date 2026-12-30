@@ -54,7 +54,7 @@ internal static class Program
                 table.Update(2, record => record.Payload = "updated-2");
                 expected[2] = "updated-2";
 
-                table.Delete(106);
+                table.Delete(new Record { Id = 106 });
                 expected.Remove(106);
             }
 
