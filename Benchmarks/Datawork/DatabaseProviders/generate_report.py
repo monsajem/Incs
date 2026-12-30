@@ -34,7 +34,7 @@ PROVIDERS = [
      REPO + "/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs"),
 ]
 CSV_FIELDS = [
-    "provider_id", "provider", "operation", "status", "count", "measured_actions",
+    "provider_id", "provider", "operation", "status", "run_status", "count", "measured_actions",
     "best_action_time_ms", "worst_action_time_ms", "mean_action_time_ms",
     "median_action_time_ms", "best_actions_per_second", "worst_actions_per_second",
     "job_done_best_ms", "job_done_worst_ms", "preparation_ms",
@@ -51,6 +51,10 @@ def load_run(folder, provider, count):
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception as exc:
         return {"status": "Invalid JSON", "error": str(exc), "operations": []}
+
+
+def status_of(run):
+    return (run or {}).get("status", "Missing")
 
 
 def numbers(items, key):
@@ -152,6 +156,7 @@ def main():
                         "provider": pname,
                         "operation": op_name,
                         "status": metric["status"],
+                        "run_status": status_of(run),
                         "count": count,
                         "measured_actions": metric["n"],
                         "best_action_time_ms": metric.get("best"),
@@ -192,6 +197,11 @@ def main():
     incomplete = len(all_metrics) - passed - failed - missing
     expected_operations = len(PROVIDERS) * len(COUNTS) * len(OPS)
     expected_runs = len(PROVIDERS) * len(COUNTS)
+    all_runs = [load_run(folder, pid, count) for pid, _, _, _ in PROVIDERS for count in COUNTS]
+    run_passed = sum(status_of(run) == "Passed" for run in all_runs)
+    run_failed = sum(status_of(run) == "Failed" for run in all_runs)
+    run_missing = sum(status_of(run) in ("Missing", "Invalid JSON") for run in all_runs)
+    run_incomplete = len(all_runs) - run_passed - run_failed - run_missing
     note = os.getenv("DB_BENCH_RUN_DESCRIPTION", "").strip() or "—"
     fence = chr(96) * 3
 
@@ -240,6 +250,7 @@ def main():
         "- **Operation stages:** {} passed, {} failed, {} incomplete, {} missing out of {}.".format(
             passed, failed, incomplete, missing, expected_operations),
         "- **Dataset preparations:** {} provider/count runs; each measured database is filled only once.".format(expected_runs),
+        "- **Provider/count run outcomes:** {} passed, {} failed, {} incomplete, {} missing.".format(run_passed, run_failed, run_incomplete, run_missing),
         "- **Execution:** manual dispatch only; one Windows runner; one process at a time; no parallel provider/count tests.",
         "", "---", "", "## Benchmark Record Schema", "",
         "The tested type is the benchmark's own BenchmarkRecord class (not a Person entity):",
@@ -277,7 +288,7 @@ def main():
         for count in COUNTS:
             lines.extend([
                 "### {:,} records".format(count), "",
-                "| Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, s) |",
+                "| Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, ms) |",
                 "|:--|:--:|--:|--:|--:|--:|--:|",
             ])
             for pid, pname, _, url in PROVIDERS:
@@ -287,8 +298,8 @@ def main():
                         pname, url, metric["status"], count, metric["n"], ACTIONS_PER_OPERATION,
                         fmt(metric.get("best"), 6), fmt(metric.get("worst"), 6),
                         fmt_rate(metric.get("best_rate")), fmt_rate(metric.get("worst_rate")),
-                        fmt((metric.get("job_best_ms") / 1000) if metric.get("job_best_ms") is not None else None, 3),
-                        fmt((metric.get("job_worst_ms") / 1000) if metric.get("job_worst_ms") is not None else None, 3),
+                        fmt(metric.get("job_best_ms"), 3),
+                        fmt(metric.get("job_worst_ms"), 3),
                     )
                 )
             lines.append("")
@@ -301,7 +312,7 @@ def main():
         "4. **Per-action timing:** each of the 20 database API calls gets its own high-resolution Stopwatch interval. Timer/counter setup and correctness verification are outside the measured interval. The operation's allocation and GC deltas are also sampled per action.",
         "5. **Best and worst:** Best Action Time is the minimum and Worst Action Time is the maximum of the 20 individual measurements. No sample is silently discarded. Average and median are also included in the CSV.",
         "6. **actions/s:** calculated as 1000 / Action Time (ms). Best throughput uses Best Action Time; Worst throughput uses Worst Action Time.",
-        "7. **Job Done:** calculated as Count × Action Time, then shown in seconds. It estimates the time to perform that operation once for every record in the table by extrapolating from the 20 distributed samples. It is not a measured full-table duration.",
+        "7. **Job Done:** calculated as Count × Action Time, then shown in milliseconds. It estimates the time to perform that operation once for every record in the table by extrapolating from the 20 distributed samples. It is not a measured full-table duration.",
         "8. **State balance:** Insert adds 20 interleaved odd-key records and Delete removes 20 different seeded even-key records. Therefore the final row count must equal the initial Count. The program verifies the final row count and checks the updated and inserted rows.",
         "",
         "### Why the table is not refilled between operations",
@@ -340,6 +351,8 @@ def main():
         "Raw per-provider/Count JSON, this Markdown report, and the CSV summary are uploaded as one workflow artifact. The latest Markdown and CSV reports are committed to the selected branch.",
         "", "## Results Summary", "",
         "- Expected provider/Count runs: **{}**".format(expected_runs),
+        "- Provider/Count runs passed / failed / incomplete / missing: **{} / {} / {} / {}**".format(
+            run_passed, run_failed, run_incomplete, run_missing),
         "- Expected operation stages: **{}**".format(expected_operations),
         "- Passed: **{}**".format(passed),
         "- Failed: **{}**".format(failed),
@@ -347,6 +360,19 @@ def main():
         "- Missing: **{}**".format(missing),
         "",
     ])
+
+    failed_runs = []
+    for pid, pname, _, _ in PROVIDERS:
+        for count in COUNTS:
+            run = load_run(folder, pid, count)
+            if status_of(run) != "Passed":
+                error = str((run or {}).get("error") or status_of(run))
+                failed_runs.append(
+                    "- **{} / {:,}:** {}. {}".format(
+                        pname, count, status_of(run), error.replace("\r", " ").replace("\n", " ")[:500])
+                )
+    if failed_runs:
+        lines.extend(["### Provider/count run failures", ""] + failed_runs + [""])
 
     non_success = []
     for pid, pname, _, _ in PROVIDERS:

@@ -28,7 +28,7 @@ Each operation contains 20 individually timed actions. The original records use 
 | Measured actions | 20 individual database API calls per operation |
 | Action Time (Best / Worst) | Minimum and maximum time among the 20 individual calls |
 | actions/s (Best / Worst) | Throughput derived from the corresponding Action Time |
-| Job Done (Best / Worst) | Estimated Count × Action Time, displayed in seconds |
+| Job Done (Best / Worst) | Estimated Count × Action Time, displayed in milliseconds |
 
 Job Done is an extrapolation from 20 distributed samples, not a measured full-table operation.
 

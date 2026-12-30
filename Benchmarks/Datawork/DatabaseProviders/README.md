@@ -85,7 +85,7 @@ The generated Markdown tables contain:
 | Measured actions | Number of individually timed API calls; expected value is 20 |
 | Action Time (Best / Worst) | Minimum and maximum time among the 20 individual calls |
 | actions/s (Best / Worst) | 1000 / Action Time (ms), corresponding to the best and worst observed times |
-| Job Done (Best / Worst) | Estimated time for Count actions: Count × Action Time, displayed in seconds |
+| Job Done (Best / Worst) | Estimated time for Count actions: Count × Action Time, displayed in milliseconds |
 
 **Job Done is an extrapolation, not a full-table measurement.** It estimates the time to perform one action for every record by multiplying Count by the latency observed in the 20 distributed samples. It is not the measured duration of a batch of Count operations.
 
