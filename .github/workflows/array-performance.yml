@@ -71,7 +71,6 @@ jobs:
             "array-huge",
             "tree-based",
             "dynamic-adapter",
-            "stream-collection"
           )
           $recordCounts = @(1000, 10000, 100000, 1000000)
           $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\ArrayPerformance\bin\Release\net11.0\ArrayPerformance.dll"
