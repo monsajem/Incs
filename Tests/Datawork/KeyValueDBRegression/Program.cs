@@ -14,6 +14,8 @@ internal static class Program
             Path.GetTempPath(),
             "Monsajem-KeyValueDB-Regression",
             Guid.NewGuid().ToString("N"));
+        var initialPath = Path.Combine(root, "initial");
+        var reopenedPath = Path.Combine(root, "reopened");
 
         var expected = new Dictionary<int, string>
         {
@@ -30,7 +32,7 @@ internal static class Program
         try
         {
             using (var table = new Table<Record, int>(
-                root,
+                initialPath,
                 record => record.Id,
                 IsUpdatAble: false))
             {
@@ -56,10 +58,14 @@ internal static class Program
                 expected.Remove(106);
             }
 
+            // Use a different table name because TableFinder keeps registered table
+            // names for the lifetime of the process. The files are moved unchanged.
+            Directory.Move(initialPath, reopenedPath);
+
             // Reopen immediately: Dispose must have stopped the periodic writer
             // and completed the final K-index save before returning.
             using (var reopened = new Table<Record, int>(
-                root,
+                reopenedPath,
                 record => record.Id,
                 IsUpdatAble: false))
             {
