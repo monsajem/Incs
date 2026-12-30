@@ -221,9 +221,10 @@ def main():
                                   if run_id != "local" else "not dispatched yet"),
         "> **Run note:** " + note, "", "---", "", "## Overview", "",
         "This benchmark compares five Monsajem_Incs database providers. For each provider and dataset size, "
-        "the database is prepared once with exactly Count records. The same in-memory or file-backed table "
-        "then receives four measured stages in this order: FindItem, Update, Insert, Delete. Each stage "
-        "measures 20 individual actions against records distributed across the original dataset.",
+        "the runner attempts to prepare exactly Count records. If initial seeding reaches the five-minute "
+        "limit, that provider/count run is recorded as PreparationTimedOut and skipped. A successfully "
+        "prepared table then receives four measured stages in this order: FindItem, Update, Insert, Delete. "
+        "Each stage measures 20 individual actions against records distributed across the original dataset.",
         "", "### Key Takeaways", "",
     ]
 
