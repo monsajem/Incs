@@ -21,15 +21,16 @@ The browser-only KeyValue.WebStorageBased.Table is excluded because it needs a b
 - **One process at a time:** there is one process for each provider/count pair. All four operations run inside that process, in a fixed order.
 - **No overlapping benchmark runs:** a global Actions concurrency group prevents a second benchmark workflow from starting while one is already active.
 - **Build once:** the benchmark project is restored and built once, before the measurement sequence begins.
-- **No per-test two-minute timeout:** each process is allowed to finish without a two-minute kill timer. The workflow retains its job-level 360-minute ceiling.
+- **Preparation time limit:** only the measured initial dataset insertion phase has a five-minute limit per provider/count pair. If it reaches the limit, that run is recorded as `PreparationTimedOut` and skipped; the remaining provider/count runs continue.
+- **No operation-stage timeout:** FindItem, Update, Insert, and Delete are not subject to this five-minute preparation limit. The workflow retains its job-level 360-minute ceiling.
 
 ## Dataset sizes and operation sequence
 
-There are five providers and four initial dataset sizes (100, 1,000, 10,000, 1,000,000). This produces **20 provider/count runs** and **80 measured operation stages**.
+There are five providers and five initial dataset sizes (100, 1,000, 10,000, 100,000, 1,000,000). This produces **25 provider/count runs** and **100 measured operation stages**.
 
 For each provider/count pair:
 
-1. Create one new measured table and insert exactly Count records. This is setup only; the insert time is not included in Action Time.
+1. Create one new measured table and insert exactly Count records. This is setup only; the insert time is not included in Action Time. This initial insertion phase is stopped when it reaches five minutes. A timed-out provider/count pair is recorded as `PreparationTimedOut`, and the next pair is started.
 2. Run exactly 20 individually timed actions for each operation, in this order:
    - FindItem_1
    - Update_2
@@ -89,7 +90,7 @@ The generated Markdown tables contain:
 
 **Job Done is an extrapolation, not a full-table measurement.** It estimates the time to perform one action for every record by multiplying Count by the latency observed in the 20 distributed samples. It is not the measured duration of a batch of Count operations.
 
-The CSV also contains mean and median action time, managed allocations, GC deltas, and preparation time. Timer setup and correctness verification are outside the measured interval; the timer surrounds the database API call itself.
+The CSV also contains mean and median action time, managed allocations, GC deltas, preparation time, and each provider/count run outcome. A `PreparationTimedOut` run has no measured operation actions and is reported separately from genuine failures. Timer setup and correctness verification are outside the measured interval; the timer surrounds the database API call itself.
 
 Allocation and GC counter deltas are captured per action. Managed allocations on provider-owned background threads and native allocations are not included.
 

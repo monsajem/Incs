@@ -15,6 +15,7 @@ internal static class Program
     private const string InsertedPayload = "Incs database benchmark payload 222222222222222222222222";
     private const int ActionsPerOperation = 20;
     private const int WarmupRecordCount = 100;
+    private static readonly TimeSpan PreparationTimeout = TimeSpan.FromMinutes(5);
 
     private static int Main(string[] args)
     {
@@ -64,6 +65,17 @@ internal static class Program
             RunBenchmark(result, output);
             result.Status = "Passed";
         }
+        catch (PreparationTimeoutException exception)
+        {
+            // A preparation timeout is an intentional skip, not a suite failure.
+            // The workflow records it and proceeds to the next provider/count pair.
+            result.Status = "PreparationTimedOut";
+            result.PreparationMilliseconds = exception.Elapsed.TotalMilliseconds;
+            result.PreparedRecordCount = exception.InsertedRecordCount;
+            result.FinalRecordCount = exception.InsertedRecordCount;
+            result.Error = exception.Message;
+            Console.Error.WriteLine(exception.Message);
+        }
         catch (Exception exception)
         {
             result.Status = "Failed";
@@ -81,6 +93,14 @@ internal static class Program
             $"{result.Operations.Count} operation stages | " +
             $"prepared={result.PreparedRecordCount:N0} | final={result.FinalRecordCount:N0}");
 
+        if (result.Status == "PreparationTimedOut")
+        {
+            Console.WriteLine(
+                $"  Initial preparation timed out after {result.PreparationMilliseconds / 1000d:N1} seconds; " +
+                $"inserted {result.PreparedRecordCount:N0}/{result.RecordCount:N0} records. " +
+                "This run was skipped.");
+        }
+
         foreach (var operation in result.Operations)
         {
             Console.WriteLine(
@@ -90,7 +110,7 @@ internal static class Program
                 $"worst={operation.WorstActionTimeMilliseconds:N6} ms");
         }
 
-        return result.Status == "Passed" ? 0 : 1;
+        return result.Status is "Passed" or "PreparationTimedOut" ? 0 : 1;
     }
 
     private static string GetOption(string[] args, string name)
@@ -121,7 +141,7 @@ internal static class Program
 
             // Phase 1: prepare the complete dataset exactly once. No timing data is taken here.
             var preparation = Stopwatch.StartNew();
-            InsertInitialRecords(table, result.RecordCount);
+            InsertInitialRecords(table, result.RecordCount, preparation);
             preparation.Stop();
 
             result.PreparationMilliseconds = preparation.Elapsed.TotalMilliseconds;
@@ -404,7 +424,10 @@ internal static class Program
         return positions;
     }
 
-    private static void InsertInitialRecords(Table<BenchmarkRecord, int> table, int count)
+    private static void InsertInitialRecords(
+        Table<BenchmarkRecord, int> table,
+        int count,
+        Stopwatch preparationTimer = null)
     {
         for (var key = 0; key < count; key++)
         {
@@ -414,6 +437,16 @@ internal static class Program
                 value.Id = currentKey * 2;
                 value.Payload = InitialPayload;
             });
+
+            // Only the measured initial seeding phase is subject to the deadline.
+            // Warm-up passes no timer and therefore remains outside this limit.
+            if (preparationTimer != null && preparationTimer.Elapsed >= PreparationTimeout)
+            {
+                throw new PreparationTimeoutException(
+                    insertedRecordCount: key + 1,
+                    expectedRecordCount: count,
+                    elapsed: preparationTimer.Elapsed);
+            }
         }
     }
 
@@ -545,6 +578,27 @@ internal static class Program
         {
             // Cleanup is intentionally best-effort and outside the measured operations.
         }
+    }
+
+    private sealed class PreparationTimeoutException : Exception
+    {
+        public PreparationTimeoutException(
+            int insertedRecordCount,
+            int expectedRecordCount,
+            TimeSpan elapsed)
+            : base(
+                $"Initial dataset preparation exceeded the 5-minute limit after " +
+                $"{insertedRecordCount:N0} of {expectedRecordCount:N0} records. " +
+                "This provider/count run was skipped; subsequent runs will continue.")
+        {
+            InsertedRecordCount = insertedRecordCount;
+            ExpectedRecordCount = expectedRecordCount;
+            Elapsed = elapsed;
+        }
+
+        public int InsertedRecordCount { get; }
+        public int ExpectedRecordCount { get; }
+        public TimeSpan Elapsed { get; }
     }
 
     private sealed class ProviderLease : IDisposable

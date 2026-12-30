@@ -13,7 +13,7 @@ from pathlib import Path
 REPO = "https://github.com/rootflood/Incs"
 RUNNER = REPO + "/blob/main/Benchmarks/Datawork/DatabaseProviders/Program.cs"
 HARNESS = REPO + "/tree/main/Benchmarks/Datawork/DatabaseProviders"
-COUNTS = [100, 1000, 10000, 1000000]
+COUNTS = [100, 1000, 10000, 100000, 1000000]
 ACTIONS_PER_OPERATION = 20
 OPS = [
     ("find_item", "FindItem_1"),
@@ -78,8 +78,9 @@ def operation_metrics(run, operation_name, count):
         None,
     )
     if operation is None:
+        run_status = status_of(run)
         return {
-            "status": "Missing",
+            "status": "PreparationTimedOut" if run_status == "PreparationTimedOut" else "Missing",
             "samples": [],
             "n": 0,
             "error": run.get("error") or "Operation did not produce a result.",
@@ -194,14 +195,16 @@ def main():
                  for metric in all_metrics)
     failed = sum(metric["status"] == "Failed" for metric in all_metrics)
     missing = sum(metric["status"] in ("Missing", "Invalid JSON") for metric in all_metrics)
-    incomplete = len(all_metrics) - passed - failed - missing
+    timed_out = sum(metric["status"] == "PreparationTimedOut" for metric in all_metrics)
+    incomplete = len(all_metrics) - passed - failed - missing - timed_out
     expected_operations = len(PROVIDERS) * len(COUNTS) * len(OPS)
     expected_runs = len(PROVIDERS) * len(COUNTS)
     all_runs = [load_run(folder, pid, count) for pid, _, _, _ in PROVIDERS for count in COUNTS]
     run_passed = sum(status_of(run) == "Passed" for run in all_runs)
     run_failed = sum(status_of(run) == "Failed" for run in all_runs)
     run_missing = sum(status_of(run) in ("Missing", "Invalid JSON") for run in all_runs)
-    run_incomplete = len(all_runs) - run_passed - run_failed - run_missing
+    run_timed_out = sum(status_of(run) == "PreparationTimedOut" for run in all_runs)
+    run_incomplete = len(all_runs) - run_passed - run_failed - run_missing - run_timed_out
     note = os.getenv("DB_BENCH_RUN_DESCRIPTION", "").strip() or "—"
     fence = chr(96) * 3
 
@@ -247,11 +250,12 @@ def main():
 
     lines.extend([
         "",
-        "- **Operation stages:** {} passed, {} failed, {} incomplete, {} missing out of {}.".format(
-            passed, failed, incomplete, missing, expected_operations),
+        "- **Operation stages:** {} passed, {} failed, {} timed out during preparation, {} incomplete, {} missing out of {}.".format(
+            passed, failed, timed_out, incomplete, missing, expected_operations),
         "- **Dataset preparations:** {} provider/count runs; each measured database is filled only once.".format(expected_runs),
-        "- **Provider/count run outcomes:** {} passed, {} failed, {} incomplete, {} missing.".format(run_passed, run_failed, run_incomplete, run_missing),
-        "- **Execution:** manual dispatch only; one Windows runner; one process at a time; no parallel provider/count tests.",
+        "- **Provider/count run outcomes:** {} passed, {} failed, {} preparation timeouts, {} incomplete, {} missing.".format(
+            run_passed, run_failed, run_timed_out, run_incomplete, run_missing),
+        "- **Execution:** manual dispatch only; one Windows runner; one process at a time; no parallel provider/count tests. Initial seeding is limited to five minutes per provider/count pair.",
         "", "---", "", "## Benchmark Record Schema", "",
         "The tested type is the benchmark's own BenchmarkRecord class (not a Person entity):",
         "", fence + "csharp",
@@ -342,7 +346,8 @@ def main():
         "| Configuration | Release / Optimize=true |",
         "| Execution | One runner, one process at a time |",
         "| Dataset preparation | Once per provider and Count |",
-        "| Per-test timeout | None |",
+        "| Initial dataset preparation limit | 5 minutes per provider/count pair |",
+        "| Measured operation-stage timeout | None |",
         "| Workflow job timeout | 360 minutes |",
         "| Automatic triggers | Disabled; workflow_dispatch only |",
         "", "## Running Benchmarks", "",
@@ -351,11 +356,12 @@ def main():
         "Raw per-provider/Count JSON, this Markdown report, and the CSV summary are uploaded as one workflow artifact. The latest Markdown and CSV reports are committed to the selected branch.",
         "", "## Results Summary", "",
         "- Expected provider/Count runs: **{}**".format(expected_runs),
-        "- Provider/Count runs passed / failed / incomplete / missing: **{} / {} / {} / {}**".format(
-            run_passed, run_failed, run_incomplete, run_missing),
+        "- Provider/Count runs passed / failed / preparation timeouts / incomplete / missing: **{} / {} / {} / {} / {}**".format(
+            run_passed, run_failed, run_timed_out, run_incomplete, run_missing),
         "- Expected operation stages: **{}**".format(expected_operations),
         "- Passed: **{}**".format(passed),
         "- Failed: **{}**".format(failed),
+        "- Preparation timed out: **{}**".format(timed_out),
         "- Incomplete: **{}**".format(incomplete),
         "- Missing: **{}**".format(missing),
         "",
@@ -365,7 +371,7 @@ def main():
     for pid, pname, _, _ in PROVIDERS:
         for count in COUNTS:
             run = load_run(folder, pid, count)
-            if status_of(run) != "Passed":
+            if status_of(run) not in ("Passed", "PreparationTimedOut"):
                 error = str((run or {}).get("error") or status_of(run))
                 failed_runs.append(
                     "- **{} / {:,}:** {}. {}".format(
@@ -374,12 +380,29 @@ def main():
     if failed_runs:
         lines.extend(["### Provider/count run failures", ""] + failed_runs + [""])
 
+    timed_out_runs = []
+    for pid, pname, _, _ in PROVIDERS:
+        for count in COUNTS:
+            run = load_run(folder, pid, count)
+            if status_of(run) == "PreparationTimedOut":
+                elapsed = (run or {}).get("preparationMilliseconds")
+                prepared = (run or {}).get("preparedRecordCount", 0)
+                timed_out_runs.append(
+                    "- **{} / {:,}:** preparation reached the five-minute limit after {} records ({} ms).".format(
+                        pname, count, "{:,}".format(prepared),
+                        fmt(elapsed, 1) if elapsed is not None else "not recorded")
+                )
+    if timed_out_runs:
+        lines.extend(["### Runs skipped by the preparation time limit", ""] + timed_out_runs + [""])
+
     non_success = []
     for pid, pname, _, _ in PROVIDERS:
         for count in COUNTS:
             run = load_run(folder, pid, count)
             for op, op_name in OPS:
                 metric = records[(pid, count, op)]["metrics"]
+                if metric["status"] == "PreparationTimedOut":
+                    continue
                 if metric["status"] != "Passed" or metric["n"] != ACTIONS_PER_OPERATION:
                     error = str(metric.get("error") or (run or {}).get("error") or metric["status"])
                     error = error.replace("\r", " ").replace("\n", " ")
@@ -392,7 +415,12 @@ def main():
     if non_success:
         lines.extend(["### Incomplete or failed operation stages", ""] + non_success + [""])
     elif passed == expected_operations:
-        lines.extend(["All 80 operation stages completed successfully.", ""])
+        lines.extend(["All {} operation stages completed successfully.".format(expected_operations), ""])
+    elif run_timed_out and passed + timed_out == expected_operations and failed == 0 and incomplete == 0 and missing == 0:
+        lines.extend([
+            "All operation stages for runs that completed initial preparation passed; {} provider/count runs were skipped by the preparation time limit.".format(run_timed_out),
+            ""
+        ])
 
     lines.extend([
         "## Scope Notes", "",

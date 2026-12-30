@@ -67,7 +67,7 @@ jobs:
         shell: pwsh
         run: |
           $providerIds = @("array-table", "directory-table", "keyvalue-dirbased", "stream-table", "cdn-table")
-          $recordCounts = @(100, 1000, 10000, 1000000)
+          $recordCounts = @(100, 1000, 10000, 100000, 1000000)
           $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\DatabaseProviders\bin\Release\net8.0\DatabaseProviders.dll"
           $resultsDir = Join-Path $env:GITHUB_WORKSPACE "benchmark-results"
           New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
@@ -92,7 +92,9 @@ jobs:
               Write-Host ""
               Write-Host "[$testNumber/$totalTests] $provider | $count records"
               Write-Host "One table preparation; then 20 distributed actions for each operation in fixed order."
-              Write-Host "There is no per-test two-minute timeout. Waiting for this process to exit."
+              Write-Host "Initial dataset preparation has a 5-minute limit for this provider/count pair."
+              Write-Host "A preparation timeout is recorded as PreparationTimedOut and the next run continues."
+              Write-Host "The four measured operation stages have no per-test timeout."
 
               $arguments = '"{0}" --provider {1} --count {2} --output "{3}"' -f $dll, $provider, $count, $output
               $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
