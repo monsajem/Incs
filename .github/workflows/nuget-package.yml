@@ -53,6 +53,9 @@ jobs:
       - name: Run ArrayCore regression and contract audit (Debug)
         run: dotnet run --project Tests/Datawork/ArrayCore/ArrayCore.csproj --configuration Debug
 
+      - name: Run KeyValueDB regression tests (Debug)
+        run: dotnet run --project Tests/Datawork/KeyValueDBRegression/KeyValueDBRegression.csproj --configuration Debug
+
   pack:
     runs-on: ubuntu-latest
 
@@ -71,6 +74,12 @@ jobs:
       - name: Build
         run: dotnet build Monsajem_incs/Monsajem_incs.csproj --configuration Release --no-restore
 
+      - name: Build database benchmark runner
+        run: dotnet build Benchmarks/Datawork/DatabaseProviders/DatabaseProviders.csproj --configuration Release
+
+      - name: Validate database benchmark report generator
+        run: python3 -m py_compile Benchmarks/Datawork/DatabaseProviders/generate_report.py
+
       - name: Run IQueryable tests
         run: dotnet run --project Tests/Datawork/Queryable/Queryable.csproj --configuration Release
 
@@ -85,6 +94,8 @@ jobs:
 
       - name: Run RuntimeSerializer tests (Release)
         run: dotnet run --project Tests/Datawork/Serialization/Runtime/RuntimeSerialization.csproj --configuration Release
+      - name: Run KeyValueDB regression tests (Release)
+        run: dotnet run --project Tests/Datawork/KeyValueDBRegression/KeyValueDBRegression.csproj --configuration Release
 
       - name: Pack
         shell: bash

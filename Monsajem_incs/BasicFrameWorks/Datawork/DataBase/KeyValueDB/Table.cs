@@ -2,6 +2,7 @@
 using Monsajem_Incs.Database.Base;
 using Monsajem_Incs.Serialization;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Monsajem_Incs.Database.KeyValue.Base
@@ -13,6 +14,16 @@ namespace Monsajem_Incs.Database.KeyValue.Base
     {
         [Monsajem_Incs.Serialization.NonSerialized]
         private bool NeedToSave = true;
+
+        [Monsajem_Incs.Serialization.NonSerialized]
+        private bool IsDisposed;
+
+        [Monsajem_Incs.Serialization.NonSerialized]
+        private CancellationTokenSource SaveCancellation;
+
+        [Monsajem_Incs.Serialization.NonSerialized]
+        private Task SaveTask;
+
         private Action Save;
 
         public Table(
@@ -32,7 +43,7 @@ namespace Monsajem_Incs.Database.KeyValue.Base
 
             var Ar = (DynamicArray<(ValueType Value, ulong UpdateCode)>)BasicActions.Items;
 
-            Ar._GetItem = (Pos) => Data[KeysInfo.Keys[Pos]];
+            Ar._GetItem = Pos => Data[KeysInfo.Keys[Pos]];
 
             Ar._SetItem = (Pos, Value) =>
             {
@@ -46,91 +57,100 @@ namespace Monsajem_Incs.Database.KeyValue.Base
                 else
                     Data[OldKey] = Value;
             };
-            Ar._DeleteByPosition = (c) =>
+
+            Ar._DeleteByPosition = c =>
             {
                 _ = Data.Remove(KeysInfo.Keys[c]);
                 Ar.Length--;
             };
+
             Ar._insert = (Value, pos) =>
             {
                 Data.Add(KeysInfo.Keys[pos], Value);
                 Ar.Length++;
             };
+
             Ar.Length = KeysInfo.Keys.Length;
 
-            Save = () =>
+            Save = () => SaveKeys(this.Serialize());
+
+            // All table mutations use lock(this). The periodic metadata save uses
+            // the same lock, so it cannot serialize a half-applied mutation.
+            Action MarkDirty = () =>
             {
-                SaveKeys(this.Serialize());
+                lock (this)
+                {
+                    if (!IsDisposed)
+                        NeedToSave = true;
+                }
             };
 
-            if (true == true) //is fast Save
+            Events.Inserted += info => MarkDirty();
+            Events.Deleted += info => MarkDirty();
+            KeyChanged += info => MarkDirty();
+            Events.Updated += info => MarkDirty();
+
+            SaveCancellation = new CancellationTokenSource();
+            SaveTask = SavePeriodicallyAsync(SaveCancellation.Token);
+        }
+
+        private async Task SavePeriodicallyAsync(CancellationToken cancellationToken)
+        {
+            while (true)
             {
-                ((Action)(async () =>
+                await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
+
+                lock (this)
                 {
-                save:
-                    try
-                    {
-                        await Task.Delay(1000);
-                    }
-                    catch
-                    {
-                        goto save;
-                    }
-                    if (NeedToSave == true)
+                    if (IsDisposed)
+                        return;
+
+                    if (NeedToSave)
                     {
                         Save();
                         NeedToSave = false;
                     }
-                    goto save;
-                }))();
-
-                Events.Inserted += (info) =>
-                {
-                    lock (this)
-                    {
-                        if (NeedToSave == false)
-                            NeedToSave = true;
-                    }
-                };
-                Events.Deleted += (info) =>
-                {
-                    lock (this)
-                    {
-                        if (NeedToSave == false)
-                            NeedToSave = true;
-                    }
-                };
-                KeyChanged += (info) =>
-                {
-                    lock (this)
-                    {
-                        if (NeedToSave == false)
-                            NeedToSave = true;
-                    }
-                };
-                Events.Updated += (info) =>
-                {
-                    lock (this)
-                    {
-                        if (NeedToSave == false)
-                            NeedToSave = true;
-                    }
-                };
-            }
-            else
-            {
-                Runer.Run.OnClosedAllBlocks += () => Save();
+                }
             }
         }
 
-        [Monsajem_Incs.Serialization.NonSerialized]
-        private bool IsDisposed;
         public void Dispose()
         {
-            if (IsDisposed == false)
+            lock (this)
             {
+                if (IsDisposed)
+                    return;
+
                 IsDisposed = true;
-                Save();
+            }
+
+            // Stop and join the background saver before the final synchronous save.
+            SaveCancellation?.Cancel();
+
+            try
+            {
+                SaveTask?.GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected when Dispose cancels the periodic delay.
+            }
+            catch
+            {
+                // A failed periodic save is retried by the final save below.
+            }
+
+            try
+            {
+                lock (this)
+                {
+                    Save();
+                    NeedToSave = false;
+                }
+            }
+            finally
+            {
+                SaveCancellation?.Dispose();
                 System.GC.SuppressFinalize(this);
             }
         }
