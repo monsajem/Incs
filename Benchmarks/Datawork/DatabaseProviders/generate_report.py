@@ -138,10 +138,12 @@ def main():
     for pid, pname, _, _ in PROVIDERS:
         for count in COUNTS:
             run = load_run(folder, pid, count)
-            for op, _ in OPS:
+            for op, op_name in OPS:
                 records[(pid, count, op)] = {
                     "run": run,
-                    "metrics": operation_metrics(run, op, count),
+                    # JSON stores the display name (e.g. "FindItem_1"), not the
+                    # internal report key (e.g. "find_item").
+                    "metrics": operation_metrics(run, op_name, count),
                 }
 
     with csv_path.open("w", newline="", encoding="utf-8-sig") as file:
