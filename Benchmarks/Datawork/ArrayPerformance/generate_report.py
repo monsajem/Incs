@@ -18,7 +18,6 @@ IMPLEMENTATION_ORDER = [
     "array-huge",
     "tree-based",
     "dynamic-adapter",
-    "stream-collection",
 ]
 
 OPERATION_ORDER = [
@@ -194,7 +193,6 @@ def write_markdown(results: list[dict[str, Any]], destination: Path) -> None:
         "- Hyper.Array<T> and ArrayHuge<T>",
         "- TreeBased.Array<T>",
         "- Base.DynamicArray<T> (measured with a delegate-backed System.Array store)",
-        "- StreamCollection<T> (included because it derives from the same Array base interface)",
         "",
         "The internal MultiplierSize.Array<T> cannot be instantiated by this external benchmark project. The Array/Stream/Array_.cs source is currently commented out and does not provide a compiled implementation. Abstract base classes are exercised through their concrete descendants, not as standalone data structures.",
         "",
