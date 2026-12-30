@@ -8,9 +8,9 @@ on:
         required: false
         type: string
 
-# Keep array benchmark runs sequential and separate from the database benchmark.
+# Share the database benchmark's lock so performance suites never overlap.
 concurrency:
-  group: incs-array-benchmark-exclusive
+  group: incs-database-benchmark-exclusive
   cancel-in-progress: false
 
 permissions:
@@ -70,7 +70,7 @@ jobs:
             "hyper-array",
             "array-huge",
             "tree-based",
-            "dynamic-adapter",
+            "dynamic-adapter"
           )
           $recordCounts = @(1000, 10000, 100000, 1000000)
           $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\ArrayPerformance\bin\Release\net11.0\ArrayPerformance.dll"
