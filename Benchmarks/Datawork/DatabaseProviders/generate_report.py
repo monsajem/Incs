@@ -334,7 +334,7 @@ def main():
         "- The workload measures warm, already-open tables after a separate small warm-up. It does not measure process startup or cold-start storage latency.",
         "- Managed allocation is measured on the calling thread. Native allocations and provider-owned background-thread allocations may not appear in that value.",
         "",
-        "There is no two-minute per-test timeout. The GitHub Actions job still has a configured job-level ceiling of 360 minutes; that platform/workflow limit applies to the complete suite.",
+        "Initial dataset seeding is stopped when it reaches five minutes for a provider/count pair. FindItem, Update, Insert, and Delete have no per-test timeout. The GitHub Actions job still has a configured job-level ceiling of 360 minutes for the complete suite.",
         "",
         "This report follows the section/table presentation style of the [BLite benchmark report](https://github.com/EntglDb/BLite/blob/main/BENCHMARKS.md). Measurements are performed by this repository's custom harness, not BenchmarkDotNet.",
         "", "---", "", "## Benchmark Environment", "",

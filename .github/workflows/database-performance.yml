@@ -100,7 +100,8 @@ jobs:
               $arguments = '"{0}" --provider {1} --count {2} --output "{3}"' -f $dll, $provider, $count, $output
               $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 
-              # Intentionally wait without a per-test timeout.
+              # The benchmark process enforces the five-minute limit inside the initial seeding loop.
+              # There is deliberately no process-wide timeout for the measured operation stages.
               $process.WaitForExit()
               $process.Refresh()
 
