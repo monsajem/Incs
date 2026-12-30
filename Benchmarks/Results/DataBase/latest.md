@@ -1,32 +1,32 @@
 # Incs Database Performance Benchmarks
 
-> **Last Updated:** 2026-12-30 09:40:53 UTC
+> **Last Updated:** 2026-12-30 10:53:39 UTC
 > **Platform:** Microsoft Windows 10.0.26100
 > **Runtime:** .NET 8.0.34
-> **CPU:** AMD EPYC 7763 64-Core Processor                
+> **CPU:** INTEL(R) XEON(R) PLATINUM 8573C
 > **RAM:** 15.99 GB
 > **Logical processors:** 4
-> **Commit:** [c6fc14aad88789e8f33f251ba54fd348a358ef61](https://github.com/rootflood/Incs/commit/c6fc14aad88789e8f33f251ba54fd348a358ef61)
-> **Workflow run:** [52707572048](https://github.com/rootflood/Incs/actions/runs/52707572048)
+> **Commit:** [5fdf0d3706749bcee4c10fbc201ac685504dcc93](https://github.com/rootflood/Incs/commit/5fdf0d3706749bcee4c10fbc201ac685504dcc93)
+> **Workflow run:** [52732119489](https://github.com/rootflood/Incs/actions/runs/52732119489)
 > **Run note:** —
 
 ---
 
 ## Overview
 
-This benchmark compares five Monsajem_Incs database providers. For each provider and dataset size, the database is prepared once with exactly Count records. The same in-memory or file-backed table then receives four measured stages in this order: FindItem, Update, Insert, Delete. Each stage measures 20 individual actions against records distributed across the original dataset.
+This benchmark compares five Monsajem_Incs database providers. For each provider and dataset size, the runner attempts to prepare exactly Count records. If initial seeding reaches the five-minute limit, that provider/count run is recorded as PreparationTimedOut and skipped. A successfully prepared table then receives four measured stages in this order: FindItem, Update, Insert, Delete. Each stage measures 20 individual actions against records distributed across the original dataset.
 
 ### Key Takeaways
 
-- **FindItem_1:** 100: no complete result; 1,000: no complete result; 10,000: no complete result; 1,000,000: no complete result
-- **Update_2:** 100: no complete result; 1,000: no complete result; 10,000: no complete result; 1,000,000: no complete result
-- **Insert_3:** 100: no complete result; 1,000: no complete result; 10,000: no complete result; 1,000,000: no complete result
-- **Delete_4:** 100: no complete result; 1,000: no complete result; 10,000: no complete result; 1,000,000: no complete result
+- **FindItem_1:** 100: no complete result; 1,000: no complete result; 10,000: no complete result; 100,000: no complete result; 1,000,000: no complete result
+- **Update_2:** 100: no complete result; 1,000: no complete result; 10,000: no complete result; 100,000: no complete result; 1,000,000: no complete result
+- **Insert_3:** 100: no complete result; 1,000: no complete result; 10,000: no complete result; 100,000: no complete result; 1,000,000: no complete result
+- **Delete_4:** 100: no complete result; 1,000: no complete result; 10,000: no complete result; 100,000: no complete result; 1,000,000: no complete result
 
-- **Operation stages:** 0 passed, 0 failed, 0 incomplete, 80 missing out of 80.
-- **Dataset preparations:** 20 provider/count runs; each measured database is filled only once.
-- **Provider/count run outcomes:** 16 passed, 3 failed, 1 incomplete, 0 missing.
-- **Execution:** manual dispatch only; one Windows runner; one process at a time; no parallel provider/count tests.
+- **Operation stages:** 0 passed, 0 failed, 8 timed out during preparation, 0 incomplete, 92 missing out of 100.
+- **Dataset preparations:** 25 provider/count runs; each measured database is filled only once.
+- **Provider/count run outcomes:** 23 passed, 0 failed, 2 preparation timeouts, 0 incomplete, 0 missing.
+- **Execution:** manual dispatch only; one Windows runner; one process at a time; no parallel provider/count tests. Initial seeding is limited to five minutes per provider/count pair.
 
 ---
 
@@ -96,15 +96,25 @@ Twenty key lookups using GetItemOrDefaultItem(key). Each key is selected from a 
 | [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 10,000 | 0/20 | — / — | — / — | — / — |
 | [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 10,000 | 0/20 | — / — | — / — | — / — |
 
+### 100,000 records
+
+| Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, ms) |
+|:--|:--:|--:|--:|--:|--:|--:|
+| [ArrayTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/ArrayDatabase.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [DirectoryTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/FileDatabase/DirectoryTable.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+
 ### 1,000,000 records
 
 | Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, ms) |
 |:--|:--:|--:|--:|--:|--:|--:|
 | [ArrayTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/ArrayDatabase.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
 | [DirectoryTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/FileDatabase/DirectoryTable.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
-| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
+| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | PreparationTimedOut | 1,000,000 | 0/20 | — / — | — / — | — / — |
 | [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
-| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
+| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | PreparationTimedOut | 1,000,000 | 0/20 | — / — | — / — | — / — |
 
 ---
 
@@ -142,15 +152,25 @@ Twenty updates to distributed, distinct seeded records. The new payload remains 
 | [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 10,000 | 0/20 | — / — | — / — | — / — |
 | [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 10,000 | 0/20 | — / — | — / — | — / — |
 
+### 100,000 records
+
+| Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, ms) |
+|:--|:--:|--:|--:|--:|--:|--:|
+| [ArrayTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/ArrayDatabase.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [DirectoryTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/FileDatabase/DirectoryTable.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+
 ### 1,000,000 records
 
 | Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, ms) |
 |:--|:--:|--:|--:|--:|--:|--:|
 | [ArrayTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/ArrayDatabase.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
 | [DirectoryTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/FileDatabase/DirectoryTable.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
-| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
+| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | PreparationTimedOut | 1,000,000 | 0/20 | — / — | — / — | — / — |
 | [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
-| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
+| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | PreparationTimedOut | 1,000,000 | 0/20 | — / — | — / — | — / — |
 
 ---
 
@@ -188,15 +208,25 @@ Twenty new records are inserted individually using odd keys interleaved between 
 | [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 10,000 | 0/20 | — / — | — / — | — / — |
 | [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 10,000 | 0/20 | — / — | — / — | — / — |
 
+### 100,000 records
+
+| Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, ms) |
+|:--|:--:|--:|--:|--:|--:|--:|
+| [ArrayTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/ArrayDatabase.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [DirectoryTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/FileDatabase/DirectoryTable.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+
 ### 1,000,000 records
 
 | Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, ms) |
 |:--|:--:|--:|--:|--:|--:|--:|
 | [ArrayTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/ArrayDatabase.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
 | [DirectoryTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/FileDatabase/DirectoryTable.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
-| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
+| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | PreparationTimedOut | 1,000,000 | 0/20 | — / — | — / — | — / — |
 | [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
-| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
+| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | PreparationTimedOut | 1,000,000 | 0/20 | — / — | — / — | — / — |
 
 ---
 
@@ -234,15 +264,25 @@ Twenty different distributed seeded even-key records are deleted individually by
 | [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 10,000 | 0/20 | — / — | — / — | — / — |
 | [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 10,000 | 0/20 | — / — | — / — | — / — |
 
+### 100,000 records
+
+| Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, ms) |
+|:--|:--:|--:|--:|--:|--:|--:|
+| [ArrayTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/ArrayDatabase.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [DirectoryTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/FileDatabase/DirectoryTable.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 100,000 | 0/20 | — / — | — / — | — / — |
+
 ### 1,000,000 records
 
 | Provider | Status | Count | Measured actions | Action Time (Best / Worst, ms) | actions/s (Best / Worst) | Job Done (Count × Action Time, Best / Worst, ms) |
 |:--|:--:|--:|--:|--:|--:|--:|
 | [ArrayTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/ArrayDb/ArrayDatabase.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
 | [DirectoryTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/FileDatabase/DirectoryTable.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
-| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
+| [KeyValue.DirBased.Table](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) | PreparationTimedOut | 1,000,000 | 0/20 | — / — | — / — | — / — |
 | [StreamTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
-| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | Missing | 1,000,000 | 0/20 | — / — | — / — | — / — |
+| [CDNTable](https://github.com/rootflood/Incs/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) | PreparationTimedOut | 1,000,000 | 0/20 | — / — | — / — | — / — |
 
 ---
 
@@ -271,7 +311,7 @@ Each provider/Count pair runs in one process with one measured table. FindItem d
 - The workload measures warm, already-open tables after a separate small warm-up. It does not measure process startup or cold-start storage latency.
 - Managed allocation is measured on the calling thread. Native allocations and provider-owned background-thread allocations may not appear in that value.
 
-There is no two-minute per-test timeout. The GitHub Actions job still has a configured job-level ceiling of 360 minutes; that platform/workflow limit applies to the complete suite.
+Initial dataset seeding is stopped when it reaches five minutes for a provider/count pair. FindItem, Update, Insert, and Delete have no per-test timeout. The GitHub Actions job still has a configured job-level ceiling of 360 minutes for the complete suite.
 
 This report follows the section/table presentation style of the [BLite benchmark report](https://github.com/EntglDb/BLite/blob/main/BENCHMARKS.md). Measurements are performed by this repository's custom harness, not BenchmarkDotNet.
 
@@ -282,14 +322,15 @@ This report follows the section/table presentation style of the [BLite benchmark
 | Metric | Value |
 |:--|:--|
 | OS | Microsoft Windows 10.0.26100 |
-| CPU | AMD EPYC 7763 64-Core Processor                 |
+| CPU | INTEL(R) XEON(R) PLATINUM 8573C |
 | Logical processors | 4 |
 | RAM | 15.99 GB |
 | Runtime | .NET 8.0.34 |
 | Configuration | Release / Optimize=true |
 | Execution | One runner, one process at a time |
 | Dataset preparation | Once per provider and Count |
-| Per-test timeout | None |
+| Initial dataset preparation limit | 5 minutes per provider/count pair |
+| Measured operation-stage timeout | None |
 | Workflow job timeout | 360 minutes |
 | Automatic triggers | Disabled; workflow_dispatch only |
 
@@ -305,20 +346,19 @@ Raw per-provider/Count JSON, this Markdown report, and the CSV summary are uploa
 
 ## Results Summary
 
-- Expected provider/Count runs: **20**
-- Provider/Count runs passed / failed / incomplete / missing: **16 / 3 / 1 / 0**
-- Expected operation stages: **80**
+- Expected provider/Count runs: **25**
+- Provider/Count runs passed / failed / preparation timeouts / incomplete / missing: **23 / 0 / 2 / 0 / 0**
+- Expected operation stages: **100**
 - Passed: **0**
 - Failed: **0**
+- Preparation timed out: **8**
 - Incomplete: **0**
-- Missing: **80**
+- Missing: **92**
 
-### Provider/count run failures
+### Runs skipped by the preparation time limit
 
-- **KeyValue.DirBased.Table / 100:** Failed. System.InvalidOperationException: FindItem verification failed for key 2.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:\
-- **KeyValue.DirBased.Table / 1,000:** Failed. System.InvalidOperationException: FindItem verification failed for key 20.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:
-- **KeyValue.DirBased.Table / 10,000:** Failed. System.InvalidOperationException: FindItem verification failed for key 5200.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in 
-- **KeyValue.DirBased.Table / 1,000,000:** Running. Running
+- **KeyValue.DirBased.Table / 1,000,000:** preparation reached the five-minute limit after 288,838 records (301,188.0 ms).
+- **CDNTable / 1,000,000:** preparation reached the five-minute limit after 301,296 records (300,002.0 ms).
 
 ### Incomplete or failed operation stages
 
@@ -334,6 +374,10 @@ Raw per-provider/Count JSON, this Markdown report, and the CSV summary are uploa
 - **ArrayTable / 10,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
 - **ArrayTable / 10,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
 - **ArrayTable / 10,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
+- **ArrayTable / 100,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
+- **ArrayTable / 100,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
+- **ArrayTable / 100,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
+- **ArrayTable / 100,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
 - **ArrayTable / 1,000,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
 - **ArrayTable / 1,000,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
 - **ArrayTable / 1,000,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
@@ -350,26 +394,30 @@ Raw per-provider/Count JSON, this Markdown report, and the CSV summary are uploa
 - **DirectoryTable / 10,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
 - **DirectoryTable / 10,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
 - **DirectoryTable / 10,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
+- **DirectoryTable / 100,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
+- **DirectoryTable / 100,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
+- **DirectoryTable / 100,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
+- **DirectoryTable / 100,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
 - **DirectoryTable / 1,000,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
 - **DirectoryTable / 1,000,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
 - **DirectoryTable / 1,000,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
 - **DirectoryTable / 1,000,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
-- **KeyValue.DirBased.Table / 100 / FindItem_1:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 2.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:\
-- **KeyValue.DirBased.Table / 100 / Update_2:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 2.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:\
-- **KeyValue.DirBased.Table / 100 / Insert_3:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 2.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:\
-- **KeyValue.DirBased.Table / 100 / Delete_4:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 2.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:\
-- **KeyValue.DirBased.Table / 1,000 / FindItem_1:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 20.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:
-- **KeyValue.DirBased.Table / 1,000 / Update_2:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 20.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:
-- **KeyValue.DirBased.Table / 1,000 / Insert_3:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 20.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:
-- **KeyValue.DirBased.Table / 1,000 / Delete_4:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 20.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in D:
-- **KeyValue.DirBased.Table / 10,000 / FindItem_1:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 5200.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in 
-- **KeyValue.DirBased.Table / 10,000 / Update_2:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 5200.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in 
-- **KeyValue.DirBased.Table / 10,000 / Insert_3:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 5200.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in 
-- **KeyValue.DirBased.Table / 10,000 / Delete_4:** Missing (0/20 actions). System.InvalidOperationException: FindItem verification failed for key 5200.     at Program.RunFindItem(Table`2 table, Int32[] positions, OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 246     at Program.<>c__DisplayClass7_0.<RunBenchmark>b__0(OperationResult operation) in D:\a\Incs\Incs\Benchmarks\Datawork\DatabaseProviders\Program.cs:line 145     at Program.RunOperation(BenchmarkResult result, String output, String name, Action`1 execute) in 
-- **KeyValue.DirBased.Table / 1,000,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
-- **KeyValue.DirBased.Table / 1,000,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
-- **KeyValue.DirBased.Table / 1,000,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
-- **KeyValue.DirBased.Table / 1,000,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 100 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 100 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 100 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 100 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 1,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 1,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 1,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 1,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 10,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 10,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 10,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 10,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 100,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 100,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 100,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
+- **KeyValue.DirBased.Table / 100,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
 - **StreamTable / 100 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
 - **StreamTable / 100 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
 - **StreamTable / 100 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
@@ -382,6 +430,10 @@ Raw per-provider/Count JSON, this Markdown report, and the CSV summary are uploa
 - **StreamTable / 10,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
 - **StreamTable / 10,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
 - **StreamTable / 10,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
+- **StreamTable / 100,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
+- **StreamTable / 100,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
+- **StreamTable / 100,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
+- **StreamTable / 100,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
 - **StreamTable / 1,000,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
 - **StreamTable / 1,000,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
 - **StreamTable / 1,000,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
@@ -398,10 +450,10 @@ Raw per-provider/Count JSON, this Markdown report, and the CSV summary are uploa
 - **CDNTable / 10,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
 - **CDNTable / 10,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
 - **CDNTable / 10,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
-- **CDNTable / 1,000,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
-- **CDNTable / 1,000,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
-- **CDNTable / 1,000,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
-- **CDNTable / 1,000,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
+- **CDNTable / 100,000 / FindItem_1:** Missing (0/20 actions). Operation did not produce a result.
+- **CDNTable / 100,000 / Update_2:** Missing (0/20 actions). Operation did not produce a result.
+- **CDNTable / 100,000 / Insert_3:** Missing (0/20 actions). Operation did not produce a result.
+- **CDNTable / 100,000 / Delete_4:** Missing (0/20 actions). Operation did not produce a result.
 
 ## Scope Notes
 
