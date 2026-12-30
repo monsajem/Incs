@@ -27,7 +27,10 @@ The directory-based table is useful for applications that want records stored se
     {
         public static void Run()
         {
-            string path = @"C:\Data\Incs\Customers";
+            string path = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Incs",
+                "Customers");
 
             using var customers = new Table<Customer, int>(
                 path,
@@ -50,13 +53,13 @@ The directory-based table is useful for applications that want records stored se
         }
     }
 
-The table implements IDisposable. Dispose saves the table's key metadata before releasing the instance, so dispose it deliberately when the application is finished with the table. The current file provider constructs paths using backslashes; the example therefore uses a Windows path.
+The table implements IDisposable. Dispose stops and joins the periodic metadata saver, then writes the final key index synchronously. Dispose it deliberately when the application is finished with the table.
 
 ## Storage layout
 
-The directory-backed Table stores its key-index metadata in a K file and record values under a V directory. Record filenames are derived from the serialized key, encoded as Base64. This keeps individual records separate rather than rewriting one large data file for every value change.
+The directory-backed Table stores its key-index metadata in a K file and record values under a V directory. New record filenames use a prefixed hexadecimal encoding of the serialized key. Hexadecimal names are safe on case-insensitive filesystems such as Windows. Existing unprefixed Base64 filenames remain readable for backward compatibility; newly inserted records use the hexadecimal format.
 
-The table schedules metadata saves after changes and also saves when disposed. For long-running processes, keep the table instance alive while using it and dispose it during orderly shutdown.
+The in-memory key index is reconstructed in sorted order from the files. Metadata saves are coordinated with table mutations and are completed before Dispose returns.
 
 ## Browser Web Storage
 
