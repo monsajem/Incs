@@ -21,17 +21,25 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throwOnError: true);
 
             const BindingFlags flags = BindingFlags.Public | BindingFlags.Static;
-            var serializeDelegateType = typeof(Func<,,>).MakeGenericType(
-                rootType, typeof(Action<Type>), typeof(byte[]));
+            var serializeDelegateType = typeof(RuntimeSerialize<>).MakeGenericType(rootType);
             var deserializeDelegateType = typeof(RuntimeDeserialize<>).MakeGenericType(rootType);
 
             var serialize = generatedType.GetMethod("Serialize", flags)
                 .CreateDelegate(serializeDelegateType);
             var deserialize = generatedType.GetMethod("Deserialize", flags)
                 .CreateDelegate(deserializeDelegateType);
-            var legacySerialize = (Func<object, Action<Type>, byte[]>)
+            var serializeObject = (Action<RuntimeWriter, object, Action<Type>>)
                 generatedType.GetMethod("SerializeObject", flags)
-                    .CreateDelegate(typeof(Func<object, Action<Type>, byte[]>));
+                    .CreateDelegate(typeof(Action<RuntimeWriter, object, Action<Type>>));
+
+            // Compatibility API: allocate one writer at this outer boundary.
+            // The generated serializer and every nested/runtime codec share it.
+            Func<object, Action<Type>, byte[]> legacySerialize = (value, trustToType) =>
+            {
+                var writer = new RuntimeWriter();
+                serializeObject(writer, value, trustToType);
+                return writer.ToArray();
+            };
             var legacyDeserialize = (Func<byte[], int, Action<Type>, RuntimeDeserializeResult>)
                 generatedType.GetMethod("DeserializeObject", flags)
                     .CreateDelegate(typeof(Func<byte[], int, Action<Type>, RuntimeDeserializeResult>));
@@ -721,12 +729,11 @@ namespace Monsajem_Incs.Serialization.Runtime
                 var root = _plansByType[_rootType];
                 var rootName = GetTypeName(_rootType);
 
-                code.Append("public static byte[] Serialize(").Append(rootName)
+                code.Append("public static void Serialize(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, ")
+                    .Append(rootName)
                     .AppendLine(" value, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
-                code.AppendLine("var writer = new global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter();");
                 code.Append("Write_").Append(root.Id).AppendLine("(writer, value, trustToType);");
-                code.AppendLine("return writer.ToArray();");
                 code.AppendLine("}");
 
                 code.Append("public static ").Append(rootName)
@@ -738,9 +745,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                 code.AppendLine("return value;");
                 code.AppendLine("}");
 
-                code.AppendLine("public static byte[] SerializeObject(object value, global::System.Action<global::System.Type> trustToType)");
+                code.AppendLine("public static void SerializeObject(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, object value, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
-                code.Append("return Serialize((").Append(rootName).AppendLine(")value, trustToType);");
+                code.Append("Serialize(writer, (").Append(rootName).AppendLine(")value, trustToType);");
                 code.AppendLine("}");
 
                 code.AppendLine("public static global::Monsajem_Incs.Serialization.Runtime.RuntimeDeserializeResult DeserializeObject(byte[] data, int offset, global::System.Action<global::System.Type> trustToType)");
