@@ -19,11 +19,14 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throwOnError: true);
 
             const BindingFlags flags = BindingFlags.Public | BindingFlags.Static;
-            var serialize = (Func<object, Action<Type>, byte[]>)
-                generatedType.GetMethod("Serialize", flags).CreateDelegate(typeof(Func<object, Action<Type>, byte[]>));
-            var deserialize = (Func<byte[], int, Action<Type>, RuntimeDeserializeResult>)
-                generatedType.GetMethod("Deserialize", flags).CreateDelegate(
-                    typeof(Func<byte[], int, Action<Type>, RuntimeDeserializeResult>));
+            var serializeDelegateType = typeof(Func<,,>).MakeGenericType(
+                rootType, typeof(Action<Type>), typeof(byte[]));
+            var deserializeDelegateType = typeof(RuntimeDeserialize<>).MakeGenericType(rootType);
+
+            var serialize = generatedType.GetMethod("Serialize", flags)
+                .CreateDelegate(serializeDelegateType);
+            var deserialize = generatedType.GetMethod("Deserialize", flags)
+                .CreateDelegate(deserializeDelegateType);
             var writeBody = (RuntimeWriteBody)
                 generatedType.GetMethod("WriteBody", flags).CreateDelegate(typeof(RuntimeWriteBody));
             var readNew = (RuntimeReadNew)
