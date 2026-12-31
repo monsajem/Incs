@@ -774,7 +774,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                         code.Append("var ").Append(data)
                             .Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.GetData<")
                             .Append(GetTypeName(plan.Type)).Append(", ").Append(GetTypeName(dataType))
-                            .Append(">(in ").Append(instance).AppendLine(");");
+                            .Append(">(ref ").Append(instance).AppendLine(");");
                     }
                     else
                     {
@@ -790,7 +790,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 {
                     var canSerialize = NewInlineVariable("canSerialize");
                     code.Append("var ").Append(canSerialize)
-                        .Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.CanSerialize(in ")
+                        .Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.CanSerialize(ref ")
                         .Append(instance).AppendLine(");");
                     code.Append("writer.WriteBoolean(").Append(canSerialize).AppendLine(");");
                     code.Append("if (").Append(canSerialize).AppendLine(")");
