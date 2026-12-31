@@ -979,9 +979,11 @@ namespace Monsajem_Incs.Serialization.Runtime
             {
                 var type = plan.Type;
                 var typeName = GetTypeName(type);
+                var generatedTypeName = GetPlanTypeName(plan);
+                var isRoot = plan.Id == 0;
 
                 code.AppendLine("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
-                code.Append("private static ").Append(typeName).Append(" Read_").Append(plan.Id)
+                code.Append("private static ").Append(generatedTypeName).Append(" Read_").Append(plan.Id)
                     .AppendLine("(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
 
@@ -990,21 +992,36 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("var token = reader.ReadReferenceToken();");
                     code.AppendLine("switch (token.Kind)");
                     code.AppendLine("{");
-                    code.AppendLine("case 0: return null;");
-                    code.AppendLine("case 1: return ReadNewTyped_" + plan.Id + "(reader, token.Id, trustToType);");
-                    code.AppendLine("case 2: return reader.GetReference<string>(token.Id);");
+                    code.AppendLine("case 0: return default;");
+                    code.Append("case 1: return ReadNewTyped_").Append(plan.Id).AppendLine("(reader, token.Id, trustToType);");
+                    code.Append("case 2: return reader.GetReference<").Append(isRoot ? "T" : "string").AppendLine(">(token.Id);");
                     code.AppendLine("default: throw new global::System.IO.InvalidDataException(\"Invalid string reference marker.\");");
                     code.AppendLine("}");
                 }
                 else if (IsScalar(type))
                 {
-                    EmitReadScalar(code, type);
+                    if (isRoot)
+                    {
+                        code.Append("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                            .Append(typeName).Append(", T>(").Append(GetReadScalarExpression(type)).AppendLine(");");
+                    }
+                    else
+                        EmitReadScalar(code, type);
                 }
                 else if (type.IsEnum)
                 {
                     var underlying = Enum.GetUnderlyingType(type);
-                    code.Append("return (").Append(typeName).Append(")")
-                        .Append(GetReadScalarExpression(underlying)).AppendLine(";");
+                    if (isRoot)
+                    {
+                        code.Append("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                            .Append(typeName).Append(", T>((").Append(typeName).Append(")")
+                            .Append(GetReadScalarExpression(underlying)).AppendLine(");");
+                    }
+                    else
+                    {
+                        code.Append("return (").Append(typeName).Append(")")
+                            .Append(GetReadScalarExpression(underlying)).AppendLine(";");
+                    }
                 }
                 else if (Nullable.GetUnderlyingType(type) != null)
                 {
@@ -1014,17 +1031,30 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.Append("var ").Append(value).Append(" = default(")
                         .Append(GetTypeName(inner)).AppendLine(");");
                     EmitReadInline(code, inner, value, new HashSet<Type>());
-                    code.Append("return new ").Append(typeName).Append("(")
-                        .Append(value).AppendLine(");");
+                    if (isRoot)
+                    {
+                        code.Append("var __nullableResult = new ").Append(typeName).Append("(")
+                            .Append(value).AppendLine(");");
+                        code.Append("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                            .Append(typeName).AppendLine(", T>(__nullableResult);");
+                    }
+                    else
+                    {
+                        code.Append("return new ").Append(typeName).Append("(")
+                            .Append(value).AppendLine(");");
+                    }
                 }
                 else if (type.IsValueType)
                 {
                     var value = NewInlineVariable("rootValue");
                     code.Append("var ").Append(value).Append(" = default(")
-                        .Append(typeName).AppendLine(");");
+                        .Append(generatedTypeName).AppendLine(");");
 
-                    if (plan.Id == 0)
+                    if (isRoot)
                     {
+                        code.Append("ref ").Append(typeName)
+                            .Append(" __typedValue = ref global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.Reinterpret<T, ")
+                            .Append(typeName).Append(">(ref ").Append(value).AppendLine(");");
                         if (FindSerializableInterface(type) == null &&
                             typeof(IWhenCanSerialize).IsAssignableFrom(type))
                         {
@@ -1032,23 +1062,19 @@ namespace Monsajem_Incs.Serialization.Runtime
                             code.Append("var ").Append(hasData).AppendLine(" = reader.ReadBoolean();");
                             code.Append("if (").Append(hasData).AppendLine(")");
                             code.AppendLine("{");
-                            code.Append("Core_DR(reader, ref ").Append(value)
-                                .AppendLine(", trustToType);");
+                            code.Append("Core_DR(reader, ref ").Append(value).AppendLine(", trustToType);");
                             if (typeof(IAfterDeserialize).IsAssignableFrom(type))
                             {
-                                code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.AfterDeserialize(ref ")
-                                    .Append(value).AppendLine(");");
+                                code.AppendLine("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.AfterDeserialize(ref __typedValue);");
                             }
                             code.AppendLine("}");
                         }
                         else
                         {
-                            code.Append("Core_DR(reader, ref ").Append(value)
-                                .AppendLine(", trustToType);");
+                            code.Append("Core_DR(reader, ref ").Append(value).AppendLine(", trustToType);");
                             if (typeof(IAfterDeserialize).IsAssignableFrom(type))
                             {
-                                code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.AfterDeserialize(ref ")
-                                    .Append(value).AppendLine(");");
+                                code.AppendLine("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.AfterDeserialize(ref __typedValue);");
                             }
                         }
                     }
@@ -1064,21 +1090,26 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("var token = reader.ReadReferenceToken();");
                     code.AppendLine("switch (token.Kind)");
                     code.AppendLine("{");
-                    code.AppendLine("case 0: return null;");
-                    code.Append("case 1: return ReadNewTyped_").Append(plan.Id)
-                        .AppendLine("(reader, token.Id, trustToType);");
-                    code.AppendLine("case 2: return reader.GetReference<object>(token.Id);");
+                    code.AppendLine("case 0: return default;");
+                    code.Append("case 1: return ReadNewTyped_").Append(plan.Id).AppendLine("(reader, token.Id, trustToType);");
+                    code.Append("case 2: return reader.GetReference<").Append(isRoot ? "T" : "object").AppendLine(">(token.Id);");
                     code.AppendLine("case 3:");
                     code.AppendLine("case 4:");
-                    code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamicAfterToken(reader, token, typeof(object), trustToType);");
+                    if (isRoot)
+                        code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamicAfterToken<T>(reader, token, typeof(T), trustToType);");
+                    else
+                        code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamicAfterToken(reader, token, typeof(object), trustToType);");
                     code.AppendLine("default: throw new global::System.IO.InvalidDataException(\"Invalid object marker.\");");
                     code.AppendLine("}");
                 }
                 else if (type.IsInterface || type.IsAbstract)
                 {
-                    code.Append("return (").Append(typeName)
-                        .Append(")global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamic(reader, typeof(")
-                        .Append(typeName).AppendLine("), trustToType);");
+                    if (isRoot)
+                        code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamic<T>(reader, typeof(T), trustToType);");
+                    else
+                        code.Append("return (").Append(typeName)
+                            .Append(")global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamic(reader, typeof(")
+                            .Append(typeName).AppendLine("), trustToType);");
                 }
                 else
                 {
@@ -1086,10 +1117,8 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("switch (token.Kind)");
                     code.AppendLine("{");
                     code.AppendLine("case 0: return default;");
-                    code.Append("case 1: return ReadNewTyped_").Append(plan.Id)
-                        .AppendLine("(reader, token.Id, trustToType);");
-                    code.Append("case 2: return reader.GetReference<").Append(typeName)
-                        .Append(">(token.Id);");
+                    code.Append("case 1: return ReadNewTyped_").Append(plan.Id).AppendLine("(reader, token.Id, trustToType);");
+                    code.Append("case 2: return reader.GetReference<").Append(isRoot ? "T" : typeName).AppendLine(">(token.Id);");
                     code.AppendLine("default: throw new global::System.IO.InvalidDataException(\"Invalid object marker.\");");
                     code.AppendLine("}");
                 }
