@@ -25,7 +25,7 @@ independent from the legacy format.
 7. Private fields use cached typed IL accessors. Mutable private struct fields use
    by-reference accessors so the containing struct remains unboxed. Reflection is
    retained for readonly fields, where the runtime requires the special path.
-6. The compiled codec is cached per exact `Type`. Later operations reuse the
+8. The compiled codec is cached per exact `Type`. Later operations reuse the
    compiled delegates; polymorphic runtime types are compiled and cached on demand.
 
 Reference types retain a small dispatch boundary for null checks, reference
@@ -63,7 +63,9 @@ delegates internally.
 - Publicly visible classes and structs; only fields declared on the requested type are included.
 - Publicly visible one-dimensional zero-based (SZ) arrays.
 - `List<T>`.
-- `ISerializable<T>`, `IPreSerialize`, `IAfterDeserialize` and `IWhenCanSerialize`.
+- `ISerializable<T>` custom payloads. `IPreSerialize`, `IAfterDeserialize` and
+  `IWhenCanSerialize` run at root/reference-object boundaries; inline nested value
+  types are handled by the core body without lifecycle callbacks.
 - Null references, shared references, self-references and cyclic object graphs.
 - Runtime polymorphism through `object`, interfaces and abstract classes. Base-class fields are not traversed by a generated core.
 - Both public and private declared instance fields. Static fields, constants,
