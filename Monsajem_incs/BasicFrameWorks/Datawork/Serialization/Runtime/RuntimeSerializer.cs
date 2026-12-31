@@ -18,7 +18,31 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new NotSupportedException(
                     "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
-            return Cache<T>.Serialize(value, TrustToType);
+            var writer = new RuntimeWriter();
+            Serialize(writer, value, TrustToType);
+            return writer.ToArray();
+        }
+
+        /// <summary>
+        /// Writes one value into an existing writer. No byte array is created and
+        /// the same writer is passed through every nested and polymorphic codec.
+        /// Multiple values may be appended to one writer.
+        /// </summary>
+        public static void Serialize<T>(
+            RuntimeWriter writer,
+            T value,
+            Action<Type> TrustToType = null,
+            Action<MethodInfo> TrustToMethod = null)
+        {
+            if (writer == null)
+                throw new ArgumentNullException(nameof(writer));
+
+            if (TrustToMethod != null)
+                throw new NotSupportedException(
+                    "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
+
+            writer.ResetReferences();
+            Cache<T>.Serialize(writer, value, TrustToType);
         }
 
         public static T Deserialize<T>(
@@ -71,8 +95,8 @@ namespace Monsajem_Incs.Serialization.Runtime
             private static readonly RuntimeCompiledCodec Codec =
                 RuntimeSerializationRuntime.GetCodec(typeof(T));
 
-            public static readonly Func<T, Action<Type>, byte[]> Serialize =
-                (Func<T, Action<Type>, byte[]>)Codec.TypedSerialize;
+            public static readonly RuntimeSerialize<T> Serialize =
+                (RuntimeSerialize<T>)Codec.TypedSerializeToWriter;
 
             public static readonly RuntimeDeserialize<T> Deserialize =
                 (RuntimeDeserialize<T>)Codec.TypedDeserialize;
@@ -100,6 +124,14 @@ namespace Monsajem_Incs.Serialization.Runtime
 
     public static class RuntimeSerializationExtensions
     {
+        public static void SerializeRuntime<T>(
+            this RuntimeWriter writer,
+            T value,
+            Action<Type> TrustToType = null)
+        {
+            RuntimeSerializer.Serialize(writer, value, TrustToType);
+        }
+
         public static byte[] SerializeRuntime<T>(
             this T value,
             Action<Type> TrustToType = null)

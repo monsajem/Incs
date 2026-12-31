@@ -19,6 +19,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         public int Position { get; }
     }
 
+    public delegate void RuntimeSerialize<T>(RuntimeWriter writer, T value, Action<Type> trustToType);
     public delegate void RuntimeWriteBody(RuntimeWriter writer, object instance, Action<Type> trustToType);
     public delegate object RuntimeReadNew(RuntimeReader reader, int referenceId, Action<Type> trustToType);
     public delegate object RuntimeReadValue(RuntimeReader reader, Action<Type> trustToType);
@@ -39,6 +40,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             Func<object, Action<Type>, byte[]> serialize,
             Func<byte[], int, Action<Type>, RuntimeDeserializeResult> deserialize,
             Delegate typedSerialize,
+            Delegate typedSerializeToWriter,
             Delegate typedDeserialize,
             RuntimeWriteBody writeBody,
             RuntimeReadNew readNew,
@@ -47,6 +49,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             Serialize = serialize;
             Deserialize = deserialize;
             TypedSerialize = typedSerialize;
+            TypedSerializeToWriter = typedSerializeToWriter;
             TypedDeserialize = typedDeserialize;
             WriteBody = writeBody;
             ReadNew = readNew;
@@ -54,8 +57,9 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         /// <summary>
-        /// Compatibility entry point. The RuntimeSerializer API uses the
-        /// strongly typed delegate below to avoid boxing value-type roots.
+        /// Compatibility convenience entry point. It creates one writer at this
+        /// outer boundary and returns its bytes. The generated codec itself writes
+        /// into a caller-provided writer.
         /// </summary>
         public Func<object, Action<Type>, byte[]> Serialize { get; }
 
@@ -65,9 +69,16 @@ namespace Monsajem_Incs.Serialization.Runtime
         public Func<byte[], int, Action<Type>, RuntimeDeserializeResult> Deserialize { get; }
 
         /// <summary>
-        /// Typed Func<T, Action<Type>, byte[]> for the exact codec root type.
+        /// Compatibility typed serializer Func<T, Action<Type>, byte[]>.
+        /// Use TypedSerializeToWriter on hot paths to reuse a caller-owned writer.
         /// </summary>
         public Delegate TypedSerialize { get; }
+
+        /// <summary>
+        /// Typed RuntimeSerialize<T> that writes into the caller-provided writer.
+        /// It does not allocate a writer or produce a byte[].
+        /// </summary>
+        public Delegate TypedSerializeToWriter { get; }
 
         /// <summary>
         /// Typed RuntimeDeserialize<T> for the exact codec root type.
