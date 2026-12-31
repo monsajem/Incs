@@ -155,7 +155,7 @@ internal static class Program
                 (left, right) => left == right),
 
             new BenchmarkCase<string>(
-                "UTF-8 string (168 chars)",
+                "UTF-8 string (repeated Unicode text)",
                 text,
                 value => RuntimeSerializer.Serialize(value),
                 bytes => RuntimeSerializer.Deserialize<string>(bytes),
