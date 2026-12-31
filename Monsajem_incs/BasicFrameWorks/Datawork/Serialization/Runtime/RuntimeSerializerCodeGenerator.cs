@@ -29,6 +29,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                 .CreateDelegate(serializeDelegateType);
             var deserialize = generatedType.GetMethod("Deserialize", flags)
                 .CreateDelegate(deserializeDelegateType);
+            var legacySerialize = (Func<object, Action<Type>, byte[]>)
+                generatedType.GetMethod("SerializeObject", flags)
+                    .CreateDelegate(typeof(Func<object, Action<Type>, byte[]>));
+            var legacyDeserialize = (Func<byte[], int, Action<Type>, RuntimeDeserializeResult>)
+                generatedType.GetMethod("DeserializeObject", flags)
+                    .CreateDelegate(typeof(Func<byte[], int, Action<Type>, RuntimeDeserializeResult>));
             var writeBody = (RuntimeWriteBody)
                 generatedType.GetMethod("WriteBody", flags).CreateDelegate(typeof(RuntimeWriteBody));
             var readNew = (RuntimeReadNew)
@@ -36,7 +42,9 @@ namespace Monsajem_Incs.Serialization.Runtime
             var readValue = (RuntimeReadValue)
                 generatedType.GetMethod("ReadValue", flags).CreateDelegate(typeof(RuntimeReadValue));
 
-            return new RuntimeCompiledCodec(serialize, deserialize, writeBody, readNew, readValue);
+            return new RuntimeCompiledCodec(
+                legacySerialize, legacyDeserialize, serialize, deserialize,
+                writeBody, readNew, readValue);
         }
 
         private sealed class Generator
@@ -317,6 +325,17 @@ namespace Monsajem_Incs.Serialization.Runtime
                 code.Append("var value = Read_").Append(root.Id).AppendLine("(reader, trustToType);");
                 code.AppendLine("position = reader.Position;");
                 code.AppendLine("return value;");
+                code.AppendLine("}");
+
+                code.AppendLine("public static byte[] SerializeObject(object value, global::System.Action<global::System.Type> trustToType)");
+                code.AppendLine("{");
+                code.Append("return Serialize((").Append(rootName).AppendLine(")value, trustToType);");
+                code.AppendLine("}");
+
+                code.AppendLine("public static global::Monsajem_Incs.Serialization.Runtime.RuntimeDeserializeResult DeserializeObject(byte[] data, int offset, global::System.Action<global::System.Type> trustToType)");
+                code.AppendLine("{");
+                code.Append("var value = Deserialize(data, offset, trustToType, out var position);").AppendLine();
+                code.AppendLine("return new global::Monsajem_Incs.Serialization.Runtime.RuntimeDeserializeResult(value, position);");
                 code.AppendLine("}");
 
                 code.AppendLine("public static void WriteBody(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, object instance, global::System.Action<global::System.Type> trustToType)");
