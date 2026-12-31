@@ -337,7 +337,7 @@ internal static class Program
         builder.AppendLine("- The hot phase runs after the warm-up pass. Serialize and Deserialize are measured separately using the same prebuilt input value and each serializer's own encoded bytes.");
         builder.AppendLine("- Setup, correctness checks, explicit full garbage collections and report generation are outside measured intervals. Normal GC activity caused by the loop remains included.");
         builder.AppendLine("- The same datasets are tested by all three serializers. Serializer execution order rotates between datasets to reduce systematic order bias.");
-        builder.AppendLine("- Payload sizes are reported separately because the two serializers use different wire formats.");
+        builder.AppendLine("- Payload sizes are reported separately because the three serializers use different wire formats.");
         builder.AppendLine("- This is a single fixed-iteration run, not a statistical BenchmarkDotNet study. Repeat manual runs on the same machine before drawing small-difference conclusions.");
         builder.AppendLine();
 
