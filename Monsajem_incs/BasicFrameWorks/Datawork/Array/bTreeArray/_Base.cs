@@ -73,13 +73,17 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             }
         }
 
-        // A single array-owned cache maps logical indexes to their leaf and
-        // the leaf's first logical index. Leaves and branches do not own caches.
-        private struct CacheEntry
+        // One array-owned interval cache. Each node represents one warmed leaf;
+        // lazy offsets move a suffix of cached leaf ranges without visiting it.
+        private sealed class CacheNode
         {
             public Leaf Leaf;
-            public int LeafStart;
-            public int UpdateCode;
+            public int Start;
+            public int Length;
+            public uint Priority;
+            public int LazyOffset;
+            public CacheNode Left;
+            public CacheNode Right;
         }
 
         private Node _Root;
@@ -87,10 +91,28 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
         private Leaf _LastLeaf;
         private int _MinimumOccupancy;
 
-        // This is the only positional cache in the B+ tree. Each array slot
-        // can point to a leaf, so repeated random reads avoid another tree descent.
-        private List<CacheEntry> _CacheData = new List<CacheEntry>();
-        private int _CacheUpdateCode;
+        // The only positional cache in the B+ tree; no cache state lives in nodes.
+        private CacheNode _CacheRoot;
+        private uint _CachePrioritySeed = 0xA341316Cu;
+        private bool _CacheEnabled;
+
+        /// <summary>
+        /// Enables or disables the array-wide positional cache.
+        /// The cache is disabled by default. Disabling it releases all cached ranges.
+        /// </summary>
+        public bool CacheEnabled
+        {
+            get => _CacheEnabled;
+            set
+            {
+                if (_CacheEnabled == value)
+                    return;
+
+                _CacheEnabled = value;
+                if (!value)
+                    _CacheRoot = null;
+            }
+        }
 
         /// <summary>
         /// Maximum number of values in a leaf or children in a branch.
@@ -137,7 +159,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             _FirstLeaf = EmptyRoot;
             _LastLeaf = EmptyRoot;
             Length = 0;
-            InvalidatePositionCache(Length);
+            ResetPositionCache();
         }
 
         public override object MyOptions
@@ -203,29 +225,43 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             }
 
             var (Leaf, LocalPosition) = FindLeaf(Position);
+            var LeafStart = Position - LocalPosition;
+            var OldLeafCount = Leaf.Items.Count;
+            var HasFollowingLeaf = Leaf.Next != null;
+
             Leaf.Items.Insert(LocalPosition, Value);
             Length++;
-            InvalidatePositionCache(Length);
 
             Leaf.Recalculate();
             if (Leaf.Items.Count > NodeCapacity)
                 SplitLeaf(Leaf);
             else
                 RefreshUpwards(Leaf.Parent);
+
+            // Only cached leaves after the edited leaf move. The edited leaf
+            // keeps its start; if it was already warm, update its new length.
+            if (HasFollowingLeaf)
+                ShiftCachedStarts(LeafStart + OldLeafCount, 1);
+            UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
         }
 
         private void InsertAtEnd(ValueType Value)
         {
             var Leaf = _LastLeaf;
+            var OldLeafCount = Leaf.Items.Count;
+            var LeafStart = Length - OldLeafCount;
+
             Leaf.Items.Add(Value);
             Length++;
-            InvalidatePositionCache(Length);
             Leaf.Recalculate();
 
             if (Leaf.Items.Count > NodeCapacity)
                 SplitLeaf(Leaf);
             else
                 IncrementRightmostPath(Leaf);
+
+            // Append has no cached suffix; only a previously warmed last leaf changes.
+            UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
         }
 
         private void IncrementRightmostPath(Node Child)
@@ -335,21 +371,30 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 throw new ArgumentOutOfRangeException(nameof(Position));
 
             var (Leaf, LocalPosition) = FindLeaf(Position);
+            var LeafStart = Position - LocalPosition;
+            var OldLeafCount = Leaf.Items.Count;
+            var HasFollowingLeaf = Leaf.Next != null;
+
             Leaf.Items.RemoveAt(LocalPosition);
             Length--;
-            InvalidatePositionCache(Length);
             Leaf.Recalculate();
 
             if (ReferenceEquals(Leaf, _Root))
+            {
+                UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
                 return;
+            }
 
             if (Leaf.Items.Count >= _MinimumOccupancy)
             {
+                if (HasFollowingLeaf)
+                    ShiftCachedStarts(LeafStart + OldLeafCount, -1);
+                UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
                 RefreshUpwards(Leaf.Parent);
                 return;
             }
 
-            RebalanceLeaf(Leaf);
+            RebalanceLeaf(Leaf, LeafStart, OldLeafCount);
         }
 
         /// <summary>
@@ -437,11 +482,9 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private (Leaf Leaf, int LocalPosition) FindLeaf(int Position)
         {
-            var CacheData = _CacheData;
-            var Cached = CacheData[Position];
-
-            if (Cached.Leaf != null && Cached.UpdateCode == _CacheUpdateCode)
-                return (Cached.Leaf, Position - Cached.LeafStart);
+            if (_CacheEnabled &&
+                TryGetCachedLeaf(Position, out var CachedLeaf, out var CachedLocalPosition))
+                return (CachedLeaf, CachedLocalPosition);
 
             var Current = _Root;
             var Local = Position;
@@ -470,56 +513,273 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var Result = (Leaf)Current;
             var LeafStart = Position - Local;
 
-            // A cache miss resolves the whole leaf once. All its array indexes
-            // are then served by this one array-level cache, including sequential
-            // and repeated random accesses within that leaf.
-            var Entry = new CacheEntry
-            {
-                Leaf = Result,
-                LeafStart = LeafStart,
-                UpdateCode = _CacheUpdateCode
-            };
-            for (int i = 0; i < Result.Items.Count; i++)
-                CacheData[LeafStart + i] = Entry;
-
+            // One interval warms the whole leaf only when the optional cache is enabled.
+            if (_CacheEnabled)
+                SetCachedLeaf(LeafStart, Result, Result.Items.Count);
             return (Result, Local);
         }
 
-        private void InvalidatePositionCache(int NewLength)
+        private bool TryGetCachedLeaf(
+            int Position,
+            out Leaf Leaf,
+            out int LocalPosition)
         {
-            unchecked
+            var Current = _CacheRoot;
+            CacheNode Candidate = null;
+
+            while (Current != null)
             {
-                _CacheUpdateCode++;
-                if (_CacheUpdateCode == 0)
+                PushCacheOffset(Current);
+                if (Current.Start <= Position)
                 {
-                    // Avoid a stale-entry collision after version wraparound.
-                    for (int i = 0; i < _CacheData.Count; i++)
-                        _CacheData[i] = default;
-                    _CacheUpdateCode = 1;
+                    Candidate = Current;
+                    Current = Current.Right;
                 }
+                else
+                    Current = Current.Left;
             }
 
-            // Match the array length without clearing existing entries. Their
-            // version is now stale, just as in TreeBased.Array's cache model.
-            if (_CacheData.Count > NewLength)
-                _CacheData.RemoveRange(NewLength, _CacheData.Count - NewLength);
-            else
-                while (_CacheData.Count < NewLength)
-                    _CacheData.Add(default);
+            if (Candidate != null &&
+                Position - Candidate.Start >= 0 &&
+                Position - Candidate.Start < Candidate.Length)
+            {
+                Leaf = Candidate.Leaf;
+                LocalPosition = Position - Candidate.Start;
+                return true;
+            }
+
+            Leaf = null;
+            LocalPosition = 0;
+            return false;
         }
 
-        private void ResetPositionCache(int NewLength)
+        private CacheNode FindCacheNode(int Start)
+        {
+            var Current = _CacheRoot;
+            while (Current != null)
+            {
+                PushCacheOffset(Current);
+                if (Start < Current.Start)
+                    Current = Current.Left;
+                else if (Start > Current.Start)
+                    Current = Current.Right;
+                else
+                    return Current;
+            }
+
+            return null;
+        }
+
+        private bool HasCachedLeaf(int Start, Leaf Leaf)
+        {
+            if (!_CacheEnabled)
+                return false;
+
+            var Cached = FindCacheNode(Start);
+            return Cached != null && ReferenceEquals(Cached.Leaf, Leaf);
+        }
+
+        private void SetCachedLeaf(int Start, Leaf Leaf, int Count)
+        {
+            if (!_CacheEnabled)
+                return;
+
+            var Existing = FindCacheNode(Start);
+            if (Existing != null)
+            {
+                if (ReferenceEquals(Existing.Leaf, Leaf))
+                {
+                    if (Count > 0)
+                        Existing.Length = Count;
+                    else
+                        RemoveCachedLeaf(Start, Leaf);
+                    return;
+                }
+
+                // A leaf replacement may reuse the same logical start after a merge.
+                _CacheRoot = RemoveCacheNode(_CacheRoot, Start, out _);
+            }
+
+            if (Count <= 0)
+                return;
+
+            var Added = new CacheNode
+            {
+                Leaf = Leaf,
+                Start = Start,
+                Length = Count,
+                Priority = NextCachePriority()
+            };
+            _CacheRoot = InsertCacheNode(_CacheRoot, Added);
+        }
+
+        private void UpdateCachedLeaf(int Start, Leaf Leaf, int Count)
+        {
+            if (!_CacheEnabled)
+                return;
+
+            var Cached = FindCacheNode(Start);
+            if (Cached == null || !ReferenceEquals(Cached.Leaf, Leaf))
+                return;
+
+            if (Count > 0)
+                Cached.Length = Count;
+            else
+                RemoveCachedLeaf(Start, Leaf);
+        }
+
+        private void RemoveCachedLeaf(int Start, Leaf Leaf)
+        {
+            if (!_CacheEnabled)
+                return;
+
+            var Cached = FindCacheNode(Start);
+            if (Cached != null && ReferenceEquals(Cached.Leaf, Leaf))
+                _CacheRoot = RemoveCacheNode(_CacheRoot, Start, out _);
+        }
+
+        private void ShiftCachedStarts(int Start, int Offset)
+        {
+            if (!_CacheEnabled || Offset == 0 || _CacheRoot == null)
+                return;
+
+            SplitCache(_CacheRoot, Start, out var Before, out var After);
+            ApplyCacheOffset(After, Offset);
+            _CacheRoot = MergeCache(Before, After);
+        }
+
+        private uint NextCachePriority()
         {
             unchecked
             {
-                _CacheUpdateCode++;
-                if (_CacheUpdateCode == 0)
-                    _CacheUpdateCode = 1;
+                var Value = _CachePrioritySeed;
+                Value ^= Value << 13;
+                Value ^= Value >> 17;
+                Value ^= Value << 5;
+                _CachePrioritySeed = Value;
+                return Value;
+            }
+        }
+
+        private static void ApplyCacheOffset(CacheNode Node, int Offset)
+        {
+            if (Node == null || Offset == 0)
+                return;
+
+            unchecked
+            {
+                Node.Start += Offset;
+                Node.LazyOffset += Offset;
+            }
+        }
+
+        private static void PushCacheOffset(CacheNode Node)
+        {
+            if (Node == null || Node.LazyOffset == 0)
+                return;
+
+            var Offset = Node.LazyOffset;
+            ApplyCacheOffset(Node.Left, Offset);
+            ApplyCacheOffset(Node.Right, Offset);
+            Node.LazyOffset = 0;
+        }
+
+        // Splits by logical start: Before contains starts < Start.
+        private static void SplitCache(
+            CacheNode Root,
+            int Start,
+            out CacheNode Before,
+            out CacheNode After)
+        {
+            if (Root == null)
+            {
+                Before = null;
+                After = null;
+                return;
             }
 
-            _CacheData = new List<CacheEntry>(NewLength);
-            for (int i = 0; i < NewLength; i++)
-                _CacheData.Add(default);
+            PushCacheOffset(Root);
+            if (Root.Start < Start)
+            {
+                SplitCache(Root.Right, Start, out var Middle, out After);
+                Root.Right = Middle;
+                Before = Root;
+            }
+            else
+            {
+                SplitCache(Root.Left, Start, out Before, out var Middle);
+                Root.Left = Middle;
+                After = Root;
+            }
+        }
+
+        private static CacheNode MergeCache(CacheNode Before, CacheNode After)
+        {
+            if (Before == null)
+                return After;
+            if (After == null)
+                return Before;
+
+            if (Before.Priority >= After.Priority)
+            {
+                PushCacheOffset(Before);
+                Before.Right = MergeCache(Before.Right, After);
+                return Before;
+            }
+
+            PushCacheOffset(After);
+            After.Left = MergeCache(Before, After.Left);
+            return After;
+        }
+
+        private static CacheNode InsertCacheNode(CacheNode Root, CacheNode Added)
+        {
+            if (Root == null)
+                return Added;
+
+            PushCacheOffset(Root);
+            if (Added.Priority > Root.Priority)
+            {
+                SplitCache(Root, Added.Start, out Added.Left, out Added.Right);
+                return Added;
+            }
+
+            if (Added.Start < Root.Start)
+                Root.Left = InsertCacheNode(Root.Left, Added);
+            else
+                Root.Right = InsertCacheNode(Root.Right, Added);
+
+            return Root;
+        }
+
+        private static CacheNode RemoveCacheNode(
+            CacheNode Root,
+            int Start,
+            out CacheNode Removed)
+        {
+            if (Root == null)
+            {
+                Removed = null;
+                return null;
+            }
+
+            PushCacheOffset(Root);
+            if (Start < Root.Start)
+                Root.Left = RemoveCacheNode(Root.Left, Start, out Removed);
+            else if (Start > Root.Start)
+                Root.Right = RemoveCacheNode(Root.Right, Start, out Removed);
+            else
+            {
+                Removed = Root;
+                return MergeCache(Root.Left, Root.Right);
+            }
+
+            return Root;
+        }
+
+        private void ResetPositionCache()
+        {
+            _CacheRoot = null;
         }
 
         public override void CopyTo(
@@ -559,7 +819,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 Count > Values.Length - Start)
                 throw new ArgumentOutOfRangeException(nameof(Start));
 
-            ResetPositionCache(Count);
+            ResetPositionCache();
 
             if (Count <= NodeCapacity)
             {
@@ -740,7 +1000,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 SplitBranch(Parent);
         }
 
-        private void RebalanceLeaf(Leaf Leaf)
+        private void RebalanceLeaf(Leaf Leaf, int LeafStart, int OriginalLeafCount)
         {
             var Parent = Leaf.Parent;
             var ChildIndex = Parent.Children.IndexOf(Leaf);
@@ -752,31 +1012,64 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 ? Parent.Children[ChildIndex + 1] as Leaf
                 : null;
 
-            if (Left != null && Left.Items.Count > _MinimumOccupancy)
+            var LeftCount = Left == null ? 0 : Left.Items.Count;
+            var RightCount = Right == null ? 0 : Right.Items.Count;
+            var LeftStart = LeafStart - LeftCount;
+            var RightStart = LeafStart + OriginalLeafCount;
+
+            var WasLeafCached = HasCachedLeaf(LeafStart, Leaf);
+            var WasLeftCached = Left != null && HasCachedLeaf(LeftStart, Left);
+            var WasRightCached = Right != null && HasCachedLeaf(RightStart, Right);
+
+            if (Left != null && LeftCount > _MinimumOccupancy)
             {
+                RemoveCachedLeaf(LeftStart, Left);
+                RemoveCachedLeaf(LeafStart, Leaf);
+                ShiftCachedStarts(LeafStart + OriginalLeafCount, -1);
+
                 var LastIndex = Left.Items.Count - 1;
                 Leaf.Items.Insert(0, Left.Items[LastIndex]);
                 Left.Items.RemoveAt(LastIndex);
 
                 Left.Recalculate();
                 Leaf.Recalculate();
+
+                if (WasLeftCached)
+                    SetCachedLeaf(LeftStart, Left, Left.Items.Count);
+                if (WasLeafCached)
+                    SetCachedLeaf(LeafStart - 1, Leaf, Leaf.Items.Count);
+
                 RefreshUpwards(Parent);
                 return;
             }
 
-            if (Right != null && Right.Items.Count > _MinimumOccupancy)
+            if (Right != null && RightCount > _MinimumOccupancy)
             {
+                RemoveCachedLeaf(LeafStart, Leaf);
+                RemoveCachedLeaf(RightStart, Right);
+                ShiftCachedStarts(RightStart + RightCount, -1);
+
                 Leaf.Items.Add(Right.Items[0]);
                 Right.Items.RemoveAt(0);
 
                 Leaf.Recalculate();
                 Right.Recalculate();
+
+                if (WasLeafCached)
+                    SetCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
+                if (WasRightCached)
+                    SetCachedLeaf(RightStart, Right, Right.Items.Count);
+
                 RefreshUpwards(Parent);
                 return;
             }
 
             if (Left != null)
             {
+                RemoveCachedLeaf(LeftStart, Left);
+                RemoveCachedLeaf(LeafStart, Leaf);
+                ShiftCachedStarts(LeafStart + OriginalLeafCount, -1);
+
                 Left.Items.AddRange(Leaf.Items);
                 Left.Next = Leaf.Next;
                 if (Leaf.Next != null)
@@ -790,12 +1083,19 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 Leaf.Next = null;
 
                 Left.Recalculate();
+                if (WasLeftCached || WasLeafCached)
+                    SetCachedLeaf(LeftStart, Left, Left.Items.Count);
+
                 RebalanceBranchAfterDelete(Parent);
                 return;
             }
 
             if (Right != null)
             {
+                RemoveCachedLeaf(LeafStart, Leaf);
+                RemoveCachedLeaf(RightStart, Right);
+                ShiftCachedStarts(RightStart + RightCount, -1);
+
                 Leaf.Items.AddRange(Right.Items);
                 Leaf.Next = Right.Next;
                 if (Right.Next != null)
@@ -809,6 +1109,9 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 Right.Next = null;
 
                 Leaf.Recalculate();
+                if (WasLeafCached || WasRightCached)
+                    SetCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
+
                 RebalanceBranchAfterDelete(Parent);
             }
         }
@@ -914,7 +1217,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             _FirstLeaf = EmptyRoot;
             _LastLeaf = EmptyRoot;
             Length = 0;
-            InvalidatePositionCache(Length);
+            _CacheRoot = null;
         }
 
         (ValueType[] Values, int NodeCapacity)
