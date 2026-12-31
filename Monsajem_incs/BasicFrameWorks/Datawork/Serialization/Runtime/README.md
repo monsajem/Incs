@@ -10,12 +10,18 @@ independent from the legacy format.
    graph and validates the supported shapes.
 2. A C# source unit is generated for that complete graph and compiled by Roslyn
    into an in-memory assembly.
-3. The root serialize and deserialize entry points are strongly typed. Value-type
+3. The generated source starts with a comment naming its root data type and exposes
+   `Core_SR` and `Core_DR`. These methods contain only the body-level read/write
+   operations. Null/reference markers, polymorphic dispatch, object creation and
+   lifecycle callbacks remain in the outer entry points.
+4. Each generated core treats the requested type as a standalone shape. It reads
+   and writes fields declared by that type only; it does not walk base classes.
+5. The root serialize and deserialize entry points are strongly typed. Value-type
    roots therefore do not pass through `object` and are not boxed.
-4. Scalar, enum, nullable and nested value-type operations are emitted directly
+6. Scalar, enum, nullable and nested value-type operations are emitted directly
    into their containing generated method. Their normal field traversal does not
    dispatch through a per-field object delegate or a boxed value.
-5. Private fields use cached typed IL accessors. Mutable private struct fields use
+7. Private fields use cached typed IL accessors. Mutable private struct fields use
    by-reference accessors so the containing struct remains unboxed. Reflection is
    retained for readonly fields, where the runtime requires the special path.
 6. The compiled codec is cached per exact `Type`. Later operations reuse the
@@ -53,14 +59,14 @@ delegates internally.
 
 - Primitive numeric types, Boolean, Char, Decimal, Guid, DateTime, TimeSpan and DateTimeOffset.
 - Enums and Nullable value types.
-- Publicly visible classes and structs, including inherited instance fields.
+- Publicly visible classes and structs; only fields declared on the requested type are included.
 - Publicly visible one-dimensional zero-based (SZ) arrays.
 - `List<T>`.
 - `ISerializable<T>`, `IPreSerialize`, `IAfterDeserialize` and `IWhenCanSerialize`.
 - Null references, shared references, self-references and cyclic object graphs.
-- Runtime polymorphism through `object`, interfaces, abstract classes and base-class fields.
-- Both public and private instance fields. Static fields, constants, properties and
-  fields marked with either `System.NonSerializedAttribute` or
+- Runtime polymorphism through `object`, interfaces and abstract classes. Base-class fields are not traversed by a generated core.
+- Both public and private declared instance fields. Static fields, constants,
+  properties and fields marked with either `System.NonSerializedAttribute` or
   `Monsajem_Incs.Serialization.NonSerializedAttribute` are not serialized.
 
 Delegates, pointers, by-reference and byref-like types, multidimensional or
