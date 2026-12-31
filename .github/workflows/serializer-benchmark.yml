@@ -1,4 +1,4 @@
-name: RuntimeSerializer vs MessagePack benchmark
+name: Legacy + RuntimeSerializer vs MessagePack benchmark
 
 # Manual-only by design. Do not add push, pull_request, or schedule triggers.
 on:
