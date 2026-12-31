@@ -61,7 +61,7 @@ internal static class Program
                     .GetName().Version?.ToString() ?? "unknown"
             };
 
-            Console.WriteLine("RuntimeSerializer vs MessagePack");
+            Console.WriteLine("Legacy + RuntimeSerializer vs MessagePack");
             Console.WriteLine("Iterations per phase and operation: " + BenchmarkCase<int>.Iterations.ToString("N0"));
             Console.WriteLine("Runtime: " + metadata.Runtime);
             Console.WriteLine("OS: " + metadata.OperatingSystem);
@@ -250,7 +250,7 @@ internal static class Program
     private static string BuildMarkdown(BenchmarkMetadata metadata, List<Measurement> rows)
     {
         var builder = new StringBuilder();
-        builder.AppendLine("# RuntimeSerializer vs MessagePack benchmark");
+        builder.AppendLine("# Legacy + RuntimeSerializer vs MessagePack benchmark");
         builder.AppendLine();
         builder.AppendLine("## Run information");
         builder.AppendLine();
