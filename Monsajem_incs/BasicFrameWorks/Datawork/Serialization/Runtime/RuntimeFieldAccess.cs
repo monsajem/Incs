@@ -4,6 +4,9 @@ using System.Reflection.Emit;
 
 namespace Monsajem_Incs.Serialization.Runtime
 {
+    public delegate TField RuntimeFieldRefGetter<TOwner, TField>(ref TOwner instance);
+    public delegate void RuntimeFieldRefSetter<TOwner, TField>(ref TOwner instance, TField value);
+
     /// <summary>
     /// Creates strongly typed field accessors once, during serializer compilation.
     /// The generated serializer calls these cached delegates instead of using
@@ -71,6 +74,129 @@ namespace Monsajem_Incs.Serialization.Runtime
             il.Emit(OpCodes.Ret);
 
             return (Action<object, TField>)method.CreateDelegate(typeof(Action<object, TField>));
+        }
+
+        /// <summary>
+        /// Creates a typed class-field getter. Unlike the object-based overload,
+        /// it does not need to cast the owner on every field access.
+        /// </summary>
+        public static Func<TOwner, TField> CreateGetter<TOwner, TField>(
+            string fieldName,
+            string declaringTypeName)
+            where TOwner : class
+        {
+            var field = FindField(typeof(TOwner), fieldName, declaringTypeName);
+            if (field.FieldType != typeof(TField))
+                throw new InvalidOperationException("Generated field type no longer matches runtime metadata.");
+
+            var method = new DynamicMethod(
+                "RuntimeFieldGet_" + field.Name,
+                typeof(TField),
+                new[] { typeof(TOwner) },
+                typeof(RuntimeFieldAccess).Module,
+                true);
+
+            var il = method.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            EmitOwnerCast(il, field.DeclaringType);
+            il.Emit(OpCodes.Ldfld, field);
+            il.Emit(OpCodes.Ret);
+
+            return (Func<TOwner, TField>)method.CreateDelegate(typeof(Func<TOwner, TField>));
+        }
+
+        /// <summary>
+        /// Creates a typed class-field setter. The field assignment is performed
+        /// directly by generated IL, without reflection or value boxing.
+        /// </summary>
+        public static Action<TOwner, TField> CreateSetter<TOwner, TField>(
+            string fieldName,
+            string declaringTypeName)
+            where TOwner : class
+        {
+            var field = FindField(typeof(TOwner), fieldName, declaringTypeName);
+            if (field.FieldType != typeof(TField))
+                throw new InvalidOperationException("Generated field type no longer matches runtime metadata.");
+
+            if (field.IsInitOnly)
+                return (instance, value) => field.SetValue(instance, value);
+
+            var method = new DynamicMethod(
+                "RuntimeFieldSet_" + field.Name,
+                typeof(void),
+                new[] { typeof(TOwner), typeof(TField) },
+                typeof(RuntimeFieldAccess).Module,
+                true);
+
+            var il = method.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            EmitOwnerCast(il, field.DeclaringType);
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Stfld, field);
+            il.Emit(OpCodes.Ret);
+
+            return (Action<TOwner, TField>)method.CreateDelegate(typeof(Action<TOwner, TField>));
+        }
+
+        /// <summary>
+        /// Creates a by-reference getter for a struct field. The owner stays
+        /// unboxed while its field is read.
+        /// </summary>
+        public static RuntimeFieldRefGetter<TOwner, TField> CreateRefGetter<TOwner, TField>(
+            string fieldName,
+            string declaringTypeName)
+            where TOwner : struct
+        {
+            var field = FindField(typeof(TOwner), fieldName, declaringTypeName);
+            if (field.FieldType != typeof(TField))
+                throw new InvalidOperationException("Generated field type no longer matches runtime metadata.");
+
+            var method = new DynamicMethod(
+                "RuntimeFieldRefGet_" + field.Name,
+                typeof(TField),
+                new[] { typeof(TOwner).MakeByRefType() },
+                typeof(RuntimeFieldAccess).Module,
+                true);
+
+            var il = method.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldfld, field);
+            il.Emit(OpCodes.Ret);
+
+            return (RuntimeFieldRefGetter<TOwner, TField>)method.CreateDelegate(
+                typeof(RuntimeFieldRefGetter<TOwner, TField>));
+        }
+
+        /// <summary>
+        /// Creates a by-reference setter for a mutable struct field. The owner
+        /// remains unboxed and is updated in place.
+        /// </summary>
+        public static RuntimeFieldRefSetter<TOwner, TField> CreateRefSetter<TOwner, TField>(
+            string fieldName,
+            string declaringTypeName)
+            where TOwner : struct
+        {
+            var field = FindField(typeof(TOwner), fieldName, declaringTypeName);
+            if (field.FieldType != typeof(TField))
+                throw new InvalidOperationException("Generated field type no longer matches runtime metadata.");
+            if (field.IsInitOnly)
+                throw new InvalidOperationException("Readonly struct fields require the reflection setter path.");
+
+            var method = new DynamicMethod(
+                "RuntimeFieldRefSet_" + field.Name,
+                typeof(void),
+                new[] { typeof(TOwner).MakeByRefType(), typeof(TField) },
+                typeof(RuntimeFieldAccess).Module,
+                true);
+
+            var il = method.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Stfld, field);
+            il.Emit(OpCodes.Ret);
+
+            return (RuntimeFieldRefSetter<TOwner, TField>)method.CreateDelegate(
+                typeof(RuntimeFieldRefSetter<TOwner, TField>));
         }
 
         private static void EmitOwnerCast(ILGenerator il, Type declaringType)

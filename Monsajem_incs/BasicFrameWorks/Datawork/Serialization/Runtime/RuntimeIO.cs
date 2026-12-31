@@ -11,10 +11,12 @@ namespace Monsajem_Incs.Serialization.Runtime
     public sealed class RuntimeWriter
     {
         private readonly ArrayBufferWriter<byte> _buffer = new ArrayBufferWriter<byte>();
-        private readonly Dictionary<object, int> _references =
-            new Dictionary<object, int>(ObjectReferenceComparer.Instance);
+        // Most scalar payloads contain no references. Allocate this table lazily
+        // so primitive and flat value-type operations do not pay for it.
+        private Dictionary<object, int> _references;
         private int _nextReferenceId;
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteByte(byte value)
         {
             var span = _buffer.GetSpan(1);
@@ -22,8 +24,10 @@ namespace Monsajem_Incs.Serialization.Runtime
             _buffer.Advance(1);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteBoolean(bool value) => WriteByte(value ? (byte)1 : (byte)0);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteInt16(short value)
         {
             var span = _buffer.GetSpan(2);
@@ -31,6 +35,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             _buffer.Advance(2);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteUInt16(ushort value)
         {
             var span = _buffer.GetSpan(2);
@@ -38,6 +43,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             _buffer.Advance(2);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteInt32(int value)
         {
             var span = _buffer.GetSpan(4);
@@ -45,6 +51,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             _buffer.Advance(4);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteUInt32(uint value)
         {
             var span = _buffer.GetSpan(4);
@@ -52,6 +59,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             _buffer.Advance(4);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteInt64(long value)
         {
             var span = _buffer.GetSpan(8);
@@ -59,6 +67,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             _buffer.Advance(8);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteUInt64(ulong value)
         {
             var span = _buffer.GetSpan(8);
@@ -66,9 +75,12 @@ namespace Monsajem_Incs.Serialization.Runtime
             _buffer.Advance(8);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteSingle(float value) => WriteInt32(BitConverter.SingleToInt32Bits(value));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteDouble(double value) => WriteInt64(BitConverter.DoubleToInt64Bits(value));
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteDecimal(decimal value)
         {
             Span<int> bits = stackalloc int[4];
@@ -79,6 +91,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             WriteInt32(bits[3]);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteGuid(Guid value)
         {
             Span<byte> bytes = stackalloc byte[16];
@@ -86,9 +99,12 @@ namespace Monsajem_Incs.Serialization.Runtime
             WriteRawBytes(bytes);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteDateTime(DateTime value) => WriteInt64(value.ToBinary());
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteTimeSpan(TimeSpan value) => WriteInt64(value.Ticks);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteDateTimeOffset(DateTimeOffset value)
         {
             WriteInt64(value.Ticks);
@@ -103,13 +119,22 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return;
             }
 
-            var bytes = Encoding.UTF8.GetBytes(value);
-            WriteInt32(bytes.Length);
-            WriteRawBytes(bytes);
+            // Write directly into the writer's span. This avoids allocating a
+            // temporary byte[] for every string field.
+            var byteCount = Encoding.UTF8.GetByteCount(value);
+            WriteInt32(byteCount);
+            if (byteCount == 0)
+                return;
+
+            var destination = _buffer.GetSpan(byteCount);
+            var written = Encoding.UTF8.GetBytes(value.AsSpan(), destination);
+            _buffer.Advance(written);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteLength(int length) => WriteInt32(length);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteRawBytes(ReadOnlySpan<byte> bytes)
         {
             if (bytes.Length == 0)
@@ -119,12 +144,14 @@ namespace Monsajem_Incs.Serialization.Runtime
             _buffer.Advance(bytes.Length);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteNullReference() => WriteByte(0);
 
         /// <summary>
         /// Writes a known-type reference token. Returns true only for the first
         /// occurrence, in which case the caller must write the object's body.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool BeginReference(object value)
         {
             if (value == null)
@@ -133,15 +160,17 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return false;
             }
 
-            if (_references.TryGetValue(value, out var existingId))
+            var references = _references;
+            if (references != null && references.TryGetValue(value, out var existingId))
             {
                 WriteByte(2);
                 WriteInt32(existingId);
                 return false;
             }
 
+            references ??= _references = new Dictionary<object, int>(ObjectReferenceComparer.Instance);
             var id = _nextReferenceId++;
-            _references.Add(value, id);
+            references.Add(value, id);
             WriteByte(1);
             WriteInt32(id);
             return true;
@@ -151,6 +180,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Writes a runtime-polymorphic reference token.
         /// Marker 3 identifies a new object whose runtime type name follows.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool BeginDynamicReference(object value)
         {
             if (value == null)
@@ -159,22 +189,26 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return false;
             }
 
-            if (_references.TryGetValue(value, out var existingId))
+            var references = _references;
+            if (references != null && references.TryGetValue(value, out var existingId))
             {
                 WriteByte(2);
                 WriteInt32(existingId);
                 return false;
             }
 
+            references ??= _references = new Dictionary<object, int>(ObjectReferenceComparer.Instance);
             var id = _nextReferenceId++;
-            _references.Add(value, id);
+            references.Add(value, id);
             WriteByte(3);
             WriteInt32(id);
             return true;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteDynamicValueHeader() => WriteByte(4);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public byte[] ToArray() => _buffer.WrittenSpan.ToArray();
 
         private sealed class ObjectReferenceComparer : IEqualityComparer<object>
@@ -203,7 +237,8 @@ namespace Monsajem_Incs.Serialization.Runtime
     {
         private const int MaxCollectionLength = 100_000_000;
         private readonly byte[] _data;
-        private readonly Dictionary<int, object> _references = new Dictionary<int, object>();
+        // Value-only payloads do not need an object-reference table.
+        private Dictionary<int, object> _references;
 
         public RuntimeReader(byte[] data, int offset = 0)
         {
@@ -217,6 +252,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         public int Position { get; private set; }
         public int Remaining => _data.Length - Position;
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private ReadOnlySpan<byte> Take(int length)
         {
             if (length < 0 || length > Remaining)
@@ -227,8 +263,10 @@ namespace Monsajem_Incs.Serialization.Runtime
             return result;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public byte ReadByte() => Take(1)[0];
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool ReadBoolean()
         {
             var value = ReadByte();
@@ -237,13 +275,21 @@ namespace Monsajem_Incs.Serialization.Runtime
             return value != 0;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public short ReadInt16() => BinaryPrimitives.ReadInt16LittleEndian(Take(2));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ushort ReadUInt16() => BinaryPrimitives.ReadUInt16LittleEndian(Take(2));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public int ReadInt32() => BinaryPrimitives.ReadInt32LittleEndian(Take(4));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public uint ReadUInt32() => BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public long ReadInt64() => BinaryPrimitives.ReadInt64LittleEndian(Take(8));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ulong ReadUInt64() => BinaryPrimitives.ReadUInt64LittleEndian(Take(8));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public float ReadSingle() => BitConverter.Int32BitsToSingle(ReadInt32());
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public double ReadDouble() => BitConverter.Int64BitsToDouble(ReadInt64());
 
         public decimal ReadDecimal()
@@ -253,13 +299,25 @@ namespace Monsajem_Incs.Serialization.Runtime
             var hi = ReadInt32();
             var flags = ReadInt32();
 
+            // Decimal reserves all flag bits except the sign bit and the
+            // scale byte. Reject malformed values instead of silently masking
+            // invalid serialized flags.
+            if ((flags & 0x7F00FFFF) != 0)
+                throw new InvalidDataException("Invalid Decimal flags.");
+
             var negative = (flags & int.MinValue) != 0;
-            var scale = (byte)((flags >> 16) & 0x7F);
+            var scale = (byte)((flags >> 16) & 0xFF);
+            if (scale > 28)
+                throw new InvalidDataException("Invalid Decimal scale.");
+
             return new decimal(lo, mid, hi, negative, scale);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Guid ReadGuid() => new Guid(Take(16));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public DateTime ReadDateTime() => DateTime.FromBinary(ReadInt64());
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public TimeSpan ReadTimeSpan() => TimeSpan.FromTicks(ReadInt64());
 
         public DateTimeOffset ReadDateTimeOffset()
@@ -280,6 +338,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             return Encoding.UTF8.GetString(Take(length));
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public int ReadLength()
         {
             var length = ReadInt32();
@@ -288,10 +347,13 @@ namespace Monsajem_Incs.Serialization.Runtime
             return length;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public byte[] ReadRawBytes(int length) => Take(length).ToArray();
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void ReadRawBytes(Span<byte> destination) => Take(destination.Length).CopyTo(destination);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public RuntimeReferenceToken ReadReferenceToken()
         {
             var kind = ReadByte();
@@ -314,15 +376,17 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (id < 0 || value == null)
                 throw new InvalidDataException("Invalid object-reference registration.");
 
-            if (_references.ContainsKey(id))
+            var references = _references ??= new Dictionary<int, object>();
+            if (references.ContainsKey(id))
                 throw new InvalidDataException("Duplicate object-reference identifier.");
 
-            _references.Add(id, value);
+            references.Add(id, value);
         }
 
         public object GetReference(int id)
         {
-            if (!_references.TryGetValue(id, out var value))
+            var references = _references;
+            if (references == null || !references.TryGetValue(id, out var value))
                 throw new InvalidDataException("Reference points to an unknown object.");
 
             return value;

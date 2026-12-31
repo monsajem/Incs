@@ -115,8 +115,15 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
             for (int i = 0; i < ItemsForDebug.Length; i++)
             {
-                var Current = GetItem(i, out var Before, out var Next);
                 var ItemValue = ItemsForDebug[i];
+
+                // When enabled, exercise both cache levels through the public
+                // indexer after every structural mutation in Debug builds.
+                if (_cacheEnabled &&
+                    Comparer.Compare(this[i], ItemValue) != 0)
+                    throw new Exception("Cached Item is not correct!");
+
+                var Current = GetItem(i, out var Before, out var Next);
                 if (Current == null || Comparer.Compare(Current.Value, ItemValue) != 0)
                     throw new Exception("Some Item lost!");
 
@@ -128,6 +135,20 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
         public Node Root { get => _Root; set { _Root = value; } }
         public List<Node> CacheData = new List<Node>();
         private UInt64 CacheUpdateCode;
+
+        // A direct-mapped, fixed-size second-level cache. The full index is
+        // stored with each entry, so hash collisions can only cause misses.
+        private const int IndexCacheCapacity = 128;
+        private const int IndexCacheMask = IndexCacheCapacity - 1;
+
+        private struct IndexCacheEntry
+        {
+            public int Position;
+            public Node Value;
+        }
+
+        private IndexCacheEntry[] _indexCache;
+        private IndexCacheEntry[] _indexCacheBuffer;
 
         private bool _cacheEnabled;
         public bool CacheEnabled
@@ -150,14 +171,155 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                 CacheData = new List<Node>(Length);
                 for (int i = 0; i < Length; i++)
                     CacheData.Add(null);
+
+                // Allocate both buffers only when caching is enabled. All
+                // subsequent insert/delete maintenance reuses these arrays.
+                _indexCache = new IndexCacheEntry[IndexCacheCapacity];
+                _indexCacheBuffer = new IndexCacheEntry[IndexCacheCapacity];
             }
             else
+            {
                 CacheData = new List<Node>();
+                _indexCache = null;
+                _indexCacheBuffer = null;
+            }
 
+            AdvanceCacheGeneration();
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void AdvanceCacheGeneration()
+        {
             unchecked
             {
                 CacheUpdateCode++;
             }
+
+            // Avoid the theoretical stale-entry match after UInt64 wraparound.
+            if (CacheUpdateCode == 0)
+            {
+                CacheUpdateCode = 1;
+                for (int i = 0; i < CacheData.Count; i++)
+                {
+                    var Cached = CacheData[i];
+                    if (Cached != null)
+                        Cached.UpdateCode = 0;
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void StoreCachedNode(
+            int Position,
+            Node Current,
+            List<Node> PrimaryCache,
+            UInt64 Generation)
+        {
+            PrimaryCache[Position] = Current;
+            Current.UpdateCode = Generation;
+            Current.UpdatePosition = Position;
+
+            var SecondaryCache = _indexCache;
+            if (SecondaryCache != null)
+            {
+                var Slot = Position & IndexCacheMask;
+                SecondaryCache[Slot].Position = Position;
+                SecondaryCache[Slot].Value = Current;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private bool TryGetSecondaryCache(int Position, out Node Current)
+        {
+            var SecondaryCache = _indexCache;
+            if (SecondaryCache != null)
+            {
+                var Entry = SecondaryCache[Position & IndexCacheMask];
+                if (Entry.Value != null && Entry.Position == Position)
+                {
+                    Current = Entry.Value;
+                    return true;
+                }
+            }
+
+            Current = null;
+            return false;
+        }
+
+        // Rebuild into the spare fixed-size buffer. Rehashing is bounded by
+        // 128 entries, uses no per-operation allocations, and a collision
+        // merely evicts one cache entry rather than compromising correctness.
+        private void ShiftSecondaryCacheAfterInsert(int Position)
+        {
+            var Source = _indexCache;
+            if (Source == null)
+                return;
+
+            // Appending does not move any existing index.
+            if (Position == Length - 1)
+                return;
+
+            // The spare buffer is empty: every previous rebuild clears the
+            // old source entries while scanning them.
+            var Target = _indexCacheBuffer;
+
+            for (int i = 0; i < Source.Length; i++)
+            {
+                var Entry = Source[i];
+                Source[i].Value = null;
+
+                if (Entry.Value == null)
+                    continue;
+
+                var NewPosition = Entry.Position >= Position
+                    ? Entry.Position + 1
+                    : Entry.Position;
+                var Slot = NewPosition & IndexCacheMask;
+
+                Target[Slot].Position = NewPosition;
+                Target[Slot].Value = Entry.Value;
+            }
+
+            _indexCache = Target;
+            _indexCacheBuffer = Source;
+        }
+
+        private void ShiftSecondaryCacheAfterDelete(int Position)
+        {
+            var Source = _indexCache;
+            if (Source == null)
+                return;
+
+            // Deleting the last item needs only an exact-key removal.
+            if (Position == Length)
+            {
+                var LastSlot = Position & IndexCacheMask;
+                if (Source[LastSlot].Position == Position)
+                    Source[LastSlot].Value = null;
+                return;
+            }
+
+            var Target = _indexCacheBuffer;
+
+            for (int i = 0; i < Source.Length; i++)
+            {
+                var Entry = Source[i];
+                Source[i].Value = null;
+
+                if (Entry.Value == null || Entry.Position == Position)
+                    continue;
+
+                var NewPosition = Entry.Position > Position
+                    ? Entry.Position - 1
+                    : Entry.Position;
+                var Slot = NewPosition & IndexCacheMask;
+
+                Target[Slot].Position = NewPosition;
+                Target[Slot].Value = Entry.Value;
+            }
+
+            _indexCache = Target;
+            _indexCacheBuffer = Source;
         }
 
         public class Node
@@ -255,8 +417,14 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             out Node Next)
         {
             var UseCache = this.CacheEnabled;
-            var CacheData = this.CacheData;
-            var CacheUpdateCode = this.CacheUpdateCode;
+            List<Node> CacheData = null;
+            UInt64 CacheUpdateCode = 0;
+            if (UseCache)
+            {
+                CacheData = this.CacheData;
+                CacheUpdateCode = this.CacheUpdateCode;
+            }
+
             Before = default;
             Next = default;
             if (position < 0)
@@ -270,9 +438,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                 if (UseCache && cmp >= 0)
                 {
                     var CP = CurrentPosition + Current.BeforeLen;
-                    CacheData[CP] = Current;
-                    Current.UpdateCode = CacheUpdateCode;
-                    Current.UpdatePosition = CP;
+                    StoreCachedNode(CP, Current, CacheData, CacheUpdateCode);
                 }
                 if (cmp == 0)
                     return Current;
@@ -301,13 +467,25 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                 if (Position < 0 || Position >= Length)
                     throw new ArgumentOutOfRangeException(nameof(Position));
 
-                if (CacheEnabled)
+                if (_cacheEnabled)
                 {
-                    var Data = CacheData[Position];
-                    if (Data != null)
-                        if (Data.UpdateCode == CacheUpdateCode && Data.UpdatePosition == Position)
-                            return Data.Value;
+                    var Generation = CacheUpdateCode;
+                    var Primary = CacheData;
+                    var Data = Primary[Position];
+                    if (Data != null &&
+                        Data.UpdateCode == Generation &&
+                        Data.UpdatePosition == Position)
+                        return Data.Value;
+
+                    if (TryGetSecondaryCache(Position, out var Secondary))
+                    {
+                        Primary[Position] = Secondary;
+                        Secondary.UpdateCode = Generation;
+                        Secondary.UpdatePosition = Position;
+                        return Secondary.Value;
+                    }
                 }
+
                 return GetItem(Position, out _, out _).Value;
             }
             set
@@ -330,7 +508,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
             Node Before; Node Next;
             var Current = GetItem(Position, out Before, out Next);
-            Insert(Value, Current, Before, Next);
+            Insert(Value, Current, Before, Next, Position);
 
 #if DEBUG
             ItemsForDebug.Insert(Value, Position);
@@ -342,7 +520,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
         {
             Node Before; Node Next; int Pos;
             var Current = Find(Value, out Before, out Next, out Pos);
-            Insert(Value, Current, Before, Next);
+            Insert(Value, Current, Before, Next, Pos);
 
 #if DEBUG
             // BinaryInsert is an ordered insertion, not a unique-key insertion.
@@ -397,7 +575,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             return (~Start, default);
         }
 
-        private void Insert(ValueType Value, Node Current, Node Before, Node Next)
+        private void Insert(ValueType Value, Node Current, Node Before, Node Next, int Position)
         {
             if (Root == null)
             {
@@ -463,10 +641,11 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
         End:
             Length++;
 
-            if (CacheEnabled)
+            if (_cacheEnabled)
             {
-                CacheUpdateCode += 1;
+                AdvanceCacheGeneration();
                 CacheData.Add(null);
+                ShiftSecondaryCacheAfterInsert(Position);
             }
 
             ChangedNextSequence?.Invoke((Current.FindBeforeSequnce(), Current));
@@ -488,10 +667,11 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             Drop(Item);
             Length--;
 
-            if (CacheEnabled)
+            if (_cacheEnabled)
             {
-                CacheUpdateCode += 1;
+                AdvanceCacheGeneration();
                 CacheData.RemoveAt(this.Length);
+                ShiftSecondaryCacheAfterDelete(Position);
             }
 
             ChangedNextSequence?.Invoke((BeforeSequnce, BeforeSequnce?.FindNextSequnce()));
@@ -512,10 +692,11 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             Drop(Item);
             Length--;
 
-            if (CacheEnabled)
+            if (_cacheEnabled)
             {
-                CacheUpdateCode += 1;
+                AdvanceCacheGeneration();
                 CacheData.RemoveAt(this.Length);
+                ShiftSecondaryCacheAfterDelete(Pos);
             }
 
 #if DEBUG
@@ -801,8 +982,13 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
          out int Position)
         {
             var UseCache = this.CacheEnabled;
-            var CacheData = this.CacheData;
-            var CacheUpdateCode = this.CacheUpdateCode;
+            List<Node> CacheData = null;
+            UInt64 CacheUpdateCode = 0;
+            if (UseCache)
+            {
+                CacheData = this.CacheData;
+                CacheUpdateCode = this.CacheUpdateCode;
+            }
 
             Before = default;
             Next = default;
@@ -820,9 +1006,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
                     if (UseCache)
                     {
-                        Current.UpdateCode = CacheUpdateCode;
-                        Current.UpdatePosition = Position;
-                        CacheData[Position] = Current;
+                        StoreCachedNode(Position, Current, CacheData, CacheUpdateCode);
                     }
 
                     return Current;
@@ -833,9 +1017,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
                     if (UseCache)
                     {
-                        Current.UpdateCode = CacheUpdateCode;
-                        Current.UpdatePosition = Position - 1;
-                        CacheData[Position - 1] = Current;
+                        StoreCachedNode(Position - 1, Current, CacheData, CacheUpdateCode);
                     }
 
                     Before = Current;

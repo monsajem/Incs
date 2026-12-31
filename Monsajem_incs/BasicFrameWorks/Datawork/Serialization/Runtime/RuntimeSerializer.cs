@@ -18,8 +18,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new NotSupportedException(
                     "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
-            return RuntimeSerializationRuntime.GetCodec(typeof(T))
-                .Serialize(value, TrustToType);
+            return Cache<T>.Serialize(value, TrustToType);
         }
 
         public static T Deserialize<T>(
@@ -34,13 +33,12 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
 
-            var result = RuntimeSerializationRuntime.GetCodec(typeof(T))
-                .Deserialize(Data, 0, TrustToType);
+            var result = Cache<T>.Deserialize(Data, 0, TrustToType, out var position);
 
-            if (result.Position != Data.Length)
+            if (position != Data.Length)
                 throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
 
-            return result.Value == null ? default : (T)result.Value;
+            return result;
         }
 
         public static T Deserialize<T>(
@@ -56,11 +54,10 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
 
-            var result = RuntimeSerializationRuntime.GetCodec(typeof(T))
-                .Deserialize(Data, From, TrustToType);
+            var result = Cache<T>.Deserialize(Data, From, TrustToType, out var position);
 
-            From = result.Position;
-            return result.Value == null ? default : (T)result.Value;
+            From = position;
+            return result;
         }
 
         /// <summary>
@@ -69,8 +66,23 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// </summary>
         public static int SizeOf<T>() => GetFixedSize(typeof(T));
 
+        private static class Cache<T>
+        {
+            private static readonly RuntimeCompiledCodec Codec =
+                RuntimeSerializationRuntime.GetCodec(typeof(T));
+
+            public static readonly Func<T, Action<Type>, byte[]> Serialize =
+                (Func<T, Action<Type>, byte[]>)Codec.TypedSerialize;
+
+            public static readonly RuntimeDeserialize<T> Deserialize =
+                (RuntimeDeserialize<T>)Codec.TypedDeserialize;
+        }
+
         private static int GetFixedSize(Type type)
         {
+            if (type.IsEnum)
+                return GetFixedSize(Enum.GetUnderlyingType(type));
+
             if (type == typeof(bool) || type == typeof(byte) || type == typeof(sbyte))
                 return 1;
             if (type == typeof(short) || type == typeof(ushort) || type == typeof(char))
