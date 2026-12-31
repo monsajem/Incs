@@ -1,74 +1,106 @@
 # Runtime-compiled Serializer
 
-This is a new serializer implementation. It does not replace or modify the legacy
-Monsajem_Incs.Serialization.Serialization engine.
+This serializer is a separate implementation. It does not replace or modify the
+legacy `Monsajem_Incs.Serialization.Serialization` engine. Its wire format is
+independent from the legacy format.
 
-## How it works
+## Execution model
 
-1. The first request for a closed root type discovers its serializable fields.
-2. A C# source unit is generated for the complete reachable type plan.
-3. Roslyn compiles that source into an in-memory assembly.
-4. Generated typed methods perform the field traversal. Field accessors are created
-   once and cached; the generated hot path does not use FieldInfo.GetValue for
-   each field.
-5. The compiled codec is cached per Type. Later calls reuse the compiled delegates.
+1. The first request for a closed root type discovers the reachable field/type
+   graph and validates the supported shapes.
+2. A C# source unit is generated for that complete graph and compiled by Roslyn
+   into an in-memory assembly.
+3. The root serialize and deserialize entry points are strongly typed. Value-type
+   roots therefore do not pass through `object` and are not boxed.
+4. Scalar, enum, nullable and nested value-type operations are emitted directly
+   into their containing generated method. Their normal field traversal does not
+   dispatch through a per-field object delegate or a boxed value.
+5. Private fields use cached typed IL accessors. Mutable private struct fields use
+   by-reference accessors so the containing struct remains unboxed. Reflection is
+   retained for readonly fields, where the runtime requires the special path.
+6. The compiled codec is cached per exact `Type`. Later operations reuse the
+   compiled delegates; polymorphic runtime types are compiled and cached on demand.
 
-Static fields and nested known types are handled by generated methods. Runtime
-polymorphic values use a shared dispatch path and compile a codec for their concrete
-runtime type when necessary.
+Reference types retain a small dispatch boundary for null checks, reference
+identity and cycle handling. Arrays and lists retain a loop; their known scalar
+and value-type elements are emitted inline in that loop. Polymorphic values use
+the shared runtime dispatch path because their concrete type is not known while
+the containing codec is generated.
 
 ## API
 
-    using Monsajem_Incs.Serialization.Runtime;
+```csharp
+using Monsajem_Incs.Serialization.Runtime;
 
-    var bytes = RuntimeSerializer.Serialize(value);
-    var copy = RuntimeSerializer.Deserialize<MyType>(bytes);
+var bytes = RuntimeSerializer.Serialize(value);
+var copy = RuntimeSerializer.Deserialize<MyType>(bytes);
 
-    // Read one value from a larger buffer:
-    var offset = 0;
-    var first = RuntimeSerializer.Deserialize<int>(buffer, ref offset);
+// Read one value from a larger buffer:
+var offset = 0;
+var first = RuntimeSerializer.Deserialize<int>(buffer, ref offset);
 
-The SerializeRuntime and DeserializeRuntime extension methods are also available
-to avoid colliding with the legacy Serialize / Deserialize extensions.
+// Fixed size for scalar types; -1 for variable-size representations:
+var size = RuntimeSerializer.SizeOf<int>();
+```
 
-## Supported shapes in this initial version
+The `SerializeRuntime` and `DeserializeRuntime` extension methods are also
+available to avoid colliding with the legacy `Serialize` / `Deserialize`
+extensions. The legacy object-based members on `RuntimeCompiledCodec` remain
+available for compatibility; `RuntimeSerializer` uses the strongly typed
+delegates internally.
+
+## Included type shapes
 
 - Primitive numeric types, Boolean, Char, Decimal, Guid, DateTime, TimeSpan and DateTimeOffset.
 - Enums and Nullable value types.
 - Publicly visible classes and structs, including inherited instance fields.
-- Publicly visible one-dimensional zero-based arrays.
-- List<T>.
-- ISerializable<T>, IPreSerialize, IAfterDeserialize and IWhenCanSerialize.
-- Null references, shared references, self references and cyclic object graphs.
-- Runtime polymorphism through object, interfaces, abstract classes and base-class fields.
+- Publicly visible one-dimensional zero-based (SZ) arrays.
+- `List<T>`.
+- `ISerializable<T>`, `IPreSerialize`, `IAfterDeserialize` and `IWhenCanSerialize`.
+- Null references, shared references, self-references and cyclic object graphs.
+- Runtime polymorphism through `object`, interfaces, abstract classes and base-class fields.
+- Both public and private instance fields. Static fields, constants, properties and
+  fields marked with either `System.NonSerializedAttribute` or
+  `Monsajem_Incs.Serialization.NonSerializedAttribute` are not serialized.
 
-The initial version intentionally rejects delegates, pointers, byref-like types,
-multidimensional arrays, open generic types, nested generic types, and types that
-are not publicly visible. Unsupported shapes fail during codec generation rather
-than silently producing incomplete data.
+Delegates, pointers, by-reference and byref-like types, multidimensional or
+non-zero-based arrays, open generic types, nested generic types and types that are
+not publicly visible are rejected during codec generation rather than silently
+producing incomplete data.
 
-Dictionary comparer state and arbitrary collection internals are not part of this
-initial format. Add explicit collection codecs when those semantics are required.
+Only `List<T>` has a built-in collection codec in this version. Dictionary
+comparer state and arbitrary collection internals are not serialized as collection
+semantics; add explicit codecs when those are required.
 
 ## Wire format and security
 
 The wire format is new and is not compatible with bytes created by the legacy
 serializer. Scalar values use explicit little-endian encodings rather than raw CLR
 memory copies. Strings are length-prefixed UTF-8. Reference tokens distinguish
-null, new objects, back-references, and runtime-polymorphic definitions.
+nulls, new known-type references, back-references and runtime-polymorphic
+definitions. String references participate in identity tracking as well.
 
 Deserialization validates buffer boundaries, reference identifiers, collection
-lengths, and runtime assignability. Runtime type names are only resolved for
-polymorphic values. Pass TrustToType as an allow-list callback when bytes can
+lengths and runtime assignability. Runtime type names are resolved only for
+polymorphic values. Pass `TrustToType` as an allow-list callback when bytes can
 come from outside the current process. The callback is invoked before a runtime
 codec is created or an instance of a resolved polymorphic type is reconstructed.
+`TrustToMethod` is not supported because delegate and method serialization are
+not enabled in this serializer.
 
-The serializer uses uninitialized-object construction for ordinary classes, matching
-the field-oriented behavior of the legacy engine. Constructors are not executed.
-Do not deserialize untrusted data without a narrow type allow-list and application
-level validation.
+Ordinary classes are reconstructed without running their constructors, matching
+the field-oriented behavior of the legacy engine. Do not deserialize untrusted
+data without a narrow type allow-list and application-level validation.
 
-Roslyn compilation and generated assemblies require runtime code generation. This
-implementation is not intended for NativeAOT or environments that prohibit dynamic
-code. Generated assemblies are loaded into the default AssemblyLoadContext and are
-kept alive for the lifetime of the process.
+Roslyn compilation and generated assemblies require runtime code generation.
+This implementation is not intended for NativeAOT or environments that prohibit
+dynamic code. Generated assemblies are loaded into the default
+`AssemblyLoadContext` and remain alive for the lifetime of the process.
+
+## Performance measurement
+
+The generated scalar and nested-value paths are structured to avoid intermediate
+boxing and per-field codec dispatch. No throughput improvement is claimed without
+benchmarks. Measure cold compilation separately from warm serialization and
+deserialization, and use representative object graphs, payload sizes and
+reference patterns when comparing against the legacy serializer or other codecs.
