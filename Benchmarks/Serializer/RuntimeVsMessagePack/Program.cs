@@ -187,7 +187,7 @@ internal static class Program
                 bytes => RuntimeSerializer.Deserialize<int[]>(bytes),
                 value => MessagePackSerializer.Serialize(value),
                 bytes => MessagePackSerializer.Deserialize<int[]>(bytes),
-                (left, right) => left.SequenceEqual(right)),
+                (left, right) => right != null && left.SequenceEqual(right)),
 
             new BenchmarkCase<List<int>>(
                 "List<Int32> (32 items)",
@@ -198,7 +198,7 @@ internal static class Program
                 bytes => RuntimeSerializer.Deserialize<List<int>>(bytes),
                 value => MessagePackSerializer.Serialize(value),
                 bytes => MessagePackSerializer.Deserialize<List<int>>(bytes),
-                (left, right) => left.SequenceEqual(right)),
+                (left, right) => right != null && left.SequenceEqual(right)),
 
             new BenchmarkCase<ComplexSample>(
                 "Nested object graph",
@@ -231,6 +231,7 @@ internal static class Program
                left.Child.Code == right.Child.Code &&
                left.Child.Label == right.Child.Label &&
                left.Child.Token == right.Child.Token &&
+               right.Values != null && right.Payload != null &&
                left.Values.SequenceEqual(right.Values) &&
                left.Payload.SequenceEqual(right.Payload);
     }
