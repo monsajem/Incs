@@ -567,8 +567,16 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                 // Reference fields keep their null/reference/polymorphism boundary.
                 var referencePlan = _plansByType[type];
-                code.Append("Write_").Append(referencePlan.Id)
-                    .Append("(writer, ").Append(value).AppendLine(", trustToType);");
+                if (referencePlan.Id == 0)
+                {
+                    code.Append("Write_0(writer, global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                        .Append(GetTypeName(_rootType)).Append(", T>(").Append(value).AppendLine("), trustToType);");
+                }
+                else
+                {
+                    code.Append("Write_").Append(referencePlan.Id)
+                        .Append("(writer, ").Append(value).AppendLine(", trustToType);");
+                }
             }
 
             private void EmitCoreReadBody(
@@ -755,8 +763,16 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
 
                 var referencePlan = _plansByType[type];
-                code.Append(target).Append(" = Read_").Append(referencePlan.Id)
-                    .AppendLine("(reader, trustToType);");
+                if (referencePlan.Id == 0)
+                {
+                    code.Append(target).Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<T, ")
+                        .Append(GetTypeName(_rootType)).Append(">(Read_0(reader, trustToType));").AppendLine();
+                }
+                else
+                {
+                    code.Append(target).Append(" = Read_").Append(referencePlan.Id)
+                        .AppendLine("(reader, trustToType);");
+                }
             }
 
             private void EmitEntryPoints(StringBuilder code)
@@ -818,9 +834,7 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                 code.AppendLine("public static T ReadValue(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
-                code.Append("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
-                    .Append(rootTypeName).Append(", T>(ReadValueTyped_").Append(root.Id)
-                    .AppendLine("(reader, trustToType));");
+                code.Append("return ReadValueTyped_").Append(root.Id).AppendLine("(reader, trustToType);");
                 code.AppendLine("}");
 
                 code.AppendLine("public static object ReadValueAdapter(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, global::System.Action<global::System.Type> trustToType)");
@@ -1217,9 +1231,14 @@ namespace Monsajem_Incs.Serialization.Runtime
                         code.AppendLine("((global::Monsajem_Incs.Serialization.IPreSerialize)value).PreSerialize();");
 
                     if (plan.Id == 0 && type.IsClass)
-                        code.AppendLine("Core_SR(writer, value, trustToType);");
+                    {
+                        code.Append("Core_SR(writer, global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                            .Append(typeName).AppendLine(", T>(value), trustToType);");
+                    }
                     else
+                    {
                         EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
+                    }
                 }
 
                 code.AppendLine("}");
@@ -1286,7 +1305,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                     // registration, so cycles can resolve without a ReadBody_N call.
                     if (plan.Id == 0)
                     {
-                        code.AppendLine("Core_DR(reader, ref instance, trustToType);");
+                        code.Append("ref T __genericInstance = ref global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.Reinterpret<")
+                            .Append(typeName).AppendLine(", T>(ref instance);");
+                        code.AppendLine("Core_DR(reader, ref __genericInstance, trustToType);");
                     }
                     else
                     {
@@ -1330,9 +1351,9 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             private void EmitReadValueMethod(StringBuilder code, TypePlan plan)
             {
-                var typeName = GetTypeName(plan.Type);
+                var generatedTypeName = GetPlanTypeName(plan);
 
-                code.Append("private static ").Append(typeName).Append(" ReadValueTyped_").Append(plan.Id)
+                code.Append("private static ").Append(generatedTypeName).Append(" ReadValueTyped_").Append(plan.Id)
                     .AppendLine("(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
                 code.Append("return Read_").Append(plan.Id).AppendLine("(reader, trustToType);");
@@ -1488,8 +1509,16 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
 
                 var referencePlan = _plansByType[type];
-                code.Append("Write_").Append(referencePlan.Id)
-                    .Append("(writer, ").Append(value).AppendLine(", trustToType);");
+                if (referencePlan.Id == 0)
+                {
+                    code.Append("Write_0(writer, global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                        .Append(GetTypeName(_rootType)).Append(", T>(").Append(value).AppendLine("), trustToType);");
+                }
+                else
+                {
+                    code.Append("Write_").Append(referencePlan.Id)
+                        .Append("(writer, ").Append(value).AppendLine(", trustToType);");
+                }
             }
 
             private void EmitReadInline(
@@ -1590,8 +1619,16 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
 
                 var referencePlan = _plansByType[type];
-                code.Append(target).Append(" = Read_").Append(referencePlan.Id)
-                    .AppendLine("(reader, trustToType);");
+                if (referencePlan.Id == 0)
+                {
+                    code.Append(target).Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<T, ")
+                        .Append(GetTypeName(_rootType)).Append(">(Read_0(reader, trustToType));").AppendLine();
+                }
+                else
+                {
+                    code.Append(target).Append(" = Read_").Append(referencePlan.Id)
+                        .AppendLine("(reader, trustToType);");
+                }
             }
 
             private void EmitReadFieldsInline(
