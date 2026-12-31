@@ -1140,9 +1140,8 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
                 else if (type.IsClass && !type.IsAbstract)
                 {
-                    code.Append("var instance = (").Append(typeName)
-                        .Append(")global::Monsajem_Incs.Serialization.Runtime.RuntimeObjectFactory.Create(typeof(")
-                        .Append(typeName).AppendLine("));");
+                    code.Append("var instance = global::Monsajem_Incs.Serialization.Runtime.RuntimeObjectFactory.Create<")
+                        .Append(typeName).AppendLine(">();");
                     code.AppendLine("reader.RegisterReference(referenceId, instance);");
 
                     // Known class fields are read directly in ReadNew_N after
