@@ -49,8 +49,9 @@ nanoseconds per operation; operations per second are also reported.
 The timer surrounds the loop only. Dataset construction, explicit full garbage
 collections, correctness checks, and report generation are outside the measured
 interval. Normal GC work caused by allocations inside the loop remains part of
-the measured time. The loop consumes output sizes and decoded checksums so that
-results are observed rather than discarded.
+the measured time. Only the last output buffer and decoded value are retained;
+round-trip validation happens after the timer stops, avoiding per-iteration
+checksum overhead.
 
 ## Datasets
 
@@ -62,7 +63,7 @@ results are observed rather than discarded.
 - `ComplexSample`: nested class graph with string, decimal, DateTime, Guid,
   child object, list, and byte array.
 
-All three libraries receive equivalent input values. Each serializer deserializes
+All three serializers receive equivalent input values. Each serializer deserializes
 its own bytes; the formats are not mixed. Round-trip contents are checked after
 both phases. MessagePack uses integer `[Key]` members for compact array-shaped
 objects, and the MessagePack package version is pinned in the project file.
