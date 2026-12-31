@@ -11,9 +11,10 @@ independent from the legacy format.
 2. A C# source unit is generated for that complete graph and compiled by Roslyn
    into an in-memory assembly.
 3. The generated source starts with a comment naming its root data type and exposes
-   `Core_SR` and `Core_DR`. These methods contain only the body-level read/write
-   operations. Null/reference markers, polymorphic dispatch, object creation and
-   lifecycle callbacks remain in the outer entry points.
+   `Core_SR` and `Core_DR`. They process the declared type's body without adding
+   root null/reference markers or root runtime-type dispatch. Reference-valued
+   fields still use their own codecs; reference-root allocation, registration and
+   lifecycle callbacks stay outside the core methods.
 4. Each generated core treats the requested type as a standalone shape. It reads
    and writes fields declared by that type only; it does not walk base classes.
 5. The root serialize and deserialize entry points are strongly typed. Value-type
