@@ -299,8 +299,17 @@ namespace Monsajem_Incs.Serialization.Runtime
             var hi = ReadInt32();
             var flags = ReadInt32();
 
+            // Decimal reserves all flag bits except the sign bit and the
+            // scale byte. Reject malformed values instead of silently masking
+            // invalid serialized flags.
+            if ((flags & 0x7F00FFFF) != 0)
+                throw new InvalidDataException("Invalid Decimal flags.");
+
             var negative = (flags & int.MinValue) != 0;
-            var scale = (byte)((flags >> 16) & 0x7F);
+            var scale = (byte)((flags >> 16) & 0xFF);
+            if (scale > 28)
+                throw new InvalidDataException("Invalid Decimal scale.");
+
             return new decimal(lo, mid, hi, negative, scale);
         }
 
