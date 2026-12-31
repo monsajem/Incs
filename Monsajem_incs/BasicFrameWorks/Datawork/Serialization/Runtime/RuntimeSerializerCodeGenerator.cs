@@ -266,18 +266,21 @@ namespace Monsajem_Incs.Serialization.Runtime
                 var root = _plansByType[_rootType];
                 var rootName = GetTypeName(_rootType);
 
-                code.AppendLine("public static byte[] Serialize(object value, global::System.Action<global::System.Type> trustToType)");
+                code.Append("public static byte[] Serialize(").Append(rootName)
+                    .AppendLine(" value, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
                 code.AppendLine("var writer = new global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter();");
-                code.Append("Write_").Append(root.Id).Append("(writer, (").Append(rootName).AppendLine(")value, trustToType);");
+                code.Append("Write_").Append(root.Id).AppendLine("(writer, value, trustToType);");
                 code.AppendLine("return writer.ToArray();");
                 code.AppendLine("}");
 
-                code.AppendLine("public static global::Monsajem_Incs.Serialization.Runtime.RuntimeDeserializeResult Deserialize(byte[] data, int offset, global::System.Action<global::System.Type> trustToType)");
+                code.Append("public static ").Append(rootName)
+                    .AppendLine(" Deserialize(byte[] data, int offset, global::System.Action<global::System.Type> trustToType, out int position)");
                 code.AppendLine("{");
                 code.AppendLine("var reader = new global::Monsajem_Incs.Serialization.Runtime.RuntimeReader(data, offset);");
-                code.Append("object value = Read_").Append(root.Id).AppendLine("(reader, trustToType);");
-                code.AppendLine("return new global::Monsajem_Incs.Serialization.Runtime.RuntimeDeserializeResult(value, reader.Position);");
+                code.Append("var value = Read_").Append(root.Id).AppendLine("(reader, trustToType);");
+                code.AppendLine("position = reader.Position;");
+                code.AppendLine("return value;");
                 code.AppendLine("}");
 
                 code.AppendLine("public static void WriteBody(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, object instance, global::System.Action<global::System.Type> trustToType)");
