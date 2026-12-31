@@ -43,7 +43,7 @@ The default node capacity is 32. It is the maximum number of values in a leaf an
 A different capacity can be selected when constructing the array:
 
 ```csharp
-var values = new Array<int>(nodeCapacity: 64);
+var values = new Array<int>(64);
 ```
 
 The capacity must be at least 4. Nodes split when they exceed capacity; after deletion, under-filled nodes borrow from a sibling or merge with it. The root is contracted when it has only one child.
