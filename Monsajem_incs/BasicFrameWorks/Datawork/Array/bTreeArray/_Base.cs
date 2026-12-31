@@ -225,23 +225,23 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 Current = Selected;
             }
 
-            var Leaf = (Leaf)Current;
+            var CurrentLeaf = (Leaf)Current;
             var Start = 0;
-            var End = Leaf.Items.Count;
+            var End = CurrentLeaf.Items.Count;
 
             while (Start < End)
             {
                 var Mid = Start + ((End - Start) / 2);
-                if (ValueComparer.Compare(Leaf.Items[Mid], Key) < 0)
+                if (ValueComparer.Compare(CurrentLeaf.Items[Mid], Key) < 0)
                     Start = Mid + 1;
                 else
                     End = Mid;
             }
 
             var Index = Offset + Start;
-            if (Start < Leaf.Items.Count &&
-                ValueComparer.Compare(Leaf.Items[Start], Key) == 0)
-                return (Index, Leaf.Items[Start]);
+            if (Start < CurrentLeaf.Items.Count &&
+                ValueComparer.Compare(CurrentLeaf.Items[Start], Key) == 0)
+                return (Index, CurrentLeaf.Items[Start]);
 
             return (~Index, default);
         }
