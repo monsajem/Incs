@@ -127,6 +127,19 @@ namespace Monsajem_Incs.Serialization.Runtime
         public static void SetData<T, TData>(ref T value, TData data)
             where T : ISerializable<TData> =>
             value.SetData(data);
+        /// <summary>
+        /// Reinterprets a closed generated root type without boxing or a runtime cast.
+        /// The generated codec closes T with exactly TConcrete before any delegate is
+        /// exposed, so these aliases are type-safe at the codec boundary.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static ref TConcrete Reinterpret<TSource, TConcrete>(ref TSource value) =>
+            ref Unsafe.As<TSource, TConcrete>(ref value);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static TConcrete ReinterpretValue<TSource, TConcrete>(TSource value) =>
+            Unsafe.As<TSource, TConcrete>(ref value);
+
         private static readonly ConcurrentDictionary<Type, Lazy<RuntimeCompiledCodec>> Codecs =
             new ConcurrentDictionary<Type, Lazy<RuntimeCompiledCodec>>();
 
@@ -141,6 +154,15 @@ namespace Monsajem_Incs.Serialization.Runtime
                     () => RuntimeSerializerCodeGenerator.Compile(t),
                     LazyThreadSafetyMode.ExecutionAndPublication)).Value;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void WriteDynamic<T>(
+            RuntimeWriter writer,
+            T value,
+            Type expectedType,
+            Action<Type> trustToType)
+            where T : class =>
+            WriteDynamic(writer, (object)value, expectedType, trustToType);
 
         public static void WriteDynamic(
             RuntimeWriter writer,
@@ -186,6 +208,14 @@ namespace Monsajem_Incs.Serialization.Runtime
             }
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T ReadDynamic<T>(
+            RuntimeReader reader,
+            Type expectedType,
+            Action<Type> trustToType)
+            where T : class =>
+            (T)ReadDynamic(reader, expectedType, trustToType);
+
         public static object ReadDynamic(
             RuntimeReader reader,
             Type expectedType,
@@ -197,6 +227,15 @@ namespace Monsajem_Incs.Serialization.Runtime
                 expectedType,
                 trustToType);
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T ReadDynamicAfterToken<T>(
+            RuntimeReader reader,
+            RuntimeReferenceToken token,
+            Type expectedType,
+            Action<Type> trustToType)
+            where T : class =>
+            (T)ReadDynamicAfterToken(reader, token, expectedType, trustToType);
 
         public static object ReadDynamicAfterToken(
             RuntimeReader reader,
