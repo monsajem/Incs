@@ -28,9 +28,15 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private sealed class Leaf : Node
         {
-            public readonly List<ValueType> Items = new List<ValueType>();
+            public readonly List<ValueType> Items;
             public Leaf Previous;
             public Leaf Next;
+
+            public Leaf(int Capacity)
+            {
+                // Reserve one overflow slot so the leaf does not resize before splitting.
+                Items = new List<ValueType>(Capacity + 1);
+            }
 
             public override void Recalculate()
             {
@@ -42,24 +48,28 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private sealed class Branch : Node
         {
-            public readonly List<Node> Children = new List<Node>();
+            public readonly List<Node> Children;
+            // PrefixCounts[i] is the number of values in Children[0..i].
+            public readonly int[] PrefixCounts;
+
+            public Branch(int Capacity)
+            {
+                Children = new List<Node>(Capacity + 1);
+                PrefixCounts = new int[Capacity + 1];
+            }
 
             public override void Recalculate()
             {
-                SubtreeCount = 0;
-                HasValue = false;
-                LastValue = default;
-
+                var Total = 0;
                 for (int i = 0; i < Children.Count; i++)
-                    SubtreeCount += Children[i].SubtreeCount;
-
-                if (Children.Count > 0)
                 {
-                    var LastChild = Children[Children.Count - 1];
-                    HasValue = LastChild.HasValue;
-                    if (HasValue)
-                        LastValue = LastChild.LastValue;
+                    Total += Children[i].SubtreeCount;
+                    PrefixCounts[i] = Total;
                 }
+
+                SubtreeCount = Total;
+                HasValue = Children.Count > 0;
+                LastValue = HasValue ? Children[Children.Count - 1].LastValue : default;
             }
         }
 
@@ -67,6 +77,13 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
         private Leaf _FirstLeaf;
         private Leaf _LastLeaf;
         private int _MinimumOccupancy;
+
+        // Cache the most recently located leaf. Sequential and nearby indexed
+        // reads can then stay within the leaf chain without descending the tree.
+        private Leaf _CachedLeaf;
+        private int _CachedLeafStart;
+        private int _StructureVersion;
+        private int _CachedStructureVersion = -1;
 
         /// <summary>
         /// Maximum number of values in a leaf or children in a branch.
@@ -95,7 +112,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             if (Values == null)
                 throw new ArgumentNullException(nameof(Values));
 
-            Insert(Values);
+            BuildFromArray(Values, 0, Values.Length);
         }
 
         private void InitializeStorage(int NodeCapacity)
@@ -108,11 +125,12 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             this.NodeCapacity = NodeCapacity;
             _MinimumOccupancy = (NodeCapacity + 1) / 2;
 
-            var EmptyRoot = new Leaf();
+            var EmptyRoot = new Leaf(NodeCapacity);
             _Root = EmptyRoot;
             _FirstLeaf = EmptyRoot;
             _LastLeaf = EmptyRoot;
             Length = 0;
+            InvalidatePositionCache();
         }
 
         public override object MyOptions
@@ -140,8 +158,30 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
                 var (Leaf, LocalPosition) = FindLeaf(Position);
                 Leaf.Items[LocalPosition] = value;
-                RefreshUpwards(Leaf);
+
+                // Replacing a non-last item leaves all navigation metadata
+                // untouched. A changed leaf maximum propagates only through
+                // ancestors for which this child is the rightmost child.
+                if (LocalPosition == Leaf.Items.Count - 1)
+                {
+                    Leaf.LastValue = value;
+                    var Child = (Node)Leaf;
+                    var Parent = Leaf.Parent;
+                    while (Parent != null &&
+                        ReferenceEquals(Parent.Children[Parent.Children.Count - 1], Child))
+                    {
+                        Parent.LastValue = Child.LastValue;
+                        Parent.HasValue = Child.HasValue;
+                        Child = Parent;
+                        Parent = Parent.Parent;
+                    }
+                }
             }
+        }
+
+        public override void Insert(ValueType Value)
+        {
+            InsertAtEnd(Value);
         }
 
         public override void Insert(ValueType Value, int Position)
@@ -149,15 +189,105 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             if (Position < 0 || Position > Length)
                 throw new ArgumentOutOfRangeException(nameof(Position));
 
+            if (Position == Length)
+            {
+                InsertAtEnd(Value);
+                return;
+            }
+
             var (Leaf, LocalPosition) = FindLeaf(Position);
             Leaf.Items.Insert(LocalPosition, Value);
             Length++;
+            InvalidatePositionCache();
 
             Leaf.Recalculate();
             if (Leaf.Items.Count > NodeCapacity)
                 SplitLeaf(Leaf);
             else
                 RefreshUpwards(Leaf.Parent);
+        }
+
+        private void InsertAtEnd(ValueType Value)
+        {
+            var Leaf = _LastLeaf;
+            Leaf.Items.Add(Value);
+            Length++;
+            InvalidatePositionCache();
+            Leaf.Recalculate();
+
+            if (Leaf.Items.Count > NodeCapacity)
+                SplitLeaf(Leaf);
+            else
+                IncrementRightmostPath(Leaf);
+        }
+
+        private void IncrementRightmostPath(Node Child)
+        {
+            var Parent = Child.Parent;
+            while (Parent != null)
+            {
+                var LastIndex = Parent.Children.Count - 1;
+                Parent.SubtreeCount++;
+                Parent.PrefixCounts[LastIndex]++;
+                Parent.LastValue = Child.LastValue;
+                Parent.HasValue = Child.HasValue;
+
+                Child = Parent;
+                Parent = Parent.Parent;
+            }
+        }
+
+        public override void Insert(IEnumerable<ValueType> Values)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+
+            if (Length == 0)
+            {
+                var Snapshot = Values as ValueType[] ?? new List<ValueType>(Values).ToArray();
+                BuildFromArray(Snapshot, 0, Snapshot.Length);
+                return;
+            }
+
+            base.Insert(Values);
+        }
+
+        public override void Insert(int From, IEnumerable<ValueType> Values)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+
+            if (From == 0 && Length == 0)
+            {
+                var Snapshot = Values as ValueType[] ?? new List<ValueType>(Values).ToArray();
+                BuildFromArray(Snapshot, 0, Snapshot.Length);
+                return;
+            }
+
+            base.Insert(From, Values);
+        }
+
+        public override void Insert(int From, ValueType[] Values, int Values_From, int ValuesLen)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            if (ValuesLen < 0)
+                throw new ArgumentOutOfRangeException(nameof(ValuesLen));
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (Values_From < 0 || Values_From > Values.Length ||
+                ValuesLen > Values.Length - Values_From)
+                throw new ArgumentOutOfRangeException(nameof(Values_From));
+            if (ValuesLen == 0)
+                return;
+
+            if (From == 0 && Length == 0)
+            {
+                BuildFromArray(Values, Values_From, ValuesLen);
+                return;
+            }
+
+            base.Insert(From, Values, Values_From, ValuesLen);
         }
 
         public override void DeleteByPosition(int Position)
@@ -168,6 +298,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var (Leaf, LocalPosition) = FindLeaf(Position);
             Leaf.Items.RemoveAt(LocalPosition);
             Length--;
+            InvalidatePositionCache();
             Leaf.Recalculate();
 
             if (ReferenceEquals(Leaf, _Root))
@@ -207,23 +338,25 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             {
                 Node Selected = null;
 
-                for (int i = 0; i < Branch.Children.Count; i++)
+                var Low = 0;
+                var High = Branch.Children.Count;
+                while (Low < High)
                 {
-                    var Child = Branch.Children[i];
+                    var Mid = Low + ((High - Low) / 2);
+                    var Child = Branch.Children[Mid];
+
                     if (Child.HasValue &&
                         ValueComparer.Compare(Child.LastValue, Key) >= 0)
-                    {
-                        Selected = Child;
-                        break;
-                    }
-
-                    Offset += Child.SubtreeCount;
+                        High = Mid;
+                    else
+                        Low = Mid + 1;
                 }
 
-                if (Selected == null)
+                if (Low == Branch.Children.Count)
                     return (~Length, default);
 
-                Current = Selected;
+                Offset += Low == 0 ? 0 : Branch.PrefixCounts[Low - 1];
+                Current = Branch.Children[Low];
             }
 
             var CurrentLeaf = (Leaf)Current;
@@ -267,27 +400,187 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private (Leaf Leaf, int LocalPosition) FindLeaf(int Position)
         {
-            var Current = _Root;
-            while (Current is Branch Branch)
+            var CachedLeaf = _CachedLeaf;
+            if (CachedLeaf != null && _CachedStructureVersion == _StructureVersion)
             {
-                var SelectedIndex = Branch.Children.Count - 1;
+                var LocalPosition = Position - _CachedLeafStart;
+                if ((uint)LocalPosition < (uint)CachedLeaf.Items.Count)
+                    return (CachedLeaf, LocalPosition);
 
-                for (int i = 0; i < Branch.Children.Count; i++)
+                // Fast transition between adjacent leaves for forward/reverse scans.
+                if (LocalPosition == CachedLeaf.Items.Count && CachedLeaf.Next != null)
                 {
-                    var Child = Branch.Children[i];
-                    if (Position < Child.SubtreeCount || i == Branch.Children.Count - 1)
-                    {
-                        SelectedIndex = i;
-                        break;
-                    }
-
-                    Position -= Child.SubtreeCount;
+                    _CachedLeaf = CachedLeaf.Next;
+                    _CachedLeafStart += CachedLeaf.Items.Count;
+                    _CachedStructureVersion = _StructureVersion;
+                    return (_CachedLeaf, 0);
                 }
 
-                Current = Branch.Children[SelectedIndex];
+                if (LocalPosition == -1 && CachedLeaf.Previous != null)
+                {
+                    _CachedLeaf = CachedLeaf.Previous;
+                    _CachedLeafStart -= _CachedLeaf.Items.Count;
+                    _CachedStructureVersion = _StructureVersion;
+                    return (_CachedLeaf, _CachedLeaf.Items.Count - 1);
+                }
             }
 
-            return ((Leaf)Current, Position);
+            var Current = _Root;
+            var Local = Position;
+            while (Current is Branch Branch)
+            {
+                var Low = 0;
+                var High = Branch.Children.Count;
+                var Target = Local + 1;
+
+                // Prefix-count lower bound finds the child in logarithmic time.
+                while (Low < High)
+                {
+                    var Mid = Low + ((High - Low) / 2);
+                    if (Branch.PrefixCounts[Mid] >= Target)
+                        High = Mid;
+                    else
+                        Low = Mid + 1;
+                }
+
+                var ChildIndex = Low;
+                var BeforeCount = ChildIndex == 0 ? 0 : Branch.PrefixCounts[ChildIndex - 1];
+                Local -= BeforeCount;
+                Current = Branch.Children[ChildIndex];
+            }
+
+            var Result = (Leaf)Current;
+            _CachedLeaf = Result;
+            _CachedLeafStart = Position - Local;
+            _CachedStructureVersion = _StructureVersion;
+            return (Result, Local);
+        }
+
+        private void InvalidatePositionCache()
+        {
+            unchecked { _StructureVersion++; }
+            _CachedLeaf = null;
+            _CachedStructureVersion = -1;
+        }
+
+        public override void CopyTo(
+            int sourceIndex,
+            ValueType[] destination,
+            int destinationIndex,
+            int Count)
+        {
+            if (destination == null)
+                throw new ArgumentNullException(nameof(destination));
+            if (Count == 0)
+                return;
+            if (Count < 0 || sourceIndex < 0 || destinationIndex < 0 ||
+                sourceIndex > Length || Count > Length - sourceIndex ||
+                destinationIndex > destination.Length || Count > destination.Length - destinationIndex)
+                throw new ArgumentOutOfRangeException(nameof(Count));
+
+            var (CurrentLeaf, LocalPosition) = FindLeaf(sourceIndex);
+            var Remaining = Count;
+            while (Remaining > 0)
+            {
+                var InLeaf = Math.Min(Remaining, CurrentLeaf.Items.Count - LocalPosition);
+                CurrentLeaf.Items.CopyTo(LocalPosition, destination, destinationIndex, InLeaf);
+
+                Remaining -= InLeaf;
+                destinationIndex += InLeaf;
+                CurrentLeaf = CurrentLeaf.Next;
+                LocalPosition = 0;
+            }
+        }
+
+        private void BuildFromArray(ValueType[] Values, int Start, int Count)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            if (Start < 0 || Count < 0 || Start > Values.Length ||
+                Count > Values.Length - Start)
+                throw new ArgumentOutOfRangeException(nameof(Start));
+
+            InvalidatePositionCache();
+
+            if (Count <= NodeCapacity)
+            {
+                var RootLeaf = new Leaf(NodeCapacity);
+                for (int i = 0; i < Count; i++)
+                    RootLeaf.Items.Add(Values[Start + i]);
+
+                RootLeaf.Recalculate();
+                _Root = RootLeaf;
+                _FirstLeaf = RootLeaf;
+                _LastLeaf = RootLeaf;
+                Length = Count;
+                return;
+            }
+
+            // Build leaves at balanced occupancy, then build each internal
+            // level bottom-up. No per-item tree descent or repeated split occurs.
+            var LeafCount = (Count + NodeCapacity - 1) / NodeCapacity;
+            var BaseLeafSize = Count / LeafCount;
+            var ExtraLeaves = Count % LeafCount;
+            var Level = new List<Node>(LeafCount);
+            Leaf Previous = null;
+            var Offset = Start;
+
+            for (int i = 0; i < LeafCount; i++)
+            {
+                var ItemCount = BaseLeafSize + (i < ExtraLeaves ? 1 : 0);
+                var CurrentLeaf = new Leaf(NodeCapacity);
+                for (int j = 0; j < ItemCount; j++)
+                    CurrentLeaf.Items.Add(Values[Offset + j]);
+
+                CurrentLeaf.Recalculate();
+                CurrentLeaf.Previous = Previous;
+                if (Previous != null)
+                    Previous.Next = CurrentLeaf;
+                else
+                    _FirstLeaf = CurrentLeaf;
+
+                Previous = CurrentLeaf;
+                Level.Add(CurrentLeaf);
+                Offset += ItemCount;
+            }
+
+            _LastLeaf = Previous;
+
+            while (Level.Count > 1)
+            {
+                var ParentCount = (Level.Count + NodeCapacity - 1) / NodeCapacity;
+                var BaseChildCount = Level.Count / ParentCount;
+                var ExtraChildren = Level.Count % ParentCount;
+                var NextLevel = new List<Node>(ParentCount);
+                var ChildOffset = 0;
+
+                for (int i = 0; i < ParentCount; i++)
+                {
+                    var ChildCount = BaseChildCount + (i < ExtraChildren ? 1 : 0);
+                    var Parent = new Branch(NodeCapacity);
+
+                    for (int j = 0; j < ChildCount; j++)
+                    {
+                        var Child = Level[ChildOffset++];
+                        Child.Parent = Parent;
+                        Parent.Children.Add(Child);
+                    }
+
+                    Parent.Recalculate();
+                    NextLevel.Add(Parent);
+                }
+
+                if (ParentCount == 1)
+                {
+                    _Root = NextLevel[0];
+                    _Root.Parent = null;
+                    break;
+                }
+
+                Level = NextLevel;
+            }
+
+            Length = Count;
         }
 
         private static void Recalculate(Node Node)
@@ -307,12 +600,10 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
         private void SplitLeaf(Leaf Leaf)
         {
             var SplitPosition = Leaf.Items.Count / 2;
-            var Right = new Leaf();
+            var Right = new Leaf(NodeCapacity);
 
-            Right.Items.AddRange(
-                Leaf.Items.GetRange(
-                    SplitPosition,
-                    Leaf.Items.Count - SplitPosition));
+            for (int i = SplitPosition; i < Leaf.Items.Count; i++)
+                Right.Items.Add(Leaf.Items[i]);
             Leaf.Items.RemoveRange(
                 SplitPosition,
                 Leaf.Items.Count - SplitPosition);
@@ -332,7 +623,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var Parent = Leaf.Parent;
             if (Parent == null)
             {
-                var NewRoot = new Branch();
+                var NewRoot = new Branch(NodeCapacity);
                 NewRoot.Children.Add(Leaf);
                 NewRoot.Children.Add(Right);
                 Leaf.Parent = NewRoot;
@@ -354,12 +645,10 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
         private void SplitBranch(Branch Branch)
         {
             var SplitPosition = Branch.Children.Count / 2;
-            var Right = new Branch();
+            var Right = new Branch(NodeCapacity);
 
-            Right.Children.AddRange(
-                Branch.Children.GetRange(
-                    SplitPosition,
-                    Branch.Children.Count - SplitPosition));
+            for (int i = SplitPosition; i < Branch.Children.Count; i++)
+                Right.Children.Add(Branch.Children[i]);
             Branch.Children.RemoveRange(
                 SplitPosition,
                 Branch.Children.Count - SplitPosition);
@@ -373,7 +662,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var Parent = Branch.Parent;
             if (Parent == null)
             {
-                var NewRoot = new Branch();
+                var NewRoot = new Branch(NodeCapacity);
                 NewRoot.Children.Add(Branch);
                 NewRoot.Children.Add(Right);
                 Branch.Parent = NewRoot;
@@ -561,11 +850,12 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private void InitializeEmptyRoot()
         {
-            var EmptyRoot = new Leaf();
+            var EmptyRoot = new Leaf(NodeCapacity);
             _Root = EmptyRoot;
             _FirstLeaf = EmptyRoot;
             _LastLeaf = EmptyRoot;
             Length = 0;
+            InvalidatePositionCache();
         }
 
         (ValueType[] Values, int NodeCapacity)
@@ -580,7 +870,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             Comparer = System.Collections.Generic.Comparer<ValueType>.Default;
             InitializeStorage(Data.NodeCapacity);
             if (Data.Values != null)
-                Insert(Data.Values);
+                BuildFromArray(Data.Values, 0, Data.Values.Length);
         }
     }
 }
