@@ -18,7 +18,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         private static readonly Lazy<MetadataReference[]> References =
             new Lazy<MetadataReference[]>(BuildReferences);
 
-        public static System.Reflection.Assembly CompileSource(string code)
+        public static System.Reflection.Assembly CompileSource(string code, params Type[] additionalTypes)
         {
             if (string.IsNullOrWhiteSpace(code))
                 throw new ArgumentException("Source code cannot be empty.", nameof(code));
@@ -30,7 +30,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             var compilation = CSharpCompilation.Create(
                 assemblyName: "Monsajem_RuntimeGenerated_" + Guid.NewGuid().ToString("N"),
                 syntaxTrees: new[] { syntaxTree },
-                references: References.Value,
+                references: GetCompilationReferences(additionalTypes),
                 options: new CSharpCompilationOptions(
                     OutputKind.DynamicallyLinkedLibrary,
                     optimizationLevel: OptimizationLevel.Release,
@@ -54,6 +54,50 @@ namespace Monsajem_Incs.Serialization.Runtime
                 stream.Position = 0;
                 return AssemblyLoadContext.Default.LoadFromStream(stream);
             }
+        }
+
+        private static MetadataReference[] GetCompilationReferences(Type[] additionalTypes)
+        {
+            var references = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var reference in References.Value)
+            {
+                if (!string.IsNullOrWhiteSpace(reference.Display))
+                    references[reference.Display] = reference;
+            }
+
+            if (additionalTypes != null)
+            {
+                foreach (var type in additionalTypes)
+                {
+                    if (type == null)
+                        continue;
+
+                    var assembly = type.Assembly;
+                    if (assembly.IsDynamic)
+                        throw new NotSupportedException(
+                            "Runtime source generation cannot reference a dynamic assembly: " + assembly.FullName);
+
+                    string location;
+                    try
+                    {
+                        location = assembly.Location;
+                    }
+                    catch
+                    {
+                        location = null;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(location) || !File.Exists(location))
+                        throw new NotSupportedException(
+                            "Runtime source generation requires a file-backed assembly reference: " + assembly.FullName);
+
+                    if (!references.ContainsKey(location))
+                        references.Add(location, MetadataReference.CreateFromFile(location));
+                }
+            }
+
+            return references.Values.ToArray();
         }
 
         private static MetadataReference[] BuildReferences()
