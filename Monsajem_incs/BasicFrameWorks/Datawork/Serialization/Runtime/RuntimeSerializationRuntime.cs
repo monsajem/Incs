@@ -88,7 +88,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Calls an interface member on a struct through a constrained generic
         /// call. This avoids boxing the struct on the serializer's hot path.
         /// </summary>
-        public static bool CanSerialize<T>(in T value) where T : IWhenCanSerialize =>
+        public static bool CanSerialize<T>(ref T value) where T : IWhenCanSerialize =>
             value.CanSerialize;
 
         /// <summary>
@@ -101,7 +101,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Reads custom-serialized data from a struct through a constrained generic
         /// call, without boxing the source value.
         /// </summary>
-        public static TData GetData<T, TData>(in T value)
+        public static TData GetData<T, TData>(ref T value)
             where T : ISerializable<TData> =>
             value.GetData();
 
