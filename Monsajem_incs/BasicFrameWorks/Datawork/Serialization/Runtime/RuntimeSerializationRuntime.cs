@@ -84,6 +84,14 @@ namespace Monsajem_Incs.Serialization.Runtime
             value.AfterDeserialize();
 
         /// <summary>
+        /// Reads custom-serialized data from a struct through a constrained generic
+        /// call, without boxing the source value.
+        /// </summary>
+        public static TData GetData<T, TData>(in T value)
+            where T : ISerializable<TData> =>
+            value.GetData();
+
+        /// <summary>
         /// Restores custom-serialized struct data without boxing the target.
         /// </summary>
         public static void SetData<T, TData>(ref T value, TData data)
