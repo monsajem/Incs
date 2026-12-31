@@ -39,8 +39,14 @@ the containing codec is generated.
 ```csharp
 using Monsajem_Incs.Serialization.Runtime;
 
-var bytes = RuntimeSerializer.Serialize(value);
-var copy = RuntimeSerializer.Deserialize<MyType>(bytes);
+var writer = new RuntimeWriter();
+RuntimeSerializer.Serialize(writer, firstValue);
+RuntimeSerializer.Serialize(writer, secondValue);
+var bytes = writer.ToArray();
+
+// Convenience API when one standalone byte[] is needed:
+var standaloneBytes = RuntimeSerializer.Serialize(value);
+var copy = RuntimeSerializer.Deserialize<MyType>(standaloneBytes);
 
 // Read one value from a larger buffer:
 var offset = 0;
@@ -50,11 +56,14 @@ var first = RuntimeSerializer.Deserialize<int>(buffer, ref offset);
 var size = RuntimeSerializer.SizeOf<int>();
 ```
 
-The `SerializeRuntime` and `DeserializeRuntime` extension methods are also
-available to avoid colliding with the legacy `Serialize` / `Deserialize`
-extensions. The legacy object-based members on `RuntimeCompiledCodec` remain
-available for compatibility; `RuntimeSerializer` uses the strongly typed
-delegates internally.
+The generated `Serialize` method accepts a `RuntimeWriter` and returns
+`void`; it does not create a writer or call `ToArray()`. The same writer flows
+through nested values and runtime-polymorphic codecs. Use the writer overload to
+append multiple values into one buffer, and call `ToArray()` only once when the
+final byte array is required. The byte-array-returning `RuntimeSerializer.Serialize`
+is a convenience wrapper around that API. The `SerializeRuntime` and
+`DeserializeRuntime` extension methods are also available to avoid colliding
+with the legacy extensions.
 
 ## Included type shapes
 
