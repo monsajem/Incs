@@ -63,8 +63,26 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             public string GeneratedTypeName { get; }
 
-            public Type[] ReferencedTypes =>
-                _plans.Select(plan => plan.Type).ToArray();
+            public Type[] ReferencedTypes
+            {
+                get
+                {
+                    var types = new HashSet<Type>();
+                    foreach (var plan in _plans)
+                    {
+                        for (var current = plan.Type; current != null; current = current.BaseType)
+                            types.Add(current);
+
+                        foreach (var interfaceType in plan.Type.GetInterfaces())
+                            types.Add(interfaceType);
+
+                        foreach (var field in plan.Fields)
+                            types.Add(field.Field.DeclaringType);
+                    }
+
+                    return types.ToArray();
+                }
+            }
 
             public string Generate()
             {
