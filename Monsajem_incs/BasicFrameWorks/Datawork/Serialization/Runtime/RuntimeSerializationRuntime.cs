@@ -22,11 +22,21 @@ namespace Monsajem_Incs.Serialization.Runtime
     public delegate object RuntimeReadNew(RuntimeReader reader, int referenceId, Action<Type> trustToType);
     public delegate object RuntimeReadValue(RuntimeReader reader, Action<Type> trustToType);
 
+    /// <summary>
+    /// Strongly typed root deserializer. The generated method writes the final
+    /// reader position through the out parameter and does not box value types.
+    /// </summary>
+    public delegate T RuntimeDeserialize<T>(
+        byte[] data,
+        int offset,
+        Action<Type> trustToType,
+        out int position);
+
     public sealed class RuntimeCompiledCodec
     {
         internal RuntimeCompiledCodec(
-            Func<object, Action<Type>, byte[]> serialize,
-            Func<byte[], int, Action<Type>, RuntimeDeserializeResult> deserialize,
+            Delegate serialize,
+            Delegate deserialize,
             RuntimeWriteBody writeBody,
             RuntimeReadNew readNew,
             RuntimeReadValue readValue)
@@ -38,8 +48,17 @@ namespace Monsajem_Incs.Serialization.Runtime
             ReadValue = readValue;
         }
 
-        public Func<object, Action<Type>, byte[]> Serialize { get; }
-        public Func<byte[], int, Action<Type>, RuntimeDeserializeResult> Deserialize { get; }
+        /// <summary>
+        /// A Func<T, Action<Type>, byte[]> closed over the exact root type.
+        /// Keeping it typed avoids boxing value-type roots.
+        /// </summary>
+        public Delegate Serialize { get; }
+
+        /// <summary>
+        /// A RuntimeDeserialize<T> closed over the exact root type.
+        /// </summary>
+        public Delegate Deserialize { get; }
+
         public RuntimeWriteBody WriteBody { get; }
         public RuntimeReadNew ReadNew { get; }
         public RuntimeReadValue ReadValue { get; }
@@ -51,6 +70,25 @@ namespace Monsajem_Incs.Serialization.Runtime
     /// </summary>
     public static class RuntimeSerializationRuntime
     {
+        /// <summary>
+        /// Calls an interface member on a struct through a constrained generic
+        /// call. This avoids boxing the struct on the serializer's hot path.
+        /// </summary>
+        public static bool CanSerialize<T>(in T value) where T : IWhenCanSerialize =>
+            value.CanSerialize;
+
+        /// <summary>
+        /// Runs the post-deserialization callback on a struct without boxing it.
+        /// </summary>
+        public static void AfterDeserialize<T>(ref T value) where T : IAfterDeserialize =>
+            value.AfterDeserialize();
+
+        /// <summary>
+        /// Restores custom-serialized struct data without boxing the target.
+        /// </summary>
+        public static void SetData<T, TData>(ref T value, TData data)
+            where T : ISerializable<TData> =>
+            value.SetData(data);
         private static readonly ConcurrentDictionary<Type, Lazy<RuntimeCompiledCodec>> Codecs =
             new ConcurrentDictionary<Type, Lazy<RuntimeCompiledCodec>>();
 
