@@ -378,7 +378,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
                 else if (type.IsValueType)
                 {
-                    code.Append("WriteBody_").Append(plan.Id).AppendLine("(writer, value, trustToType);");
+                    // Value-type roots are emitted into this method as well.
+                    // This removes the extra WriteBody call from the hot path.
+                    EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
                 }
                 else
                 {
@@ -458,8 +460,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
                 else if (type.IsValueType)
                 {
-                    code.Append("return ReadBody_").Append(plan.Id).Append("(reader, default(")
-                        .Append(typeName).AppendLine("), trustToType);");
+                    // Decode a value-type root directly into a local. No object
+                    // carrier or intermediate ReadBody delegate is involved.
+                    var value = NewInlineVariable("rootValue");
+                    code.Append("var ").Append(value).Append(" = default(")
+                        .Append(typeName).AppendLine(");");
+                    EmitReadInline(code, type, value, new HashSet<Type>());
+                    code.Append("return ").Append(value).AppendLine(";");
                 }
                 else if (type.IsInterface || type.IsAbstract)
                 {
