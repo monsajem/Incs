@@ -338,7 +338,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                     EmitCoreWriteBody(code, plan, "value", new HashSet<Type>());
                 code.AppendLine("}");
 
-                code.AppendLine("// Core_DR reads the declared type payload into an existing reference instance.");
+                code.AppendLine("// Core_DR reads the declared type payload; reference roots are supplied pre-created.");
                 code.AppendLine("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
                 code.Append("public static void Core_DR(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, ref ")
                     .Append(typeName)
