@@ -87,6 +87,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             public string Generate()
             {
                 var code = new StringBuilder(32768);
+                code.Append("// Type: ").Append(GetTypeName(_rootType)).AppendLine();
                 code.AppendLine("using System;");
                 code.AppendLine("using System.Collections.Generic;");
                 code.AppendLine("using System.IO;");
@@ -98,6 +99,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 code.AppendLine("{");
 
                 EmitFieldAccessors(code);
+                EmitCoreMethods(code, _plansByType[_rootType]);
                 EmitEntryPoints(code);
 
                 foreach (var plan in _plans)
@@ -196,19 +198,15 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             private static FieldInfo[] GetSerializableFields(Type type)
             {
-                var fields = new List<FieldInfo>();
-                for (var current = type; current != null && current != typeof(object); current = current.BaseType)
-                {
-                    fields.AddRange(current.GetFields(
+                // A generated core codec handles exactly the requested type.
+                // It does not walk the inheritance chain or serialize base fields.
+                return type.GetFields(
                         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                        .Where(f =>
-                            !f.IsStatic &&
-                            !f.IsLiteral &&
-                            !f.IsDefined(typeof(System.NonSerializedAttribute), false) &&
-                            !f.IsDefined(typeof(Monsajem_Incs.Serialization.NonSerializedAttribute), false)));
-                }
-
-                return fields
+                    .Where(f =>
+                        !f.IsStatic &&
+                        !f.IsLiteral &&
+                        !f.IsDefined(typeof(System.NonSerializedAttribute), false) &&
+                        !f.IsDefined(typeof(Monsajem_Incs.Serialization.NonSerializedAttribute), false))
                     .OrderBy(f => f.Name + f.DeclaringType.FullName, StringComparer.Ordinal)
                     .ToArray();
             }
@@ -323,6 +321,399 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
             }
 
+            private void EmitCoreMethods(StringBuilder code, TypePlan plan)
+            {
+                var type = plan.Type;
+                var typeName = GetTypeName(type);
+
+                code.AppendLine("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
+                code.Append("public static void Core_SR(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, ")
+                    .Append(typeName)
+                    .AppendLine(" value, global::System.Action<global::System.Type> trustToType)");
+                code.AppendLine("{");
+                if (type.IsInterface || type.IsAbstract)
+                    code.AppendLine("throw new global::System.InvalidOperationException(\"Core_SR requires a concrete declared type; polymorphic dispatch belongs to the outer codec.\");");
+                else
+                    EmitCoreWriteBody(code, plan, "value", new HashSet<Type>());
+                code.AppendLine("}");
+
+                code.AppendLine("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
+                code.Append("public static void Core_DR(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, ref ")
+                    .Append(typeName)
+                    .AppendLine(" value, global::System.Action<global::System.Type> trustToType)");
+                code.AppendLine("{");
+                if (type.IsValueType)
+                    code.Append("value = default(").Append(typeName).AppendLine(");");
+
+                if (type.IsInterface || type.IsAbstract)
+                    code.AppendLine("throw new global::System.InvalidOperationException(\"Core_DR requires a concrete declared type; polymorphic dispatch belongs to the outer codec.\");");
+                else
+                    EmitCoreReadBody(code, plan, "value", new HashSet<Type>());
+                code.AppendLine("}");
+            }
+
+            private void EmitCoreWriteBody(
+                StringBuilder code,
+                TypePlan plan,
+                string value,
+                HashSet<Type> inlineStack)
+            {
+                var type = plan.Type;
+
+                if (type == typeof(string))
+                {
+                    code.Append("writer.WriteString(").Append(value).AppendLine(");");
+                }
+                else if (IsScalar(type))
+                {
+                    EmitWriteScalar(code, type, value);
+                }
+                else if (type.IsEnum || Nullable.GetUnderlyingType(type) != null)
+                {
+                    EmitCoreWriteInline(code, type, value, inlineStack);
+                }
+                else if (type.IsArray)
+                {
+                    var elementType = type.GetElementType();
+                    code.Append("writer.WriteLength(").Append(value).AppendLine(".Length);");
+                    if (elementType == typeof(byte))
+                    {
+                        code.Append("writer.WriteRawBytes(").Append(value).AppendLine(");");
+                    }
+                    else
+                    {
+                        var index = NewInlineVariable("arrayIndex");
+                        var item = NewInlineVariable("arrayItem");
+                        code.Append("for (int ").Append(index).Append(" = 0; ").Append(index)
+                            .Append(" < ").Append(value).Append(".Length; ").Append(index).AppendLine("++)");
+                        code.AppendLine("{");
+                        code.Append("var ").Append(item).Append(" = ").Append(value).Append("[")
+                            .Append(index).AppendLine("];");
+                        EmitCoreWriteInline(code, elementType, item, inlineStack);
+                        code.AppendLine("}");
+                    }
+                }
+                else if (IsList(type))
+                {
+                    var elementType = type.GetGenericArguments()[0];
+                    var index = NewInlineVariable("listIndex");
+                    var item = NewInlineVariable("listItem");
+                    code.Append("writer.WriteLength(").Append(value).AppendLine(".Count);");
+                    code.Append("for (int ").Append(index).Append(" = 0; ").Append(index)
+                        .Append(" < ").Append(value).Append(".Count; ").Append(index).AppendLine("++)");
+                    code.AppendLine("{");
+                    code.Append("var ").Append(item).Append(" = ").Append(value).Append("[")
+                        .Append(index).AppendLine("];");
+                    EmitCoreWriteInline(code, elementType, item, inlineStack);
+                    code.AppendLine("}");
+                }
+                else
+                {
+                    EmitCoreWriteStructBodyInline(code, plan, value, inlineStack);
+                }
+            }
+
+            private void EmitCoreWriteStructBodyInline(
+                StringBuilder code,
+                TypePlan plan,
+                string instance,
+                HashSet<Type> inlineStack)
+            {
+                var serializable = FindSerializableInterface(plan.Type);
+                if (serializable != null)
+                {
+                    var dataType = serializable.GetGenericArguments()[0];
+                    var data = NewInlineVariable("serializableData");
+                    if (plan.Type.IsValueType)
+                    {
+                        code.Append("var ").Append(data)
+                            .Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.GetData<")
+                            .Append(GetTypeName(plan.Type)).Append(", ").Append(GetTypeName(dataType))
+                            .Append(">(ref ").Append(instance).AppendLine(");");
+                    }
+                    else
+                    {
+                        code.Append("var ").Append(data).Append(" = ((")
+                            .Append(GetTypeName(serializable)).Append(")").Append(instance)
+                            .AppendLine(").GetData();");
+                    }
+
+                    EmitCoreWriteInline(code, dataType, data, inlineStack);
+                    return;
+                }
+
+                EmitCoreWriteFieldsInline(code, plan, instance, inlineStack);
+            }
+
+            private void EmitCoreWriteFieldsInline(
+                StringBuilder code,
+                TypePlan plan,
+                string instance,
+                HashSet<Type> inlineStack)
+            {
+                foreach (var field in plan.Fields)
+                {
+                    var local = NewInlineVariable("coreField");
+                    code.Append("var ").Append(local).Append(" = ")
+                        .Append(GetFieldReadExpression(plan, field, instance)).AppendLine(";");
+                    EmitCoreWriteInline(code, field.Field.FieldType, local, inlineStack);
+                }
+            }
+
+            private void EmitCoreWriteInline(
+                StringBuilder code,
+                Type type,
+                string value,
+                HashSet<Type> inlineStack)
+            {
+                if (IsScalar(type))
+                {
+                    EmitWriteScalar(code, type, value);
+                    return;
+                }
+
+                if (type.IsEnum)
+                {
+                    var underlying = Enum.GetUnderlyingType(type);
+                    EmitCoreWriteInline(
+                        code,
+                        underlying,
+                        "(" + GetTypeName(underlying) + ")(" + value + ")",
+                        inlineStack);
+                    return;
+                }
+
+                var nullableType = Nullable.GetUnderlyingType(type);
+                if (nullableType != null)
+                {
+                    code.Append("writer.WriteBoolean(").Append(value).AppendLine(".HasValue);");
+                    code.Append("if (").Append(value).AppendLine(".HasValue)");
+                    code.AppendLine("{");
+                    var inner = NewInlineVariable("coreNullableValue");
+                    code.Append("var ").Append(inner).Append(" = ").Append(value).AppendLine(".Value;");
+                    EmitCoreWriteInline(code, nullableType, inner, inlineStack);
+                    code.AppendLine("}");
+                    return;
+                }
+
+                if (type.IsValueType)
+                {
+                    if (!_plansByType.TryGetValue(type, out var plan))
+                        throw new NotSupportedException("Missing generated plan for value type: " + type);
+
+                    if (!inlineStack.Add(type))
+                    {
+                        code.Append("Write_").Append(plan.Id)
+                            .Append("(writer, ").Append(value).AppendLine(", trustToType);");
+                        return;
+                    }
+
+                    try
+                    {
+                        EmitCoreWriteStructBodyInline(code, plan, value, inlineStack);
+                    }
+                    finally
+                    {
+                        inlineStack.Remove(type);
+                    }
+
+                    return;
+                }
+
+                // Reference fields keep their null/reference/polymorphism boundary.
+                var referencePlan = _plansByType[type];
+                code.Append("Write_").Append(referencePlan.Id)
+                    .Append("(writer, ").Append(value).AppendLine(", trustToType);");
+            }
+
+            private void EmitCoreReadBody(
+                StringBuilder code,
+                TypePlan plan,
+                string value,
+                HashSet<Type> inlineStack)
+            {
+                var type = plan.Type;
+
+                if (type == typeof(string))
+                {
+                    code.Append(value).AppendLine(" = reader.ReadString();");
+                }
+                else if (IsScalar(type))
+                {
+                    code.Append(value).Append(" = ").Append(GetReadScalarExpression(type)).AppendLine(";");
+                }
+                else if (type.IsEnum || Nullable.GetUnderlyingType(type) != null)
+                {
+                    EmitCoreReadInline(code, type, value, inlineStack);
+                }
+                else if (type.IsArray)
+                {
+                    var elementType = type.GetElementType();
+                    var length = NewInlineVariable("arrayLength");
+                    code.Append("var ").Append(length).AppendLine(" = reader.ReadLength();");
+                    code.Append(value).Append(" = new ").Append(GetTypeName(elementType))
+                        .Append("[").Append(length).AppendLine("];");
+
+                    if (elementType == typeof(byte))
+                    {
+                        code.Append("reader.ReadRawBytes(").Append(value).AppendLine(");");
+                    }
+                    else
+                    {
+                        var index = NewInlineVariable("arrayIndex");
+                        var item = NewInlineVariable("arrayItem");
+                        code.Append("for (int ").Append(index).Append(" = 0; ").Append(index)
+                            .Append(" < ").Append(length).Append("; ").Append(index).AppendLine("++)");
+                        code.AppendLine("{");
+                        code.Append("var ").Append(item).Append(" = default(")
+                            .Append(GetTypeName(elementType)).AppendLine(");");
+                        EmitCoreReadInline(code, elementType, item, inlineStack);
+                        code.Append(value).Append("[").Append(index).Append("] = ").Append(item).AppendLine(";");
+                        code.AppendLine("}");
+                    }
+                }
+                else if (IsList(type))
+                {
+                    var elementType = type.GetGenericArguments()[0];
+                    var length = NewInlineVariable("listLength");
+                    var index = NewInlineVariable("listIndex");
+                    var item = NewInlineVariable("listItem");
+                    code.Append("var ").Append(length).AppendLine(" = reader.ReadLength();");
+                    code.Append(value).Append(" = new ").Append(GetTypeName(type))
+                        .Append("(").Append(length).AppendLine(");");
+                    code.Append("for (int ").Append(index).Append(" = 0; ").Append(index)
+                        .Append(" < ").Append(length).Append("; ").Append(index).AppendLine("++)");
+                    code.AppendLine("{");
+                    code.Append("var ").Append(item).Append(" = default(")
+                        .Append(GetTypeName(elementType)).AppendLine(");");
+                    EmitCoreReadInline(code, elementType, item, inlineStack);
+                    code.Append(value).Append(".Add(").Append(item).AppendLine(");");
+                    code.AppendLine("}");
+                }
+                else
+                {
+                    EmitCoreReadStructBodyInline(code, plan, value, inlineStack);
+                }
+            }
+
+            private void EmitCoreReadStructBodyInline(
+                StringBuilder code,
+                TypePlan plan,
+                string instance,
+                HashSet<Type> inlineStack)
+            {
+                var serializable = FindSerializableInterface(plan.Type);
+                if (serializable != null)
+                {
+                    var dataType = serializable.GetGenericArguments()[0];
+                    var data = NewInlineVariable("coreSerializableData");
+                    code.Append("var ").Append(data).Append(" = default(")
+                        .Append(GetTypeName(dataType)).AppendLine(");");
+                    EmitCoreReadInline(code, dataType, data, inlineStack);
+
+                    if (plan.Type.IsValueType)
+                    {
+                        code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.SetData(ref ")
+                            .Append(instance).Append(", ").Append(data).AppendLine(");");
+                    }
+                    else
+                    {
+                        code.Append("((").Append(GetTypeName(serializable)).Append(")")
+                            .Append(instance).Append(").SetData(").Append(data).AppendLine(");");
+                    }
+
+                    return;
+                }
+
+                EmitCoreReadFieldsInline(code, plan, instance, inlineStack);
+            }
+
+            private void EmitCoreReadFieldsInline(
+                StringBuilder code,
+                TypePlan plan,
+                string instance,
+                HashSet<Type> inlineStack)
+            {
+                foreach (var field in plan.Fields)
+                {
+                    var local = NewInlineVariable("coreField");
+                    code.Append("var ").Append(local).Append(" = default(")
+                        .Append(GetTypeName(field.Field.FieldType)).AppendLine(");");
+                    EmitCoreReadInline(code, field.Field.FieldType, local, inlineStack);
+                    EmitReadFieldAssignment(code, plan, field, instance, local);
+                }
+            }
+
+            private void EmitCoreReadInline(
+                StringBuilder code,
+                Type type,
+                string target,
+                HashSet<Type> inlineStack)
+            {
+                if (IsScalar(type))
+                {
+                    code.Append(target).Append(" = ").Append(GetReadScalarExpression(type)).AppendLine(";");
+                    return;
+                }
+
+                if (type.IsEnum)
+                {
+                    var underlying = Enum.GetUnderlyingType(type);
+                    code.Append(target).Append(" = (").Append(GetTypeName(type)).Append(")")
+                        .Append(GetReadScalarExpression(underlying)).AppendLine(";");
+                    return;
+                }
+
+                var nullableType = Nullable.GetUnderlyingType(type);
+                if (nullableType != null)
+                {
+                    var inner = NewInlineVariable("coreNullableValue");
+                    code.AppendLine("if (reader.ReadBoolean())");
+                    code.AppendLine("{");
+                    code.Append("var ").Append(inner).Append(" = default(")
+                        .Append(GetTypeName(nullableType)).AppendLine(");");
+                    EmitCoreReadInline(code, nullableType, inner, inlineStack);
+                    code.Append(target).Append(" = new ").Append(GetTypeName(type))
+                        .Append("(").Append(inner).AppendLine(");");
+                    code.AppendLine("}");
+                    code.AppendLine("else");
+                    code.AppendLine("{");
+                    code.Append(target).AppendLine(" = default;");
+                    code.AppendLine("}");
+                    return;
+                }
+
+                if (type.IsValueType)
+                {
+                    if (!_plansByType.TryGetValue(type, out var plan))
+                        throw new NotSupportedException("Missing generated plan for value type: " + type);
+
+                    if (!inlineStack.Add(type))
+                    {
+                        code.Append(target).Append(" = Read_").Append(plan.Id)
+                            .AppendLine("(reader, trustToType);");
+                        return;
+                    }
+
+                    try
+                    {
+                        code.Append(target).Append(" = default(")
+                            .Append(GetTypeName(type)).AppendLine(");");
+                        EmitCoreReadStructBodyInline(code, plan, target, inlineStack);
+                    }
+                    finally
+                    {
+                        inlineStack.Remove(type);
+                    }
+
+                    return;
+                }
+
+                var referencePlan = _plansByType[type];
+                code.Append(target).Append(" = Read_").Append(referencePlan.Id)
+                    .AppendLine("(reader, trustToType);");
+            }
+
             private void EmitEntryPoints(StringBuilder code)
             {
                 var root = _plansByType[_rootType];
@@ -414,9 +805,30 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
                 else if (type.IsValueType)
                 {
-                    // Value-type roots are emitted into this method as well.
-                    // This removes the extra WriteBody call from the hot path.
-                    EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
+                    if (plan.Id == 0)
+                    {
+                        if (FindSerializableInterface(type) == null &&
+                            typeof(IWhenCanSerialize).IsAssignableFrom(type))
+                        {
+                            var canSerialize = NewInlineVariable("rootCanSerialize");
+                            code.Append("var ").Append(canSerialize)
+                                .Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.CanSerialize(ref value);")
+                                .AppendLine();
+                            code.Append("writer.WriteBoolean(").Append(canSerialize).AppendLine(");");
+                            code.Append("if (").Append(canSerialize).AppendLine(")");
+                            code.AppendLine("{");
+                            code.AppendLine("Core_SR(writer, value, trustToType);");
+                            code.AppendLine("}");
+                        }
+                        else
+                        {
+                            code.AppendLine("Core_SR(writer, value, trustToType);");
+                        }
+                    }
+                    else
+                    {
+                        EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
+                    }
                 }
                 else
                 {
@@ -452,12 +864,14 @@ namespace Monsajem_Incs.Serialization.Runtime
                     }
                     else
                     {
-                        // Known reference-type object bodies are emitted into
-                        // Write_N itself. This removes one call per object node.
+                        // Reference tracking and lifecycle hooks stay outside Core_SR.
                         if (typeof(IPreSerialize).IsAssignableFrom(type))
                             code.AppendLine("((global::Monsajem_Incs.Serialization.IPreSerialize)value).PreSerialize();");
 
-                        EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
+                        if (plan.Id == 0)
+                            code.AppendLine("Core_SR(writer, value, trustToType);");
+                        else
+                            EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
                     }
                 }
 
@@ -511,12 +925,44 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
                 else if (type.IsValueType)
                 {
-                    // Decode a value-type root directly into a local. No object
-                    // carrier or intermediate ReadBody delegate is involved.
                     var value = NewInlineVariable("rootValue");
                     code.Append("var ").Append(value).Append(" = default(")
                         .Append(typeName).AppendLine(");");
-                    EmitReadInline(code, type, value, new HashSet<Type>());
+
+                    if (plan.Id == 0)
+                    {
+                        if (FindSerializableInterface(type) == null &&
+                            typeof(IWhenCanSerialize).IsAssignableFrom(type))
+                        {
+                            var hasData = NewInlineVariable("rootHasData");
+                            code.Append("var ").Append(hasData).AppendLine(" = reader.ReadBoolean();");
+                            code.Append("if (").Append(hasData).AppendLine(")");
+                            code.AppendLine("{");
+                            code.Append("Core_DR(reader, ref ").Append(value)
+                                .AppendLine(", trustToType);");
+                            if (typeof(IAfterDeserialize).IsAssignableFrom(type))
+                            {
+                                code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.AfterDeserialize(ref ")
+                                    .Append(value).AppendLine(");");
+                            }
+                            code.AppendLine("}");
+                        }
+                        else
+                        {
+                            code.Append("Core_DR(reader, ref ").Append(value)
+                                .AppendLine(", trustToType);");
+                            if (typeof(IAfterDeserialize).IsAssignableFrom(type))
+                            {
+                                code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.AfterDeserialize(ref ")
+                                    .Append(value).AppendLine(");");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        EmitReadInline(code, type, value, new HashSet<Type>());
+                    }
+
                     code.Append("return ").Append(value).AppendLine(";");
                 }
                 else if (type.IsInterface || type.IsAbstract)
@@ -611,7 +1057,10 @@ namespace Monsajem_Incs.Serialization.Runtime
                     if (!type.IsValueType && typeof(IPreSerialize).IsAssignableFrom(type))
                         code.AppendLine("((global::Monsajem_Incs.Serialization.IPreSerialize)value).PreSerialize();");
 
-                    EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
+                    if (plan.Id == 0 && type.IsClass)
+                        code.AppendLine("Core_SR(writer, value, trustToType);");
+                    else
+                        EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
                 }
 
                 code.AppendLine("}");
@@ -677,20 +1126,27 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                     // Known class fields are read directly in ReadNew_N after
                     // registration, so cycles can resolve without a ReadBody_N call.
-                    var serializable = FindSerializableInterface(type);
-                    if (serializable != null)
+                    if (plan.Id == 0)
                     {
-                        var dataType = serializable.GetGenericArguments()[0];
-                        var data = NewInlineVariable("serializableData");
-                        code.Append("var ").Append(data).Append(" = default(")
-                            .Append(GetTypeName(dataType)).AppendLine(");");
-                        EmitReadInline(code, dataType, data, new HashSet<Type>());
-                        code.Append("((").Append(GetTypeName(serializable)).Append(")instance).SetData(")
-                            .Append(data).AppendLine(");");
+                        code.AppendLine("Core_DR(reader, ref instance, trustToType);");
                     }
                     else
                     {
-                        EmitReadFieldsInline(code, plan, "instance", new HashSet<Type>());
+                        var serializable = FindSerializableInterface(type);
+                        if (serializable != null)
+                        {
+                            var dataType = serializable.GetGenericArguments()[0];
+                            var data = NewInlineVariable("serializableData");
+                            code.Append("var ").Append(data).Append(" = default(")
+                                .Append(GetTypeName(dataType)).AppendLine(");");
+                            EmitReadInline(code, dataType, data, new HashSet<Type>());
+                            code.Append("((").Append(GetTypeName(serializable)).Append(")instance).SetData(")
+                                .Append(data).AppendLine(");");
+                        }
+                        else
+                        {
+                            EmitReadFieldsInline(code, plan, "instance", new HashSet<Type>());
+                        }
                     }
 
                     if (typeof(IAfterDeserialize).IsAssignableFrom(type))
