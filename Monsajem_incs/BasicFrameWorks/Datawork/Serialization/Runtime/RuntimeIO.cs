@@ -16,6 +16,15 @@ namespace Monsajem_Incs.Serialization.Runtime
         private Dictionary<object, int> _references;
         private int _nextReferenceId;
 
+        // A writer may contain multiple independent root values. Keep the byte
+        // buffer, but start a fresh reference-ID scope for each root value.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void ResetReferences()
+        {
+            _references?.Clear();
+            _nextReferenceId = 0;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteByte(byte value)
         {
