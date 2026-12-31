@@ -19,7 +19,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                     "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
             var codec = RuntimeSerializationRuntime.GetCodec(typeof(T));
-            var serializer = (Func<T, Action<Type>, byte[]>)codec.Serialize;
+            var serializer = (Func<T, Action<Type>, byte[]>)codec.TypedSerialize;
             return serializer(value, TrustToType);
         }
 
@@ -36,7 +36,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new ArgumentNullException(nameof(Data));
 
             var codec = RuntimeSerializationRuntime.GetCodec(typeof(T));
-            var deserializer = (RuntimeDeserialize<T>)codec.Deserialize;
+            var deserializer = (RuntimeDeserialize<T>)codec.TypedDeserialize;
             var result = deserializer(Data, 0, TrustToType, out var position);
 
             if (position != Data.Length)
@@ -59,7 +59,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new ArgumentNullException(nameof(Data));
 
             var codec = RuntimeSerializationRuntime.GetCodec(typeof(T));
-            var deserializer = (RuntimeDeserialize<T>)codec.Deserialize;
+            var deserializer = (RuntimeDeserialize<T>)codec.TypedDeserialize;
             var result = deserializer(Data, From, TrustToType, out var position);
 
             From = position;
