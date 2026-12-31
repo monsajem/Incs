@@ -1,0 +1,169 @@
+name: Array performance benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_description:
+        description: Optional note shown in the report
+        required: false
+        type: string
+
+# Share the database benchmark's lock so performance suites never overlap.
+concurrency:
+  group: incs-database-benchmark-exclusive
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  benchmark:
+    name: Sequential array benchmark suite
+    runs-on: windows-latest
+    timeout-minutes: 360
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: 'true'
+      ARRAY_BENCH_RUN_DESCRIPTION: ${{ github.event.inputs.run_description }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Capture runner hardware
+        shell: pwsh
+        run: |
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name)
+          $ramGb = [Math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 2)
+          if (-not $cpu) { $cpu = $env:PROCESSOR_IDENTIFIER }
+          "ARRAY_BENCH_CPU=$cpu" >> $env:GITHUB_ENV
+          "ARRAY_BENCH_RAM_GB=$ramGb" >> $env:GITHUB_ENV
+          Write-Host "CPU: $cpu"
+          Write-Host "RAM: $ramGb GB"
+          Write-Host "Logical processors: $env:NUMBER_OF_PROCESSORS"
+
+      - name: Restore and build once
+        shell: pwsh
+        run: |
+          $project = "Benchmarks/Datawork/ArrayPerformance/ArrayPerformance.csproj"
+          dotnet restore $project
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          dotnet build $project --configuration Release --no-restore -p:Optimize=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run each implementation/count once, sequentially
+        shell: pwsh
+        run: |
+          $implementationIds = @(
+            "dynamic-size",
+            "fixed-size",
+            "hyper-array",
+            "array-huge",
+            "tree-based",
+            "dynamic-adapter"
+          )
+          $recordCounts = @(1000, 10000, 100000, 1000000)
+          $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\ArrayPerformance\bin\Release\net11.0\ArrayPerformance.dll"
+          $resultsDir = Join-Path $env:GITHUB_WORKSPACE "array-benchmark-results"
+          New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
+          if (-not (Test-Path $dll)) { throw "Benchmark assembly not found: $dll" }
+
+          $suiteFailed = $false
+          $testNumber = 0
+          $totalTests = $implementationIds.Count * $recordCounts.Count
+
+          foreach ($implementation in $implementationIds) {
+            foreach ($count in $recordCounts) {
+              $testNumber++
+              $fileName = "result-$implementation-$count.json"
+              $output = Join-Path $resultsDir $fileName
+              $stdout = Join-Path $env:RUNNER_TEMP "$testNumber.stdout.txt"
+              $stderr = Join-Path $env:RUNNER_TEMP "$testNumber.stderr.txt"
+              Remove-Item $output, $stdout, $stderr -Force -ErrorAction SilentlyContinue
+
+              Write-Host ""
+              Write-Host "[$testNumber/$totalTests] $implementation | $count items"
+              Write-Host "Append, read, enumeration, update, insertion, deletion, copy, pointer-view and binary-search workloads."
+              Write-Host "Each workload uses three measured samples; this implementation/count runs in an isolated process."
+
+              $arguments = '"{0}" --implementation {1} --count {2} --output "{3}"' -f $dll, $implementation, $count, $output
+              $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+              $process.WaitForExit()
+              $process.Refresh()
+
+              if (Test-Path $stdout) { Get-Content $stdout -Raw | Write-Host }
+              if (Test-Path $stderr) { Get-Content $stderr -Raw | Write-Host }
+
+              if (-not (Test-Path $output)) {
+                $failedResult = [ordered]@{
+                  implementationId = $implementation
+                  implementation = $implementation
+                  recordCount = [int]$count
+                  status = "Failed"
+                  operations = @()
+                  error = "Benchmark process exited with code $($process.ExitCode) without producing a result file."
+                  completedUtc = [DateTimeOffset]::UtcNow.ToString("o")
+                }
+                $failedResult | ConvertTo-Json -Depth 20 | Set-Content -Path $output -Encoding utf8
+              }
+
+              if ($process.ExitCode -ne 0) {
+                Write-Warning "$implementation / $count failed with exit code $($process.ExitCode)."
+                $suiteFailed = $true
+              }
+
+              Write-Host "Finished [$testNumber/$totalTests]. No next process starts before this process has exited."
+            }
+          }
+
+          if ($suiteFailed) {
+            Write-Error "One or more array implementation/count runs failed. All remaining sequential runs were still attempted."
+            exit 1
+          }
+
+      - name: Generate Markdown and CSV reports
+        id: generate-report
+        if: always()
+        shell: pwsh
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          python Benchmarks/Datawork/ArrayPerformance/generate_report.py array-benchmark-results Benchmarks/Results/ArrayPerformance/latest.md Benchmarks/Results/ArrayPerformance/latest.csv
+
+      - name: Upload raw results and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: array-performance-report-and-raw-results
+          path: |
+            array-benchmark-results/*.json
+            Benchmarks/Results/ArrayPerformance/latest.md
+            Benchmarks/Results/ArrayPerformance/latest.csv
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Commit report to the manually selected branch
+        if: always() && steps.generate-report.outcome == 'success' && github.ref_type == 'branch'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Benchmarks/Results/ArrayPerformance/latest.md Benchmarks/Results/ArrayPerformance/latest.csv
+          if git diff --cached --quiet; then
+            echo "Benchmark reports have not changed."
+          else
+            git commit -m "Update array benchmark report"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
