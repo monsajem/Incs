@@ -76,8 +76,8 @@ namespace Monsajem_Incs.Serialization.Runtime
                         foreach (var interfaceType in plan.Type.GetInterfaces())
                             types.Add(interfaceType);
 
-                        foreach (var field in plan.Fields)
-                            types.Add(field.Field.DeclaringType);
+                        foreach (var fieldPlan in plan.Fields)
+                            types.Add(fieldPlan.Field.DeclaringType);
                     }
 
                     return types.ToArray();
