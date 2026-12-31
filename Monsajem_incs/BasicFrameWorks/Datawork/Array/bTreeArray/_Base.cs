@@ -121,9 +121,9 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             set { }
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
         public override ValueType this[int Position]
         {
+            [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
             get
             {
                 if (Position < 0 || Position >= Length)
