@@ -990,7 +990,11 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                     code.Append("return ").Append(value).AppendLine(";");
                 }
-                else if (type == typeof(object) || type.IsInterface || type.IsAbstract)
+                else if (type == typeof(object))
+                {
+                    code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamic(reader, typeof(object), trustToType);");
+                }
+                else if (type.IsInterface || type.IsAbstract)
                 {
                     code.Append("return (").Append(typeName)
                         .Append(")global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamic(reader, typeof(")
@@ -1225,10 +1229,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                 if (owner.Type.IsValueType)
                     return instance + "." + Identifier(field.Field.Name);
 
-                // A cast to the declaring type is required when a derived type
-                // hides a public field declared by one of its base classes.
-                return "((" + GetTypeName(field.Field.DeclaringType) + ")" + instance + ")." +
-                    Identifier(field.Field.Name);
+                // Only declared fields are in the plan, so the owner and declaring
+                // types are identical. Access the field directly without a cast.
+                return instance + "." + Identifier(field.Field.Name);
             }
 
             private void EmitWriteStructBodyInline(
@@ -1504,8 +1507,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
                 else if (field.Field.IsPublic && !field.Field.IsInitOnly)
                 {
-                    code.Append("((").Append(GetTypeName(field.Field.DeclaringType)).Append(")")
-                        .Append(instance).Append(").").Append(memberName).Append(" = ")
+                    code.Append(instance).Append(".").Append(memberName).Append(" = ")
                         .Append(value).AppendLine(";");
                 }
                 else
