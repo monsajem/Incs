@@ -18,8 +18,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new NotSupportedException(
                     "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
-            return RuntimeSerializationRuntime.GetCodec(typeof(T))
-                .Serialize(value, TrustToType);
+            var codec = RuntimeSerializationRuntime.GetCodec(typeof(T));
+            var serializer = (Func<T, Action<Type>, byte[]>)codec.Serialize;
+            return serializer(value, TrustToType);
         }
 
         public static T Deserialize<T>(
@@ -34,13 +35,14 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
 
-            var result = RuntimeSerializationRuntime.GetCodec(typeof(T))
-                .Deserialize(Data, 0, TrustToType);
+            var codec = RuntimeSerializationRuntime.GetCodec(typeof(T));
+            var deserializer = (RuntimeDeserialize<T>)codec.Deserialize;
+            var result = deserializer(Data, 0, TrustToType, out var position);
 
-            if (result.Position != Data.Length)
+            if (position != Data.Length)
                 throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
 
-            return result.Value == null ? default : (T)result.Value;
+            return result;
         }
 
         public static T Deserialize<T>(
@@ -56,11 +58,12 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
 
-            var result = RuntimeSerializationRuntime.GetCodec(typeof(T))
-                .Deserialize(Data, From, TrustToType);
+            var codec = RuntimeSerializationRuntime.GetCodec(typeof(T));
+            var deserializer = (RuntimeDeserialize<T>)codec.Deserialize;
+            var result = deserializer(Data, From, TrustToType, out var position);
 
-            From = result.Position;
-            return result.Value == null ? default : (T)result.Value;
+            From = position;
+            return result;
         }
 
         /// <summary>
