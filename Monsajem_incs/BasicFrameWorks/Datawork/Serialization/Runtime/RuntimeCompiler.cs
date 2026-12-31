@@ -18,6 +18,9 @@ namespace Monsajem_Incs.Serialization.Runtime
         private static readonly Lazy<MetadataReference[]> References =
             new Lazy<MetadataReference[]>(BuildReferences);
 
+        public static System.Reflection.Assembly CompileSource(string code) =>
+            CompileSource(code, Array.Empty<Type>());
+
         public static System.Reflection.Assembly CompileSource(string code, params Type[] additionalTypes)
         {
             if (string.IsNullOrWhiteSpace(code))
