@@ -28,11 +28,13 @@ independent from the legacy format.
 8. The compiled codec is cached per exact `Type`. Later operations reuse the
    compiled delegates; polymorphic runtime types are compiled and cached on demand.
 
-Reference types retain a small dispatch boundary for null checks, reference
-identity and cycle handling. Arrays and lists retain a loop; their known scalar
-and value-type elements are emitted inline in that loop. Polymorphic values use
-the shared runtime dispatch path because their concrete type is not known while
-the containing codec is generated.
+Concrete declared types remain strongly typed from their generated write/read
+methods through nested fields and reference retrieval. They do not call
+`GetType()`, perform a runtime codec lookup, or return through `object` on the
+normal typed path. Runtime type lookup and type-erased adapters are reserved for
+fields declared as `object`, interfaces or abstract types, where the concrete
+type is genuinely unknown until runtime. Arrays and lists retain indexed loops;
+their statically known element types are preserved through those loops.
 
 ## API
 
