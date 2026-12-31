@@ -32,10 +32,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup .NET 8
+      - name: Setup .NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 11.0.x
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -69,7 +69,7 @@ jobs:
         run: |
           $providerIds = @("array-table", "directory-table", "keyvalue-dirbased", "stream-table", "cdn-table")
           $recordCounts = @(100, 1000, 10000, 100000, 1000000)
-          $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\DatabaseProviders\bin\Release\net8.0\DatabaseProviders.dll"
+          $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\DatabaseProviders\bin\Release\net11.0\DatabaseProviders.dll"
           $resultsDir = Join-Path $env:GITHUB_WORKSPACE "benchmark-results"
           New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
           if (-not (Test-Path $dll)) { throw "Benchmark assembly not found: $dll" }

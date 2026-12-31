@@ -73,17 +73,24 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             }
         }
 
+        // A single array-owned cache maps logical indexes to their leaf and
+        // the leaf's first logical index. Leaves and branches do not own caches.
+        private struct CacheEntry
+        {
+            public Leaf Leaf;
+            public int LeafStart;
+            public int UpdateCode;
+        }
+
         private Node _Root;
         private Leaf _FirstLeaf;
         private Leaf _LastLeaf;
         private int _MinimumOccupancy;
 
-        // Cache the most recently located leaf. Sequential and nearby indexed
-        // reads can then stay within the leaf chain without descending the tree.
-        private Leaf _CachedLeaf;
-        private int _CachedLeafStart;
-        private int _StructureVersion;
-        private int _CachedStructureVersion = -1;
+        // This is the only positional cache in the B+ tree. Each array slot
+        // can point to a leaf, so repeated random reads avoid another tree descent.
+        private List<CacheEntry> _CacheData = new List<CacheEntry>();
+        private int _CacheUpdateCode;
 
         /// <summary>
         /// Maximum number of values in a leaf or children in a branch.
@@ -130,7 +137,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             _FirstLeaf = EmptyRoot;
             _LastLeaf = EmptyRoot;
             Length = 0;
-            InvalidatePositionCache();
+            InvalidatePositionCache(Length);
         }
 
         public override object MyOptions
@@ -198,7 +205,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var (Leaf, LocalPosition) = FindLeaf(Position);
             Leaf.Items.Insert(LocalPosition, Value);
             Length++;
-            InvalidatePositionCache();
+            InvalidatePositionCache(Length);
 
             Leaf.Recalculate();
             if (Leaf.Items.Count > NodeCapacity)
@@ -212,7 +219,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var Leaf = _LastLeaf;
             Leaf.Items.Add(Value);
             Length++;
-            InvalidatePositionCache();
+            InvalidatePositionCache(Length);
             Leaf.Recalculate();
 
             if (Leaf.Items.Count > NodeCapacity)
@@ -330,7 +337,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var (Leaf, LocalPosition) = FindLeaf(Position);
             Leaf.Items.RemoveAt(LocalPosition);
             Length--;
-            InvalidatePositionCache();
+            InvalidatePositionCache(Length);
             Leaf.Recalculate();
 
             if (ReferenceEquals(Leaf, _Root))
@@ -430,30 +437,11 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private (Leaf Leaf, int LocalPosition) FindLeaf(int Position)
         {
-            var CachedLeaf = _CachedLeaf;
-            if (CachedLeaf != null && _CachedStructureVersion == _StructureVersion)
-            {
-                var LocalPosition = Position - _CachedLeafStart;
-                if ((uint)LocalPosition < (uint)CachedLeaf.Items.Count)
-                    return (CachedLeaf, LocalPosition);
+            var CacheData = _CacheData;
+            var Cached = CacheData[Position];
 
-                // Fast transition between adjacent leaves for forward/reverse scans.
-                if (LocalPosition == CachedLeaf.Items.Count && CachedLeaf.Next != null)
-                {
-                    _CachedLeaf = CachedLeaf.Next;
-                    _CachedLeafStart += CachedLeaf.Items.Count;
-                    _CachedStructureVersion = _StructureVersion;
-                    return (_CachedLeaf, 0);
-                }
-
-                if (LocalPosition == -1 && CachedLeaf.Previous != null)
-                {
-                    _CachedLeaf = CachedLeaf.Previous;
-                    _CachedLeafStart -= _CachedLeaf.Items.Count;
-                    _CachedStructureVersion = _StructureVersion;
-                    return (_CachedLeaf, _CachedLeaf.Items.Count - 1);
-                }
-            }
+            if (Cached.Leaf != null && Cached.UpdateCode == _CacheUpdateCode)
+                return (Cached.Leaf, Position - Cached.LeafStart);
 
             var Current = _Root;
             var Local = Position;
@@ -480,17 +468,58 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             }
 
             var Result = (Leaf)Current;
-            _CachedLeaf = Result;
-            _CachedLeafStart = Position - Local;
-            _CachedStructureVersion = _StructureVersion;
+            var LeafStart = Position - Local;
+
+            // A cache miss resolves the whole leaf once. All its array indexes
+            // are then served by this one array-level cache, including sequential
+            // and repeated random accesses within that leaf.
+            var Entry = new CacheEntry
+            {
+                Leaf = Result,
+                LeafStart = LeafStart,
+                UpdateCode = _CacheUpdateCode
+            };
+            for (int i = 0; i < Result.Items.Count; i++)
+                CacheData[LeafStart + i] = Entry;
+
             return (Result, Local);
         }
 
-        private void InvalidatePositionCache()
+        private void InvalidatePositionCache(int NewLength)
         {
-            unchecked { _StructureVersion++; }
-            _CachedLeaf = null;
-            _CachedStructureVersion = -1;
+            unchecked
+            {
+                _CacheUpdateCode++;
+                if (_CacheUpdateCode == 0)
+                {
+                    // Avoid a stale-entry collision after version wraparound.
+                    for (int i = 0; i < _CacheData.Count; i++)
+                        _CacheData[i] = default;
+                    _CacheUpdateCode = 1;
+                }
+            }
+
+            // Match the array length without clearing existing entries. Their
+            // version is now stale, just as in TreeBased.Array's cache model.
+            if (_CacheData.Count > NewLength)
+                _CacheData.RemoveRange(NewLength, _CacheData.Count - NewLength);
+            else
+                while (_CacheData.Count < NewLength)
+                    _CacheData.Add(default);
+        }
+
+        private void ResetPositionCache(int NewLength)
+        {
+            unchecked
+            {
+                _CacheUpdateCode++;
+                if (_CacheUpdateCode == 0)
+                    _CacheUpdateCode = 1;
+            }
+
+            _CacheData = new List<CacheEntry>(NewLength);
+            for (int i = 0; i < NewLength; i++)
+                _CacheData.Add(default);
         }
 
         public override void CopyTo(
@@ -530,7 +559,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 Count > Values.Length - Start)
                 throw new ArgumentOutOfRangeException(nameof(Start));
 
-            InvalidatePositionCache();
+            ResetPositionCache(Count);
 
             if (Count <= NodeCapacity)
             {
@@ -885,7 +914,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             _FirstLeaf = EmptyRoot;
             _LastLeaf = EmptyRoot;
             Length = 0;
-            InvalidatePositionCache();
+            InvalidatePositionCache(Length);
         }
 
         (ValueType[] Values, int NodeCapacity)

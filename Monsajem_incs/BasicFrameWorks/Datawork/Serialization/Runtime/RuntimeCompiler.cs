@@ -89,10 +89,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                     // Some runtime assemblies intentionally do not expose a path.
                 }
             }
-            throw new NotImplementedException();
-            //return paths
-            //    .Select(MetadataReference.CreateFromFile)
-            //    .ToArray();
+            return paths
+                .Select(path => MetadataReference.CreateFromFile(path))
+                .ToArray();
         }
     }
 }
