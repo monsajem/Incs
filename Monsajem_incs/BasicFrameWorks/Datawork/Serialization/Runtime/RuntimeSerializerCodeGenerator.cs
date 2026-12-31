@@ -830,7 +830,23 @@ namespace Monsajem_Incs.Serialization.Runtime
                 {
                     EmitWriteInline(code, type, "value", new HashSet<Type>());
                 }
-                else if (type == typeof(object) || type.IsInterface || type.IsAbstract)
+                else if (type == typeof(object))
+                {
+                    // object is the dynamic boundary. An exact System.Object can
+                    // still use the known-type reference token without codec lookup.
+                    code.AppendLine("if (value == null) { writer.WriteNullReference(); return; }");
+                    code.AppendLine("if (value.GetType() != typeof(object))");
+                    code.AppendLine("{");
+                    code.AppendLine("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.WriteDynamic(writer, value, typeof(object), trustToType);");
+                    code.AppendLine("return;");
+                    code.AppendLine("}");
+                    code.AppendLine("if (!writer.BeginReference(value)) return;");
+                    if (plan.Id == 0)
+                        code.AppendLine("Core_SR(writer, value, trustToType);");
+                    else
+                        EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
+                }
+                else if (type.IsInterface || type.IsAbstract)
                 {
                     code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.WriteDynamic(writer, value, typeof(")
                         .Append(typeName).AppendLine("), trustToType);");
@@ -992,7 +1008,18 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
                 else if (type == typeof(object))
                 {
-                    code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamic(reader, typeof(object), trustToType);");
+                    code.AppendLine("var token = reader.ReadReferenceToken();");
+                    code.AppendLine("switch (token.Kind)");
+                    code.AppendLine("{");
+                    code.AppendLine("case 0: return null;");
+                    code.Append("case 1: return ReadNewTyped_").Append(plan.Id)
+                        .AppendLine("(reader, token.Id, trustToType);");
+                    code.AppendLine("case 2: return reader.GetReference<object>(token.Id);");
+                    code.AppendLine("case 3:");
+                    code.AppendLine("case 4:");
+                    code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamicAfterToken(reader, token, typeof(object), trustToType);");
+                    code.AppendLine("default: throw new global::System.IO.InvalidDataException(\"Invalid object marker.\");");
+                    code.AppendLine("}");
                 }
                 else if (type.IsInterface || type.IsAbstract)
                 {
