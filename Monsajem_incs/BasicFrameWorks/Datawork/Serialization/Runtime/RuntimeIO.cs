@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Monsajem_Incs.Serialization.Runtime
@@ -151,6 +152,31 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             bytes.CopyTo(_buffer.GetSpan(bytes.Length));
             _buffer.Advance(bytes.Length);
+        }
+
+        /// <summary>
+        /// Writes a blittable primitive array in one contiguous copy.
+        /// The legacy serializer's array reader is reused for the memory copy;
+        /// the wire representation remains little-endian on every platform.
+        /// </summary>
+        public void WriteUnmanagedArray<T>(T[] values) where T : unmanaged
+        {
+            if (values == null)
+                throw new ArgumentNullException(nameof(values));
+            if (values.Length == 0)
+                return;
+
+            var elementSize = Unsafe.SizeOf<T>();
+            var bytes = global::Monsajem_Incs.Serialization.Serialization
+                .ReadBytesOfArray_T<T>((values, elementSize));
+
+            if (!BitConverter.IsLittleEndian && elementSize > 1)
+            {
+                for (var offset = 0; offset < bytes.Length; offset += elementSize)
+                    Array.Reverse(bytes, offset, elementSize);
+            }
+
+            WriteRawBytes(bytes);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -361,6 +387,38 @@ namespace Monsajem_Incs.Serialization.Runtime
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void ReadRawBytes(Span<byte> destination) => Take(destination.Length).CopyTo(destination);
+
+        /// <summary>
+        /// Reads a blittable primitive array with one bounds-checked bulk copy.
+        /// Values are restored from the serializer's little-endian wire format.
+        /// </summary>
+        public void ReadUnmanagedArray<T>(T[] destination) where T : unmanaged
+        {
+            if (destination == null)
+                throw new ArgumentNullException(nameof(destination));
+
+            var elementSize = Unsafe.SizeOf<T>();
+            var bytes = MemoryMarshal.AsBytes(destination.AsSpan());
+            ReadRawBytes(bytes);
+
+            if (!BitConverter.IsLittleEndian && elementSize > 1)
+                ReverseElements(bytes, elementSize);
+        }
+
+        private static void ReverseElements(Span<byte> bytes, int elementSize)
+        {
+            for (var offset = 0; offset < bytes.Length; offset += elementSize)
+            {
+                var left = offset;
+                var right = offset + elementSize - 1;
+                while (left < right)
+                {
+                    var temporary = bytes[left];
+                    bytes[left++] = bytes[right];
+                    bytes[right--] = temporary;
+                }
+            }
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public RuntimeReferenceToken ReadReferenceToken()
