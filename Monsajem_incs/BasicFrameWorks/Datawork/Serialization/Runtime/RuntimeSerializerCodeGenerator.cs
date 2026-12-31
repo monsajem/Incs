@@ -537,6 +537,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 var type = plan.Type;
                 var typeName = GetTypeName(type);
 
+                code.AppendLine("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
                 code.Append("private static void WriteBody_").Append(plan.Id)
                     .Append("(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, ")
                     .Append(typeName)
@@ -685,6 +686,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 var type = plan.Type;
                 var typeName = GetTypeName(type);
 
+                code.AppendLine("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
                 code.Append("private static ").Append(typeName).Append(" ReadBody_").Append(plan.Id)
                     .Append("(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, ")
                     .Append(typeName)
