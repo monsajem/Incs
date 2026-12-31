@@ -132,6 +132,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 var (Leaf, LocalPosition) = FindLeaf(Position);
                 return Leaf.Items[LocalPosition];
             }
+            [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
             set
             {
                 if (Position < 0 || Position >= Length)
