@@ -208,6 +208,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var (Leaf, LocalPosition) = FindLeaf(Position);
             var LeafStart = Position - LocalPosition;
             var OldLeafCount = Leaf.Items.Count;
+            var HasFollowingLeaf = Leaf.Next != null;
 
             Leaf.Items.Insert(LocalPosition, Value);
             Length++;
@@ -220,7 +221,8 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
             // Only cached leaves after the edited leaf move. The edited leaf
             // keeps its start; if it was already warm, update its new length.
-            ShiftCachedStarts(LeafStart + OldLeafCount, 1);
+            if (HasFollowingLeaf)
+                ShiftCachedStarts(LeafStart + OldLeafCount, 1);
             UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
         }
 
@@ -239,8 +241,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             else
                 IncrementRightmostPath(Leaf);
 
-            // Append has no cached suffix, but the last leaf may already be warm.
-            ShiftCachedStarts(LeafStart + OldLeafCount, 1);
+            // Append has no cached suffix; only a previously warmed last leaf changes.
             UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
         }
 
@@ -353,6 +354,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var (Leaf, LocalPosition) = FindLeaf(Position);
             var LeafStart = Position - LocalPosition;
             var OldLeafCount = Leaf.Items.Count;
+            var HasFollowingLeaf = Leaf.Next != null;
 
             Leaf.Items.RemoveAt(LocalPosition);
             Length--;
@@ -366,7 +368,8 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
             if (Leaf.Items.Count >= _MinimumOccupancy)
             {
-                ShiftCachedStarts(LeafStart + OldLeafCount, -1);
+                if (HasFollowingLeaf)
+                    ShiftCachedStarts(LeafStart + OldLeafCount, -1);
                 UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
                 RefreshUpwards(Leaf.Parent);
                 return;
