@@ -10,6 +10,17 @@ This directory contains executable performance experiments for selected data str
 - DatabaseProviders: manual, sequential performance measurements for ArrayTable, DirectoryTable, KeyValue.DirBased.Table, StreamTable, and CDNTable.
 - Serializer: comparison sample using BenchmarkDotNet and several external serializers.
 
+## Legacy + RuntimeSerializer vs MessagePack benchmark
+
+The three-way fixed-iteration comparison of the legacy serializer, RuntimeSerializer,
+and MessagePack is in [Serializer/RuntimeVsMessagePack](Serializer/RuntimeVsMessagePack/README.md).
+Its GitHub Actions workflow is manual-only: it has `workflow_dispatch` as its
+only trigger and does not run on pushes, pull requests, or schedules. It runs
+one million serialize calls and one million deserialize calls per phase for
+each serializer and dataset, first for warm-up and then for the hot comparison.
+The Markdown report appears in the Actions run summary and both Markdown and
+CSV reports are uploaded as an artifact.
+
 ## Database provider benchmark
 
 The database provider workflow runs only on an explicit workflow_dispatch. It never starts because of pushes, pull requests, or a schedule. One Windows runner executes five providers and four dataset sizes sequentially. There is one process for each provider/count pair, and all four operation stages run inside that process.
