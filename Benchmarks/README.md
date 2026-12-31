@@ -12,8 +12,8 @@ This directory contains executable performance experiments for selected data str
 
 ## RuntimeSerializer vs MessagePack benchmark
 
-The fixed-iteration serializer comparison is in
-[Serializer/RuntimeVsMessagePack](Serializer/RuntimeVsMessagePack/README.md).
+The three-way fixed-iteration comparison of the legacy serializer, RuntimeSerializer,
+and MessagePack is in [Serializer/RuntimeVsMessagePack](Serializer/RuntimeVsMessagePack/README.md).
 Its GitHub Actions workflow is manual-only: it has `workflow_dispatch` as its
 only trigger and does not run on pushes, pull requests, or schedules. It runs
 one million serialize calls and one million deserialize calls per phase for
