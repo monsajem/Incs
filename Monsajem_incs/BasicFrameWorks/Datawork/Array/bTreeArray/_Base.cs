@@ -94,6 +94,25 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
         // The only positional cache in the B+ tree; no cache state lives in nodes.
         private CacheNode _CacheRoot;
         private uint _CachePrioritySeed = 0xA341316Cu;
+        private bool _CacheEnabled;
+
+        /// <summary>
+        /// Enables or disables the array-wide positional cache.
+        /// The cache is disabled by default. Disabling it releases all cached ranges.
+        /// </summary>
+        public bool CacheEnabled
+        {
+            get => _CacheEnabled;
+            set
+            {
+                if (_CacheEnabled == value)
+                    return;
+
+                _CacheEnabled = value;
+                if (!value)
+                    _CacheRoot = null;
+            }
+        }
 
         /// <summary>
         /// Maximum number of values in a leaf or children in a branch.
@@ -463,7 +482,8 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private (Leaf Leaf, int LocalPosition) FindLeaf(int Position)
         {
-            if (TryGetCachedLeaf(Position, out var CachedLeaf, out var CachedLocalPosition))
+            if (_CacheEnabled &&
+                TryGetCachedLeaf(Position, out var CachedLeaf, out var CachedLocalPosition))
                 return (CachedLeaf, CachedLocalPosition);
 
             var Current = _Root;
@@ -493,9 +513,9 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             var Result = (Leaf)Current;
             var LeafStart = Position - Local;
 
-            // One interval warms the whole leaf. Reads never populate per-item
-            // entries, and writes never enumerate the indexes of a leaf.
-            SetCachedLeaf(LeafStart, Result, Result.Items.Count);
+            // One interval warms the whole leaf only when the optional cache is enabled.
+            if (_CacheEnabled)
+                SetCachedLeaf(LeafStart, Result, Result.Items.Count);
             return (Result, Local);
         }
 
@@ -552,12 +572,18 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private bool HasCachedLeaf(int Start, Leaf Leaf)
         {
+            if (!_CacheEnabled)
+                return false;
+
             var Cached = FindCacheNode(Start);
             return Cached != null && ReferenceEquals(Cached.Leaf, Leaf);
         }
 
         private void SetCachedLeaf(int Start, Leaf Leaf, int Count)
         {
+            if (!_CacheEnabled)
+                return;
+
             var Existing = FindCacheNode(Start);
             if (Existing != null)
             {
@@ -589,6 +615,9 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private void UpdateCachedLeaf(int Start, Leaf Leaf, int Count)
         {
+            if (!_CacheEnabled)
+                return;
+
             var Cached = FindCacheNode(Start);
             if (Cached == null || !ReferenceEquals(Cached.Leaf, Leaf))
                 return;
@@ -601,6 +630,9 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private void RemoveCachedLeaf(int Start, Leaf Leaf)
         {
+            if (!_CacheEnabled)
+                return;
+
             var Cached = FindCacheNode(Start);
             if (Cached != null && ReferenceEquals(Cached.Leaf, Leaf))
                 _CacheRoot = RemoveCacheNode(_CacheRoot, Start, out _);
@@ -608,7 +640,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
         private void ShiftCachedStarts(int Start, int Offset)
         {
-            if (Offset == 0 || _CacheRoot == null)
+            if (!_CacheEnabled || Offset == 0 || _CacheRoot == null)
                 return;
 
             SplitCache(_CacheRoot, Start, out var Before, out var After);
