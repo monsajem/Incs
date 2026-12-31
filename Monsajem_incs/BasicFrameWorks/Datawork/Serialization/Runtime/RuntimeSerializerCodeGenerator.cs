@@ -437,15 +437,19 @@ namespace Monsajem_Incs.Serialization.Runtime
                 else if (type.IsEnum)
                 {
                     var underlying = Enum.GetUnderlyingType(type);
-                    code.Append("return (").Append(typeName).Append(")Read_")
-                        .Append(_plansByType[underlying].Id).AppendLine("(reader, trustToType);");
+                    code.Append("return (").Append(typeName).Append(")")
+                        .Append(GetReadScalarExpression(underlying)).AppendLine(";");
                 }
                 else if (Nullable.GetUnderlyingType(type) != null)
                 {
                     var inner = Nullable.GetUnderlyingType(type);
                     code.AppendLine("if (!reader.ReadBoolean()) return default;");
-                    code.Append("return new ").Append(typeName).Append("(Read_")
-                        .Append(_plansByType[inner].Id).AppendLine("(reader, trustToType));");
+                    var value = NewInlineVariable("nullableValue");
+                    code.Append("var ").Append(value).Append(" = default(")
+                        .Append(GetTypeName(inner)).AppendLine(");");
+                    EmitReadInline(code, inner, value, new HashSet<Type>());
+                    code.Append("return new ").Append(typeName).Append("(")
+                        .Append(value).AppendLine(");");
                 }
                 else if (type.IsValueType)
                 {
