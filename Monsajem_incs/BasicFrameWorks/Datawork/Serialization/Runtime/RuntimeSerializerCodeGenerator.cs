@@ -17,7 +17,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 generator.Generate(),
                 generator.ReferencedTypes);
             var generatedType = assembly.GetType(
-                "Monsajem_Incs.Serialization.RuntimeGenerated." + generator.GeneratedTypeName,
+                "Monsajem_Incs.Serialization.RuntimeGenerated." + generator.GeneratedTypeName + "`1",
                 throwOnError: true).MakeGenericType(rootType);
 
             const BindingFlags flags = BindingFlags.Public | BindingFlags.Static;
