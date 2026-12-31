@@ -444,7 +444,22 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("}");
 
                     code.AppendLine("if (!writer.BeginReference(value)) return;");
-                    code.Append("WriteBody_").Append(plan.Id).AppendLine("(writer, value, trustToType);");
+
+                    if (type.IsArray || IsList(type))
+                    {
+                        // Collection bodies have their own indexed loop and
+                        // reference registration semantics.
+                        code.Append("WriteBody_").Append(plan.Id).AppendLine("(writer, value, trustToType);");
+                    }
+                    else
+                    {
+                        // Known reference-type object bodies are emitted into
+                        // Write_N itself. This removes one call per object node.
+                        if (typeof(IPreSerialize).IsAssignableFrom(type))
+                            code.AppendLine("((global::Monsajem_Incs.Serialization.IPreSerialize)value).PreSerialize();");
+
+                        EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
+                    }
                 }
 
                 code.AppendLine("}");
@@ -660,7 +675,29 @@ namespace Monsajem_Incs.Serialization.Runtime
                         .Append(")global::Monsajem_Incs.Serialization.Runtime.RuntimeObjectFactory.Create(typeof(")
                         .Append(typeName).AppendLine("));");
                     code.AppendLine("reader.RegisterReference(referenceId, instance);");
-                    code.Append("return ReadBody_").Append(plan.Id).AppendLine("(reader, instance, trustToType);");
+
+                    // Known class fields are read directly in ReadNew_N after
+                    // registration, so cycles can resolve without a ReadBody_N call.
+                    var serializable = FindSerializableInterface(type);
+                    if (serializable != null)
+                    {
+                        var dataType = serializable.GetGenericArguments()[0];
+                        var data = NewInlineVariable("serializableData");
+                        code.Append("var ").Append(data).Append(" = default(")
+                            .Append(GetTypeName(dataType)).AppendLine(");");
+                        EmitReadInline(code, dataType, data, new HashSet<Type>());
+                        code.Append("((").Append(GetTypeName(serializable)).Append(")instance).SetData(")
+                            .Append(data).AppendLine(");");
+                    }
+                    else
+                    {
+                        EmitReadFieldsInline(code, plan, "instance", new HashSet<Type>());
+                    }
+
+                    if (typeof(IAfterDeserialize).IsAssignableFrom(type))
+                        code.AppendLine("((global::Monsajem_Incs.Serialization.IAfterDeserialize)instance).AfterDeserialize();");
+
+                    code.AppendLine("return instance;");
                 }
                 else
                 {
