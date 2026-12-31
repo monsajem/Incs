@@ -236,8 +236,26 @@ namespace Monsajem_Incs.Serialization.Runtime
 
     public static class RuntimeObjectFactory
     {
+        /// <summary>
+        /// Creates an instance of a statically known reference type without
+        /// routing the generated read path through an object-returning factory.
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static T Create<T>() where T : class
+        {
+            if (typeof(T) == typeof(object))
+                return (T)(object)new object();
+
+            return (T)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(T));
+        }
+
+        // Compatibility overload for callers that only know the type at runtime.
         public static object Create(Type type)
         {
+            if (type == null)
+                throw new ArgumentNullException(nameof(type));
+
             if (type == typeof(object))
                 return new object();
 
