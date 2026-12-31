@@ -321,7 +321,8 @@ internal static class Program
         builder.AppendLine("## Measurement method");
         builder.AppendLine();
         builder.AppendLine($"- Every one of the three serializers, dataset and operation executes exactly {BenchmarkCase<int>.Iterations:N0} loop iterations in the warm-up phase and another {BenchmarkCase<int>.Iterations:N0} iterations in the hot phase.");
-        builder.AppendLine("- The warm-up phase includes first-use initialization and, for RuntimeSerializer, first-use Roslyn compilation. It is shown for visibility and is not the steady-state comparison.");
+        builder.AppendLine("- The warm-up phase includes first-use initialization for all three serializers; RuntimeSerializer additionally compiles its type plan with Roslyn. MessagePack's annotated formatters are generated at build time.");
+        builder.AppendLine("- The measured loops retain only the last output/value; exact round-trip validation runs after the timer stops, avoiding per-iteration checksum work.");
         builder.AppendLine("- The hot phase runs after the warm-up pass. Serialize and Deserialize are measured separately using the same prebuilt input value and each serializer's own encoded bytes.");
         builder.AppendLine("- Setup, correctness checks, explicit full garbage collections and report generation are outside measured intervals. Normal GC activity caused by the loop remains included.");
         builder.AppendLine("- The same datasets are tested by all three serializers. Serializer execution order rotates between datasets to reduce systematic order bias.");
