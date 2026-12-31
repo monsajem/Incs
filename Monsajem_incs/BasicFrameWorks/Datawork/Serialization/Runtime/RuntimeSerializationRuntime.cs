@@ -35,29 +35,43 @@ namespace Monsajem_Incs.Serialization.Runtime
     public sealed class RuntimeCompiledCodec
     {
         internal RuntimeCompiledCodec(
-            Delegate serialize,
-            Delegate deserialize,
+            Func<object, Action<Type>, byte[]> serialize,
+            Func<byte[], int, Action<Type>, RuntimeDeserializeResult> deserialize,
+            Delegate typedSerialize,
+            Delegate typedDeserialize,
             RuntimeWriteBody writeBody,
             RuntimeReadNew readNew,
             RuntimeReadValue readValue)
         {
             Serialize = serialize;
             Deserialize = deserialize;
+            TypedSerialize = typedSerialize;
+            TypedDeserialize = typedDeserialize;
             WriteBody = writeBody;
             ReadNew = readNew;
             ReadValue = readValue;
         }
 
         /// <summary>
-        /// A Func<T, Action<Type>, byte[]> closed over the exact root type.
-        /// Keeping it typed avoids boxing value-type roots.
+        /// Compatibility entry point. The RuntimeSerializer API uses the
+        /// strongly typed delegate below to avoid boxing value-type roots.
         /// </summary>
-        public Delegate Serialize { get; }
+        public Func<object, Action<Type>, byte[]> Serialize { get; }
 
         /// <summary>
-        /// A RuntimeDeserialize<T> closed over the exact root type.
+        /// Compatibility entry point for callers that need the resulting offset.
         /// </summary>
-        public Delegate Deserialize { get; }
+        public Func<byte[], int, Action<Type>, RuntimeDeserializeResult> Deserialize { get; }
+
+        /// <summary>
+        /// Typed Func<T, Action<Type>, byte[]> for the exact codec root type.
+        /// </summary>
+        public Delegate TypedSerialize { get; }
+
+        /// <summary>
+        /// Typed RuntimeDeserialize<T> for the exact codec root type.
+        /// </summary>
+        public Delegate TypedDeserialize { get; }
 
         public RuntimeWriteBody WriteBody { get; }
         public RuntimeReadNew ReadNew { get; }
