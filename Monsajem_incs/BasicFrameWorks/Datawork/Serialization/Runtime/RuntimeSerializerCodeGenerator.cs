@@ -990,7 +990,7 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                     code.Append("return ").Append(value).AppendLine(";");
                 }
-                else if (type.IsInterface || type.IsAbstract)
+                else if (type == typeof(object) || type.IsInterface || type.IsAbstract)
                 {
                     code.Append("return (").Append(typeName)
                         .Append(")global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReadDynamic(reader, typeof(")
