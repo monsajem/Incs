@@ -197,12 +197,12 @@ internal static class Program
             row.Amount = 5.25m;
         });
 
-        var inserted = table.GetItem(5).Value;
+        var inserted = table.GetItem(table.GetPosition(5)).Value;
         Assert(inserted.Name == "array-record" && inserted.Amount == 5.25m,
             "ArrayTable did not restore its serialized record.");
 
         table.Update(5, row => row.Name = "updated-array-record");
-        Assert(table.GetItem(5).Value.Name == "updated-array-record",
+        Assert(table.GetItem(table.GetPosition(5)).Value.Name == "updated-array-record",
             "ArrayTable did not restore the updated record.");
 
         table.Delete(5);
@@ -225,13 +225,13 @@ internal static class Program
             row.Amount = 17.25m;
         });
 
-        var inserted = table.GetItem(7).Value;
+        var inserted = table.GetItem(table.GetPosition(7)).Value;
         Assert(inserted.Name == "stream-record" && inserted.Amount == 17.25m,
             "StreamTable did not restore the inserted serialized record.");
         Assert(stream.Length > 0, "StreamTable did not write serialized bytes to its backing stream.");
 
         table.Update(7, row => row.Name = "updated-stream-record");
-        Assert(table.GetItem(7).Value.Name == "updated-stream-record",
+        Assert(table.GetItem(table.GetPosition(7)).Value.Name == "updated-stream-record",
             "StreamTable did not restore the updated record.");
     }
 
@@ -252,11 +252,11 @@ internal static class Program
             row.Amount = 11.5m;
         });
 
-        Assert(table.GetItem(11).Value.Name == "directory-record",
+        Assert(table.GetItem(table.GetPosition(11)).Value.Name == "directory-record",
             "DirectoryTable did not restore its serialized record.");
 
         table.Update(11, row => row.Name = "updated-directory-record");
-        Assert(table.GetItem(11).Value.Name == "updated-directory-record",
+        Assert(table.GetItem(table.GetPosition(11)).Value.Name == "updated-directory-record",
             "DirectoryTable did not restore the updated record.");
 
         table.Delete(11);
@@ -279,7 +279,7 @@ internal static class Program
                 row.Amount = 23.75m;
             });
 
-            Assert(table.GetItem(23).Value.Name == "key-value-record",
+            Assert(table.GetItem(table.GetPosition(23)).Value.Name == "key-value-record",
                 "KeyValue.DirBased.Table did not restore its serialized record.");
 
             table.Update(23, row => row.Name = "updated-key-value-record");
@@ -290,7 +290,7 @@ internal static class Program
             row => row.Id,
             IsUpdatAble: true);
 
-        var restored = reopened.GetItem(23).Value;
+        var restored = reopened.GetItem(reopened.GetPosition(23)).Value;
         Assert(restored.Name == "updated-key-value-record" && restored.Amount == 23.75m,
             "KeyValue.DirBased.Table did not reload its key index and serialized record.");
     }
@@ -315,7 +315,7 @@ internal static class Program
                 row.Amount = 31.25m;
             });
 
-            Assert(table.GetItem(31).Value.Name == "cdn-record",
+            Assert(table.GetItem(table.GetPosition(31)).Value.Name == "cdn-record",
                 "CDNTable did not restore its in-memory serialized record.");
 
             DataRegister.Register.Save();
@@ -399,7 +399,7 @@ internal static class Program
                 .ConfigureAwait(false);
 
             Assert(receiveSnapshot.Result, "TCP GetUpdate did not report the initial table changes.");
-            Assert(target.GetItem(1).Value.Name == "initial-network-row",
+            Assert(target.GetItem(target.GetPosition(1)).Value.Name == "initial-network-row",
                 "TCP database synchronization did not restore the initial row.");
 
             source.Update(1, row => row.Name = "updated-network-row");
@@ -410,7 +410,7 @@ internal static class Program
                 .ConfigureAwait(false);
 
             Assert(receiveUpdate.Result, "TCP GetUpdate did not report the row update.");
-            Assert(target.GetItem(1).Value.Name == "updated-network-row",
+            Assert(target.GetItem(target.GetPosition(1)).Value.Name == "updated-network-row",
                 "TCP database synchronization did not restore the updated row.");
         }
         finally
