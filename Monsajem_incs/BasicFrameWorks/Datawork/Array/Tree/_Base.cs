@@ -255,12 +255,19 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             if (Source == null)
                 return;
 
+            // Appending does not move any existing index.
+            if (Position == Length - 1)
+                return;
+
+            // The spare buffer is empty: every previous rebuild clears the
+            // old source entries while scanning them.
             var Target = _indexCacheBuffer;
-            System.Array.Clear(Target, 0, Target.Length);
 
             for (int i = 0; i < Source.Length; i++)
             {
                 var Entry = Source[i];
+                Source[i].Value = null;
+
                 if (Entry.Value == null)
                     continue;
 
@@ -275,10 +282,6 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
             _indexCache = Target;
             _indexCacheBuffer = Source;
-
-            // Release references held by the old table, including the old
-            // slot for an item shifted by the insertion.
-            System.Array.Clear(Source, 0, Source.Length);
         }
 
         private void ShiftSecondaryCacheAfterDelete(int Position)
@@ -287,12 +290,22 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             if (Source == null)
                 return;
 
+            // Deleting the last item needs only an exact-key removal.
+            if (Position == Length)
+            {
+                var LastSlot = Position & IndexCacheMask;
+                if (Source[LastSlot].Position == Position)
+                    Source[LastSlot].Value = null;
+                return;
+            }
+
             var Target = _indexCacheBuffer;
-            System.Array.Clear(Target, 0, Target.Length);
 
             for (int i = 0; i < Source.Length; i++)
             {
                 var Entry = Source[i];
+                Source[i].Value = null;
+
                 if (Entry.Value == null || Entry.Position == Position)
                     continue;
 
@@ -307,10 +320,6 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
             _indexCache = Target;
             _indexCacheBuffer = Source;
-
-            // In particular, do not retain the deleted Node in the spare
-            // buffer after the rehash.
-            System.Array.Clear(Source, 0, Source.Length);
         }
 
         public class Node
