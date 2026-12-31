@@ -22,7 +22,6 @@ namespace WebAssembly.Browser.MonsajemDomHelpers
     {
         public static Document Document;
         public static JSInProcessRuntime JsRuntime;
-        public static IJSUnmarshalledRuntime JsRuntime_unmarshal;
         private static Action OnPopState;
         private static Action[] MyHistorySates;
 

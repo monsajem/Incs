@@ -21,7 +21,7 @@ namespace WebAssembly.Browser.MonsajemDomHelpers
     {
         public static class JsInfo
         {
-            private static IJSUnmarshalledObjectReference JsInfo_obj;
+            private static IJSInProcessObjectReference JsInfo_obj;
 
 
             static JsInfo()
@@ -33,10 +33,10 @@ namespace WebAssembly.Browser.MonsajemDomHelpers
             {
                 if (JsInfo_obj != null)
                 {
-                    JsInfo_obj = JsRuntime.Invoke<IJSUnmarshalledObjectReference>("eval", "JsInfoValues");
+                    JsInfo_obj = JsRuntime.Invoke<IJSInProcessObjectReference>("eval", "JsInfoValues");
                     return;
                 }
-                JsInfo_obj = JsRuntime.Invoke<IJSUnmarshalledObjectReference>("eval", @"({
+                JsInfo_obj = JsRuntime.Invoke<IJSInProcessObjectReference>("eval", @"({
   GetValue_obj: function (obj,name) {
         return obj[name];
   },
@@ -279,7 +279,7 @@ namespace WebAssembly.Browser.MonsajemDomHelpers
                         ParamsFunc = ParamsFunc.Substring(0, ParamsFunc.Length - 1);
                         ParamsInput = ParamsInput + "," + ParamsFunc;
                     }
-                    var JsInfo_obj = JsRuntime.Invoke<IJSUnmarshalledObjectReference>("eval", @"({
+                    var JsInfo_obj = JsRuntime.Invoke<IJSInProcessObjectReference>("eval", @"({
   CreateNewObj: function (" + ParamsInput + @") {
         return new window[name](" + ParamsFunc + @");
   }

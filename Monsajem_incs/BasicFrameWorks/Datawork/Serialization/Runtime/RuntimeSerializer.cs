@@ -113,6 +113,12 @@ namespace Monsajem_Incs.Serialization.Runtime
         {
             return RuntimeSerializer.Deserialize<T>(data, TrustToType);
         }
+        public static T DeserializeRuntime<T>(
+    this byte[] data, T SampleData ,
+    Action<Type> TrustToType = null)
+        {
+            return RuntimeSerializer.Deserialize<T>(data, TrustToType);
+        }
 
         public static T DeserializeRuntime<T>(
             this byte[] data,
