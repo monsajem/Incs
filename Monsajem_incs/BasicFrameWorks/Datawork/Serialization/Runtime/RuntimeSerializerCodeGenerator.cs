@@ -256,6 +256,18 @@ namespace Monsajem_Incs.Serialization.Runtime
                        type == typeof(TimeSpan) || type == typeof(DateTimeOffset);
             }
 
+            // Only primitive arrays whose in-memory representation is identical
+            // to the serializer's scalar wire encoding can use a raw bulk copy.
+            // bool and compound scalars deliberately retain their validated codecs.
+            private static bool IsBulkArrayElement(Type type)
+            {
+                return type == typeof(sbyte) || type == typeof(short) ||
+                       type == typeof(ushort) || type == typeof(int) ||
+                       type == typeof(uint) || type == typeof(long) ||
+                       type == typeof(ulong) || type == typeof(char) ||
+                       type == typeof(float) || type == typeof(double);
+            }
+
             private static string GetTypeName(Type type)
             {
                 if (type.IsArray)
@@ -424,6 +436,25 @@ namespace Monsajem_Incs.Serialization.Runtime
                     if (elementType == typeof(byte))
                     {
                         code.Append("writer.WriteRawBytes(").Append(value).AppendLine(");");
+                    }
+                    else if (IsBulkArrayElement(elementType))
+                    {
+                        code.Append("if (").Append(value).AppendLine(".Length >= 32)");
+                        code.AppendLine("{");
+                        code.Append("writer.WriteUnmanagedArray(").Append(value).AppendLine(");");
+                        code.AppendLine("}");
+                        code.AppendLine("else");
+                        code.AppendLine("{");
+                        var index = NewInlineVariable("arrayIndex");
+                        var item = NewInlineVariable("arrayItem");
+                        code.Append("for (int ").Append(index).Append(" = 0; ").Append(index)
+                            .Append(" < ").Append(value).Append(".Length; ").Append(index).AppendLine("++)");
+                        code.AppendLine("{");
+                        code.Append("var ").Append(item).Append(" = ").Append(value).Append("[")
+                            .Append(index).AppendLine("];");
+                        EmitCoreWriteInline(code, elementType, item, inlineStack);
+                        code.AppendLine("}");
+                        code.AppendLine("}");
                     }
                     else
                     {
@@ -610,6 +641,10 @@ namespace Monsajem_Incs.Serialization.Runtime
                     if (elementType == typeof(byte))
                     {
                         code.Append("reader.ReadRawBytes(").Append(value).AppendLine(");");
+                    }
+                    else if (IsBulkArrayElement(elementType))
+                    {
+                        code.Append("reader.ReadUnmanagedArray(").Append(value).AppendLine(");");
                     }
                     else
                     {
@@ -1200,6 +1235,22 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("writer.WriteLength(value.Length);");
                     if (elementType == typeof(byte))
                         code.AppendLine("writer.WriteRawBytes(value);");
+                    else if (IsBulkArrayElement(elementType))
+                    {
+                        code.AppendLine("if (value.Length >= 32)");
+                        code.AppendLine("{");
+                        code.AppendLine("writer.WriteUnmanagedArray(value);");
+                        code.AppendLine("}");
+                        code.AppendLine("else");
+                        code.AppendLine("{");
+                        code.AppendLine("for (int i = 0; i < value.Length; i++)");
+                        code.AppendLine("{");
+                        var item = NewInlineVariable("arrayItem");
+                        code.Append("var ").Append(item).AppendLine(" = value[i];");
+                        EmitWriteInline(code, elementType, item, new HashSet<Type>());
+                        code.AppendLine("}");
+                        code.AppendLine("}");
+                    }
                     else
                     {
                         code.AppendLine("for (int i = 0; i < value.Length; i++)");
@@ -1268,6 +1319,8 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("reader.RegisterReference(referenceId, value);");
                     if (elementType == typeof(byte))
                         code.AppendLine("reader.ReadRawBytes(value);");
+                    else if (IsBulkArrayElement(elementType))
+                        code.AppendLine("reader.ReadUnmanagedArray(value);");
                     else
                     {
                         code.AppendLine("for (int i = 0; i < length; i++)");
