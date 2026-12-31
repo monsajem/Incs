@@ -11,8 +11,9 @@ namespace Monsajem_Incs.Serialization.Runtime
     public sealed class RuntimeWriter
     {
         private readonly ArrayBufferWriter<byte> _buffer = new ArrayBufferWriter<byte>();
-        private readonly Dictionary<object, int> _references =
-            new Dictionary<object, int>(ObjectReferenceComparer.Instance);
+        // Most scalar payloads contain no references. Allocate this table lazily
+        // so primitive and flat value-type operations do not pay for it.
+        private Dictionary<object, int> _references;
         private int _nextReferenceId;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -159,15 +160,17 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return false;
             }
 
-            if (_references.TryGetValue(value, out var existingId))
+            var references = _references;
+            if (references != null && references.TryGetValue(value, out var existingId))
             {
                 WriteByte(2);
                 WriteInt32(existingId);
                 return false;
             }
 
+            references ??= _references = new Dictionary<object, int>(ObjectReferenceComparer.Instance);
             var id = _nextReferenceId++;
-            _references.Add(value, id);
+            references.Add(value, id);
             WriteByte(1);
             WriteInt32(id);
             return true;
@@ -186,15 +189,17 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return false;
             }
 
-            if (_references.TryGetValue(value, out var existingId))
+            var references = _references;
+            if (references != null && references.TryGetValue(value, out var existingId))
             {
                 WriteByte(2);
                 WriteInt32(existingId);
                 return false;
             }
 
+            references ??= _references = new Dictionary<object, int>(ObjectReferenceComparer.Instance);
             var id = _nextReferenceId++;
-            _references.Add(value, id);
+            references.Add(value, id);
             WriteByte(3);
             WriteInt32(id);
             return true;
@@ -232,7 +237,8 @@ namespace Monsajem_Incs.Serialization.Runtime
     {
         private const int MaxCollectionLength = 100_000_000;
         private readonly byte[] _data;
-        private readonly Dictionary<int, object> _references = new Dictionary<int, object>();
+        // Value-only payloads do not need an object-reference table.
+        private Dictionary<int, object> _references;
 
         public RuntimeReader(byte[] data, int offset = 0)
         {
@@ -260,6 +266,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public byte ReadByte() => Take(1)[0];
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool ReadBoolean()
         {
             var value = ReadByte();
@@ -322,6 +329,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             return Encoding.UTF8.GetString(Take(length));
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public int ReadLength()
         {
             var length = ReadInt32();
@@ -330,6 +338,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             return length;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public byte[] ReadRawBytes(int length) => Take(length).ToArray();
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -358,15 +367,17 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (id < 0 || value == null)
                 throw new InvalidDataException("Invalid object-reference registration.");
 
-            if (_references.ContainsKey(id))
+            var references = _references ??= new Dictionary<int, object>();
+            if (references.ContainsKey(id))
                 throw new InvalidDataException("Duplicate object-reference identifier.");
 
-            _references.Add(id, value);
+            references.Add(id, value);
         }
 
         public object GetReference(int id)
         {
-            if (!_references.TryGetValue(id, out var value))
+            var references = _references;
+            if (references == null || !references.TryGetValue(id, out var value))
                 throw new InvalidDataException("Reference points to an unknown object.");
 
             return value;
