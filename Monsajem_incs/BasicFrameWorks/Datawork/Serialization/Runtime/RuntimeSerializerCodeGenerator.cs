@@ -806,7 +806,9 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                 code.AppendLine("public static T ReadNew(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, int referenceId, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
-                code.Append("return ReadNewTyped_").Append(root.Id).AppendLine("(reader, referenceId, trustToType);");
+                code.Append("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                    .Append(rootTypeName).Append(", T>(ReadNewTyped_").Append(root.Id)
+                    .AppendLine("(reader, referenceId, trustToType));");
                 code.AppendLine("}");
 
                 code.AppendLine("public static object ReadNewAdapter(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, int referenceId, global::System.Action<global::System.Type> trustToType)");
@@ -816,7 +818,9 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                 code.AppendLine("public static T ReadValue(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
-                code.Append("return ReadValueTyped_").Append(root.Id).AppendLine("(reader, trustToType);");
+                code.Append("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                    .Append(rootTypeName).Append(", T>(ReadValueTyped_").Append(root.Id)
+                    .AppendLine("(reader, trustToType));");
                 code.AppendLine("}");
 
                 code.AppendLine("public static object ReadValueAdapter(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, global::System.Action<global::System.Type> trustToType)");
@@ -993,7 +997,14 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("switch (token.Kind)");
                     code.AppendLine("{");
                     code.AppendLine("case 0: return default;");
-                    code.Append("case 1: return ReadNewTyped_").Append(plan.Id).AppendLine("(reader, token.Id, trustToType);");
+                    code.Append("case 1: return ");
+                    if (isRoot)
+                        code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                            .Append(typeName).Append(", T>(");
+                    code.Append("ReadNewTyped_").Append(plan.Id).Append("(reader, token.Id, trustToType)");
+                    if (isRoot)
+                        code.Append(")");
+                    code.AppendLine(";");
                     code.Append("case 2: return reader.GetReference<").Append(isRoot ? "T" : "string").AppendLine(">(token.Id);");
                     code.AppendLine("default: throw new global::System.IO.InvalidDataException(\"Invalid string reference marker.\");");
                     code.AppendLine("}");
@@ -1091,7 +1102,14 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("switch (token.Kind)");
                     code.AppendLine("{");
                     code.AppendLine("case 0: return default;");
-                    code.Append("case 1: return ReadNewTyped_").Append(plan.Id).AppendLine("(reader, token.Id, trustToType);");
+                    code.Append("case 1: return ");
+                    if (isRoot)
+                        code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                            .Append(typeName).Append(", T>(");
+                    code.Append("ReadNewTyped_").Append(plan.Id).Append("(reader, token.Id, trustToType)");
+                    if (isRoot)
+                        code.Append(")");
+                    code.AppendLine(";");
                     code.Append("case 2: return reader.GetReference<").Append(isRoot ? "T" : "object").AppendLine(">(token.Id);");
                     code.AppendLine("case 3:");
                     code.AppendLine("case 4:");
@@ -1117,7 +1135,14 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("switch (token.Kind)");
                     code.AppendLine("{");
                     code.AppendLine("case 0: return default;");
-                    code.Append("case 1: return ReadNewTyped_").Append(plan.Id).AppendLine("(reader, token.Id, trustToType);");
+                    code.Append("case 1: return ");
+                    if (isRoot)
+                        code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
+                            .Append(typeName).Append(", T>(");
+                    code.Append("ReadNewTyped_").Append(plan.Id).Append("(reader, token.Id, trustToType)");
+                    if (isRoot)
+                        code.Append(")");
+                    code.AppendLine(";");
                     code.Append("case 2: return reader.GetReference<").Append(isRoot ? "T" : typeName).AppendLine(">(token.Id);");
                     code.AppendLine("default: throw new global::System.IO.InvalidDataException(\"Invalid object marker.\");");
                     code.AppendLine("}");
