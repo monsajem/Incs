@@ -396,6 +396,7 @@ internal static class Program
             }
 
             result.operations.Add(CreateMetric("BinaryUpdate", insertCount, binaryUpdateSamples, binaryUpdateChecksum));
+            EnsureSortedEven(binaryMutation.Value, count, "Binary operation restoration");
 
             EnsureSameData(main.Value, baseline, "Final array validation");
 
@@ -413,6 +414,20 @@ internal static class Program
         for (var i = 0; i < expected.Length; i++)
             if (actual[i] != expected[i])
                 throw new InvalidOperationException(stage + " changed element at index " + i + ".");
+    }
+
+    private static void EnsureSortedEven(ArrayInterface actual, int expectedCount, string stage)
+    {
+        if (actual.Length != expectedCount)
+            throw new InvalidOperationException(stage + " changed the sorted collection length.");
+
+        var expectedValue = 0;
+        foreach (var value in actual)
+        {
+            if (value != expectedValue)
+                throw new InvalidOperationException(stage + " changed the sorted value at position " + (expectedValue / 2) + ".");
+            expectedValue += 2;
+        }
     }
 
     private static CreatedArray BuildMain(
