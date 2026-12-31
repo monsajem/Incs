@@ -65,10 +65,8 @@ namespace Monsajem_Incs.Serialization.Runtime
             EmitOwnerCast(il, field.DeclaringType);
             il.Emit(OpCodes.Ldarg_1);
 
-            if (field.FieldType.IsValueType)
-                il.Emit(OpCodes.Unbox_Any, field.FieldType);
-            else
-                il.Emit(OpCodes.Castclass, field.FieldType);
+            // The delegate argument already has the exact field type (checked above).
+            // Casting or unboxing it here would emit invalid IL for value-type fields.
 
             il.Emit(OpCodes.Stfld, field);
             il.Emit(OpCodes.Ret);

@@ -1,0 +1,45 @@
+name: Runtime serializer validation
+
+on:
+  push:
+    paths:
+      - "Monsajem_incs/BasicFrameWorks/Datawork/Serialization/Runtime/**"
+      - "Monsajem_incs/Monsajem_incs.csproj"
+      - "Tests/Datawork/Serialization/Runtime/**"
+      - ".github/workflows/runtime-serializer.yml"
+  pull_request:
+    paths:
+      - "Monsajem_incs/BasicFrameWorks/Datawork/Serialization/Runtime/**"
+      - "Monsajem_incs/Monsajem_incs.csproj"
+      - "Tests/Datawork/Serialization/Runtime/**"
+      - ".github/workflows/runtime-serializer.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-run:
+    name: Build and run runtime serializer regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore
+        run: dotnet restore Tests/Datawork/Serialization/Runtime/RuntimeSerialization.csproj
+
+      - name: Build
+        run: dotnet build Tests/Datawork/Serialization/Runtime/RuntimeSerialization.csproj --configuration Release --no-restore
+
+      - name: Run regression tests
+        run: dotnet run --project Tests/Datawork/Serialization/Runtime/RuntimeSerialization.csproj --configuration Release --no-build
