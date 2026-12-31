@@ -201,11 +201,11 @@ internal static class Program
         Assert(inserted.Name == "array-record" && inserted.Amount == 5.25m,
             "ArrayTable did not restore its serialized record.");
 
-        table.Update(5, row => row.Name = "updated-array-record");
+        table.Update(table.GetPosition(5), row => row.Name = "updated-array-record");
         Assert(table.GetItem(table.GetPosition(5)).Value.Name == "updated-array-record",
             "ArrayTable did not restore the updated record.");
 
-        table.Delete(5);
+        table.Delete(table.GetPosition(5));
         Assert(!table.IsExist(5), "ArrayTable did not delete the requested record.");
     }
 
@@ -230,7 +230,7 @@ internal static class Program
             "StreamTable did not restore the inserted serialized record.");
         Assert(stream.Length > 0, "StreamTable did not write serialized bytes to its backing stream.");
 
-        table.Update(7, row => row.Name = "updated-stream-record");
+        table.Update(table.GetPosition(7), row => row.Name = "updated-stream-record");
         Assert(table.GetItem(table.GetPosition(7)).Value.Name == "updated-stream-record",
             "StreamTable did not restore the updated record.");
     }
@@ -255,7 +255,7 @@ internal static class Program
         Assert(table.GetItem(table.GetPosition(11)).Value.Name == "directory-record",
             "DirectoryTable did not restore its serialized record.");
 
-        table.Update(11, row => row.Name = "updated-directory-record");
+        table.Update(table.GetPosition(11), row => row.Name = "updated-directory-record");
         Assert(table.GetItem(table.GetPosition(11)).Value.Name == "updated-directory-record",
             "DirectoryTable did not restore the updated record.");
 
@@ -282,7 +282,7 @@ internal static class Program
             Assert(table.GetItem(table.GetPosition(23)).Value.Name == "key-value-record",
                 "KeyValue.DirBased.Table did not restore its serialized record.");
 
-            table.Update(23, row => row.Name = "updated-key-value-record");
+            table.Update(table.GetPosition(23), row => row.Name = "updated-key-value-record");
         }
 
         using var reopened = new Monsajem_Incs.Database.KeyValue.DirBased.Table<DatabaseRow, int>(
@@ -402,7 +402,7 @@ internal static class Program
             Assert(target.GetItem(target.GetPosition(1)).Value.Name == "initial-network-row",
                 "TCP database synchronization did not restore the initial row.");
 
-            source.Update(1, row => row.Name = "updated-network-row");
+            source.Update(source.GetPosition(1), row => row.Name = "updated-network-row");
             var sendUpdate = client.SendUpdate(source);
             var receiveUpdate = server.GetUpdate(target);
             await Task.WhenAll(sendUpdate, receiveUpdate)
