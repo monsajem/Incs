@@ -74,6 +74,10 @@ jobs:
       - name: Build
         run: dotnet build Monsajem_incs/Monsajem_incs.csproj --configuration Release --no-restore
 
+      - name: Build manual serializer benchmark harness (does not run benchmark)
+        run: dotnet build Benchmarks/Serializer/RuntimeVsMessagePack/RuntimeVsMessagePack.csproj --configuration Release
+
+
       - name: Build database benchmark runner
         run: dotnet build Benchmarks/Datawork/DatabaseProviders/DatabaseProviders.csproj --configuration Release
 
