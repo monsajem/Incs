@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using MessagePack;
+using Monsajem_Incs.Serialization;
 using Monsajem_Incs.Serialization.Runtime;
 
 [MessagePackObject]
@@ -72,7 +73,7 @@ internal static class Program
             for (var index = 0; index < cases.Count; index++)
             {
                 Console.WriteLine($"[{index + 1}/{cases.Count}] {cases[index].Name}");
-                cases[index].Run(results, runtimeFirst: index % 2 == 0);
+                cases[index].Run(results, orderSeed: index);
             }
 
             metadata.CompletedUtc = DateTimeOffset.UtcNow;
@@ -147,6 +148,8 @@ internal static class Program
             new BenchmarkCase<int>(
                 "Int32",
                 123456789,
+                value => value.Serialize(),
+                bytes => bytes.Deserialize<int>(),
                 value => RuntimeSerializer.Serialize(value),
                 bytes => RuntimeSerializer.Deserialize<int>(bytes),
                 value => MessagePackSerializer.Serialize(value),
@@ -157,6 +160,8 @@ internal static class Program
             new BenchmarkCase<string>(
                 "UTF-8 string (repeated Unicode text)",
                 text,
+                value => value.Serialize(),
+                bytes => bytes.Deserialize<string>(),
                 value => RuntimeSerializer.Serialize(value),
                 bytes => RuntimeSerializer.Deserialize<string>(bytes),
                 value => MessagePackSerializer.Serialize(value),
@@ -167,6 +172,8 @@ internal static class Program
             new BenchmarkCase<NumericSample>(
                 "Numeric struct (4 fields)",
                 numeric,
+                value => value.Serialize(),
+                bytes => bytes.Deserialize<NumericSample>(),
                 value => RuntimeSerializer.Serialize(value),
                 bytes => RuntimeSerializer.Deserialize<NumericSample>(bytes),
                 value => MessagePackSerializer.Serialize(value),
@@ -178,6 +185,8 @@ internal static class Program
             new BenchmarkCase<int[]>(
                 "Int32 array (32 items)",
                 intArray,
+                value => value.Serialize(),
+                bytes => bytes.Deserialize<int[]>(),
                 value => RuntimeSerializer.Serialize(value),
                 bytes => RuntimeSerializer.Deserialize<int[]>(bytes),
                 value => MessagePackSerializer.Serialize(value),
@@ -188,6 +197,8 @@ internal static class Program
             new BenchmarkCase<List<int>>(
                 "List<Int32> (32 items)",
                 intList,
+                value => value.Serialize(),
+                bytes => bytes.Deserialize<List<int>>(),
                 value => RuntimeSerializer.Serialize(value),
                 bytes => RuntimeSerializer.Deserialize<List<int>>(bytes),
                 value => MessagePackSerializer.Serialize(value),
@@ -198,6 +209,8 @@ internal static class Program
             new BenchmarkCase<ComplexSample>(
                 "Nested object graph",
                 complex,
+                value => value.Serialize(),
+                bytes => bytes.Deserialize<ComplexSample>(),
                 value => RuntimeSerializer.Serialize(value),
                 bytes => RuntimeSerializer.Deserialize<ComplexSample>(bytes),
                 value => MessagePackSerializer.Serialize(value),
@@ -274,14 +287,20 @@ internal static class Program
         builder.AppendLine();
         builder.AppendLine("The comparison below uses only the second (hot) phase. Lower ns/op is faster.");
         builder.AppendLine();
-        builder.AppendLine("| Dataset | Operation | RuntimeSerializer (ns/op) | MessagePack (ns/op) | Faster | Difference |");
-        builder.AppendLine("|---|---|---:|---:|---|---:|");
+        builder.AppendLine("| Dataset | Operation | Legacy (ns/op) | RuntimeSerializer (ns/op) | MessagePack (ns/op) | Fastest | vs next |");
+        builder.AppendLine("|---|---|---:|---:|---:|---|---:|");
 
         var datasets = rows.Select(row => row.Dataset).Distinct().ToArray();
         foreach (var dataset in datasets)
         {
             foreach (var operation in new[] { "Serialize", "Deserialize" })
             {
+                var legacy = rows.Single(row =>
+                    row.Dataset == dataset &&
+                    row.Serializer == "Legacy Serializer" &&
+                    row.Phase == "Hot" &&
+                    row.Operation == operation);
+
                 var runtime = rows.Single(row =>
                     row.Dataset == dataset &&
                     row.Serializer == "RuntimeSerializer" &&
@@ -294,27 +313,30 @@ internal static class Program
                     row.Phase == "Hot" &&
                     row.Operation == operation);
 
-                var faster = runtime.NanosecondsPerOperation <= messagePack.NanosecondsPerOperation
-                    ? "RuntimeSerializer"
-                    : "MessagePack";
-                var best = Math.Min(runtime.NanosecondsPerOperation, messagePack.NanosecondsPerOperation);
-                var worst = Math.Max(runtime.NanosecondsPerOperation, messagePack.NanosecondsPerOperation);
-                var ratio = best <= 0 ? 0 : worst / best;
+                var timings = new[]
+                {
+                    (Name: "Legacy Serializer", Ns: legacy.NanosecondsPerOperation),
+                    (Name: "RuntimeSerializer", Ns: runtime.NanosecondsPerOperation),
+                    (Name: "MessagePack", Ns: messagePack.NanosecondsPerOperation)
+                }.OrderBy(item => item.Ns).ToArray();
+
+                var ratio = timings[0].Ns <= 0 ? 0 : timings[1].Ns / timings[0].Ns;
 
                 builder.AppendLine(
-                    $"| {EscapeTable(dataset)} | {operation} | {runtime.NanosecondsPerOperation:N2} | " +
-                    $"{messagePack.NanosecondsPerOperation:N2} | {faster} | {ratio:N2}x |");
+                    $"| {EscapeTable(dataset)} | {operation} | {legacy.NanosecondsPerOperation:N2} | " +
+                    $"{runtime.NanosecondsPerOperation:N2} | {messagePack.NanosecondsPerOperation:N2} | " +
+                    $"{timings[0].Name} | {ratio:N2}x |");
             }
         }
 
         builder.AppendLine();
         builder.AppendLine("## Measurement method");
         builder.AppendLine();
-        builder.AppendLine($"- Every serializer, dataset and operation executes exactly {BenchmarkCase<int>.Iterations:N0} loop iterations in the warm-up phase and another {BenchmarkCase<int>.Iterations:N0} iterations in the hot phase.");
+        builder.AppendLine($"- Every one of the three serializers, dataset and operation executes exactly {BenchmarkCase<int>.Iterations:N0} loop iterations in the warm-up phase and another {BenchmarkCase<int>.Iterations:N0} iterations in the hot phase.");
         builder.AppendLine("- The warm-up phase includes first-use initialization and, for RuntimeSerializer, first-use Roslyn compilation. It is shown for visibility and is not the steady-state comparison.");
         builder.AppendLine("- The hot phase runs after the warm-up pass. Serialize and Deserialize are measured separately using the same prebuilt input value and each serializer's own encoded bytes.");
         builder.AppendLine("- Setup, correctness checks, explicit full garbage collections and report generation are outside measured intervals. Normal GC activity caused by the loop remains included.");
-        builder.AppendLine("- The same datasets are tested by both serializers. Serializer execution order alternates between datasets to reduce systematic order bias.");
+        builder.AppendLine("- The same datasets are tested by all three serializers. Serializer execution order rotates between datasets to reduce systematic order bias.");
         builder.AppendLine("- Payload sizes are reported separately because the two serializers use different wire formats.");
         builder.AppendLine("- This is a single fixed-iteration run, not a statistical BenchmarkDotNet study. Repeat manual runs on the same machine before drawing small-difference conclusions.");
         builder.AppendLine();
@@ -357,7 +379,7 @@ internal static class Program
 internal interface IBenchmarkCase
 {
     string Name { get; }
-    void Run(List<Measurement> output, bool runtimeFirst);
+    void Run(List<Measurement> output, int orderSeed);
 }
 
 internal sealed class BenchmarkCase<T> : IBenchmarkCase
@@ -365,6 +387,8 @@ internal sealed class BenchmarkCase<T> : IBenchmarkCase
     public const int Iterations = 1_000_000;
 
     private readonly T _value;
+    private readonly Func<T, byte[]> _legacySerialize;
+    private readonly Func<byte[], T> _legacyDeserialize;
     private readonly Func<T, byte[]> _runtimeSerialize;
     private readonly Func<byte[], T> _runtimeDeserialize;
     private readonly Func<T, byte[]> _messagePackSerialize;
@@ -375,6 +399,8 @@ internal sealed class BenchmarkCase<T> : IBenchmarkCase
     public BenchmarkCase(
         string name,
         T value,
+        Func<T, byte[]> legacySerialize,
+        Func<byte[], T> legacyDeserialize,
         Func<T, byte[]> runtimeSerialize,
         Func<byte[], T> runtimeDeserialize,
         Func<T, byte[]> messagePackSerialize,
@@ -384,6 +410,8 @@ internal sealed class BenchmarkCase<T> : IBenchmarkCase
     {
         Name = name;
         _value = value;
+        _legacySerialize = legacySerialize;
+        _legacyDeserialize = legacyDeserialize;
         _runtimeSerialize = runtimeSerialize;
         _runtimeDeserialize = runtimeDeserialize;
         _messagePackSerialize = messagePackSerialize;
@@ -394,23 +422,29 @@ internal sealed class BenchmarkCase<T> : IBenchmarkCase
 
     public string Name { get; }
 
-    public void Run(List<Measurement> output, bool runtimeFirst)
+    public void Run(List<Measurement> output, int orderSeed)
     {
-        var runtime = new CodecAdapter<T>(
-            "RuntimeSerializer", _value, _runtimeSerialize, _runtimeDeserialize, _checksum, _equivalent);
-        var messagePack = new CodecAdapter<T>(
-            "MessagePack", _value, _messagePackSerialize, _messagePackDeserialize, _checksum, _equivalent);
+        var adapters = new[]
+        {
+            new CodecAdapter<T>(
+                "Legacy Serializer", _value, _legacySerialize, _legacyDeserialize, _checksum, _equivalent),
+            new CodecAdapter<T>(
+                "RuntimeSerializer", _value, _runtimeSerialize, _runtimeDeserialize, _checksum, _equivalent),
+            new CodecAdapter<T>(
+                "MessagePack", _value, _messagePackSerialize, _messagePackDeserialize, _checksum, _equivalent)
+        };
 
-        var first = runtimeFirst ? runtime : messagePack;
-        var second = runtimeFirst ? messagePack : runtime;
+        var warmupOrder = Enumerable.Range(0, adapters.Length)
+            .Select(index => adapters[(index + orderSeed) % adapters.Length])
+            .ToArray();
 
-        first.RunWarmup(output, Name);
-        second.RunWarmup(output, Name);
+        foreach (var adapter in warmupOrder)
+            adapter.RunWarmup(output, Name);
 
-        // Reverse the order for the measured pass. The order also alternates
-        // between datasets, reducing consistent first/second position bias.
-        second.RunHot(output, Name);
-        first.RunHot(output, Name);
+        // Reverse the order for the measured pass. The starting adapter rotates
+        // between datasets, reducing consistent first/last position bias.
+        foreach (var adapter in warmupOrder.Reverse())
+            adapter.RunHot(output, Name);
     }
 }
 
