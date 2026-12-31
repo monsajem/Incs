@@ -158,6 +158,7 @@ internal static class Program
                 return main.Value[updateIndexes[updateIndexes.Length - 1]];
             }));
 
+            var baseline = main.Value.ToArray();
             var insertPositions = new int[insertCount];
             var insertValues = new int[insertCount];
             var currentLength = count;
@@ -186,14 +187,12 @@ internal static class Program
                 deleteTimer.Stop();
                 deleteInsertedSamples[sample] = deleteTimer.Elapsed.TotalMilliseconds;
 
-                if (main.Value.Length != count)
-                    throw new InvalidOperationException("Random insert/delete did not restore the original length.");
+                EnsureSameData(main.Value, baseline, "Random insert/delete");
             }
 
             result.operations.Add(CreateMetric("RandomInsert", insertCount, insertSamples, insertChecksum));
             result.operations.Add(CreateMetric("RandomDeleteInsertedItems", insertCount, deleteInsertedSamples, main.Value.Length));
 
-            var baseline = main.Value.ToArray();
             var selectedOriginalPositions = new int[insertCount];
             var deletePositions = new int[insertCount];
             var deleteValues = new int[insertCount];
@@ -231,8 +230,7 @@ internal static class Program
                 for (var i = insertCount - 1; i >= 0; i--)
                     main.Value.Insert(deleteValues[i], deletePositions[i]);
 
-                if (main.Value.Length != count)
-                    throw new InvalidOperationException("Random deletion restoration did not restore the original length.");
+                EnsureSameData(main.Value, baseline, "Random deletion restoration");
             }
 
             result.operations.Add(CreateMetric("RandomDelete", insertCount, deleteSamples, deleteChecksum));
@@ -322,6 +320,11 @@ internal static class Program
             if (expectedHit.Index != count / 2 || expectedMiss.Index >= 0)
                 throw new InvalidOperationException("BinarySearch correctness check failed.");
 
+            _ = binaryMutation.Value.BinaryInsert(binaryValues[0]);
+            _ = binaryMutation.Value.BinaryDelete(binaryValues[0]);
+            _ = binaryMutation.Value.BinaryUpdate(binaryOldValues[0], binaryValues[0]);
+            _ = binaryMutation.Value.BinaryUpdate(binaryValues[0], binaryOldValues[0]);
+
             var binaryInsertSamples = new double[SampleCount];
             var binaryDeleteSamples = new double[SampleCount];
             long binaryInsertChecksum = 0;
@@ -394,16 +397,22 @@ internal static class Program
 
             result.operations.Add(CreateMetric("BinaryUpdate", insertCount, binaryUpdateSamples, binaryUpdateChecksum));
 
-            if (main.Value.Length != count ||
-                main.Value[0] != baseline[0] ||
-                main.Value[count / 2] != baseline[count / 2] ||
-                main.Value[count - 1] != baseline[count - 1])
-                throw new InvalidOperationException("The benchmark changed the array data unexpectedly.");
+            EnsureSameData(main.Value, baseline, "Final array validation");
 
             result.checksum = result.operations.Aggregate(0L, (value, metric) => value ^ metric.checksum);
         }
 
         return result;
+    }
+
+    private static void EnsureSameData(ArrayInterface actual, int[] expected, string stage)
+    {
+        if (actual.Length != expected.Length)
+            throw new InvalidOperationException(stage + " changed the collection length.");
+
+        for (var i = 0; i < expected.Length; i++)
+            if (actual[i] != expected[i])
+                throw new InvalidOperationException(stage + " changed element at index " + i + ".");
     }
 
     private static CreatedArray BuildMain(
