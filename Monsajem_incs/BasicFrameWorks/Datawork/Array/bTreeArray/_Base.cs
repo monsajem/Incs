@@ -267,6 +267,22 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             base.Insert(From, Values);
         }
 
+        public override void Insert(int From, ValueType[] Values)
+        {
+            if (Values == null)
+                throw new ArgumentNullException(nameof(Values));
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+
+            if (From == 0 && Length == 0)
+            {
+                BuildFromArray(Values, 0, Values.Length);
+                return;
+            }
+
+            base.Insert(From, Values);
+        }
+
         public override void Insert(int From, ValueType[] Values, int Values_From, int ValuesLen)
         {
             if (Values == null)
@@ -288,6 +304,37 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             }
 
             base.Insert(From, Values, Values_From, ValuesLen);
+        }
+
+        public override void Insert(
+            int From,
+            Base.IArray<ValueType> SourceArray,
+            int SourceIndex,
+            int Count)
+        {
+            if (SourceArray == null)
+                throw new ArgumentNullException(nameof(SourceArray));
+            if (Count < 0)
+                throw new ArgumentOutOfRangeException(nameof(Count));
+            if (From < 0 || From > Length)
+                throw new ArgumentOutOfRangeException(nameof(From));
+            if (SourceIndex < 0 || SourceIndex > SourceArray.Length ||
+                Count > SourceArray.Length - SourceIndex)
+                throw new ArgumentOutOfRangeException(nameof(SourceIndex));
+            if (Count == 0)
+                return;
+
+            // Materializing a new/empty B+ tree from a range is best done as a
+            // bulk build; this also snapshots self-insertion safely.
+            if (From == 0 && Length == 0)
+            {
+                var Snapshot = new ValueType[Count];
+                SourceArray.CopyTo(SourceIndex, Snapshot, 0, Count);
+                BuildFromArray(Snapshot, 0, Snapshot.Length);
+                return;
+            }
+
+            base.Insert(From, SourceArray, SourceIndex, Count);
         }
 
         public override void DeleteByPosition(int Position)
@@ -336,8 +383,6 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
             while (Current is Branch Branch)
             {
-                Node Selected = null;
-
                 var Low = 0;
                 var High = Branch.Children.Count;
                 while (Low < High)
