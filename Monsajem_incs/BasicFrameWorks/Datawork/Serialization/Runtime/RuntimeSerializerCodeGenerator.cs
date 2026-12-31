@@ -326,6 +326,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 var type = plan.Type;
                 var typeName = GetTypeName(type);
 
+                code.AppendLine("// Core_SR writes the declared type payload only; the caller owns the root markers.");
                 code.AppendLine("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
                 code.Append("public static void Core_SR(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, ")
                     .Append(typeName)
@@ -337,6 +338,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                     EmitCoreWriteBody(code, plan, "value", new HashSet<Type>());
                 code.AppendLine("}");
 
+                code.AppendLine("// Core_DR reads the declared type payload into an existing reference instance.");
                 code.AppendLine("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
                 code.Append("public static void Core_DR(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, ref ")
                     .Append(typeName)
