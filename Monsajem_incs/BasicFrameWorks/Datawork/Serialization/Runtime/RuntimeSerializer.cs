@@ -41,6 +41,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new NotSupportedException(
                     "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
+            writer.ResetReferences();
             Cache<T>.Serialize(writer, value, TrustToType);
         }
 
