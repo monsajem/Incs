@@ -40,6 +40,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             Func<object, Action<Type>, byte[]> serialize,
             Func<byte[], int, Action<Type>, RuntimeDeserializeResult> deserialize,
             Delegate typedSerialize,
+            Delegate typedSerializeToWriter,
             Delegate typedDeserialize,
             RuntimeWriteBody writeBody,
             RuntimeReadNew readNew,
@@ -48,6 +49,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             Serialize = serialize;
             Deserialize = deserialize;
             TypedSerialize = typedSerialize;
+            TypedSerializeToWriter = typedSerializeToWriter;
             TypedDeserialize = typedDeserialize;
             WriteBody = writeBody;
             ReadNew = readNew;
@@ -67,10 +69,16 @@ namespace Monsajem_Incs.Serialization.Runtime
         public Func<byte[], int, Action<Type>, RuntimeDeserializeResult> Deserialize { get; }
 
         /// <summary>
+        /// Compatibility typed serializer Func<T, Action<Type>, byte[]>.
+        /// Use TypedSerializeToWriter on hot paths to reuse a caller-owned writer.
+        /// </summary>
+        public Delegate TypedSerialize { get; }
+
+        /// <summary>
         /// Typed RuntimeSerialize<T> that writes into the caller-provided writer.
         /// It does not allocate a writer or produce a byte[].
         /// </summary>
-        public Delegate TypedSerialize { get; }
+        public Delegate TypedSerializeToWriter { get; }
 
         /// <summary>
         /// Typed RuntimeDeserialize<T> for the exact codec root type.
