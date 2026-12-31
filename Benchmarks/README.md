@@ -10,7 +10,7 @@ This directory contains executable performance experiments for selected data str
 - DatabaseProviders: manual, sequential performance measurements for ArrayTable, DirectoryTable, KeyValue.DirBased.Table, StreamTable, and CDNTable.
 - Serializer: comparison sample using BenchmarkDotNet and several external serializers.
 
-## RuntimeSerializer vs MessagePack benchmark
+## Legacy + RuntimeSerializer vs MessagePack benchmark
 
 The three-way fixed-iteration comparison of the legacy serializer, RuntimeSerializer,
 and MessagePack is in [Serializer/RuntimeVsMessagePack](Serializer/RuntimeVsMessagePack/README.md).
