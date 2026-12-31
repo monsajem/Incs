@@ -1,8 +1,8 @@
-# RuntimeSerializer vs MessagePack fixed-iteration benchmark
+# Legacy + RuntimeSerializer vs MessagePack fixed-iteration benchmark
 
-This project compares the repository's runtime-compiled `RuntimeSerializer` with
-MessagePack for C# using the same input datasets and the same fixed iteration
-count.
+This project compares all three implementations with the same input datasets and
+fixed iteration count: the legacy `Monsajem_Incs.Serialization` serializer, the
+runtime-compiled `RuntimeSerializer`, and MessagePack for C#.
 
 ## Run manually
 
@@ -15,7 +15,7 @@ pull requests, tags, or a schedule. After the workflow file is merged into the
 repository's default branch, start it from:
 
 1. Open the repository's **Actions** tab.
-2. Select **RuntimeSerializer vs MessagePack benchmark**.
+2. Select **Legacy + RuntimeSerializer vs MessagePack benchmark**.
 3. Choose **Run workflow**.
 
 The workflow builds the benchmark executable and then runs the loops. The build
@@ -30,7 +30,7 @@ dotnet run --project Benchmarks/Serializer/RuntimeVsMessagePack/RuntimeVsMessage
 
 ## Measurement phases
 
-Every serializer, dataset, and operation executes exactly **1,000,000 calls**
+Every one of the three serializers, dataset, and operation executes exactly **1,000,000 calls**
 in each phase:
 
 1. **Warm-up:** the first 1,000,000 serializations and the first 1,000,000
@@ -61,7 +61,7 @@ results are observed rather than discarded.
 - `ComplexSample`: nested class graph with string, decimal, DateTime, Guid,
   child object, list, and byte array.
 
-Both libraries receive equivalent input values. Each serializer deserializes
+All three libraries receive equivalent input values. Each serializer deserializes
 its own bytes; the formats are not mixed. Round-trip contents are checked after
 both phases. MessagePack uses integer `[Key]` members for compact array-shaped
 objects, and the MessagePack package version is pinned in the project file.
