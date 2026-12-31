@@ -393,7 +393,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public T GetReference<T>(int id)
+        public T GetReference<T>(int id) where T : class
         {
             var references = _references;
             if (references == null || !references.TryGetValue(id, out var value))
