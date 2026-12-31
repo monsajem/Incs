@@ -392,14 +392,20 @@ namespace Monsajem_Incs.Serialization.Runtime
             references.Add(id, value);
         }
 
-        public object GetReference(int id)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public T GetReference<T>(int id)
         {
             var references = _references;
             if (references == null || !references.TryGetValue(id, out var value))
                 throw new InvalidDataException("Reference points to an unknown object.");
 
-            return value;
+            if (value is T typedValue)
+                return typedValue;
+
+            throw new InvalidDataException("Referenced object is not assignable to the declared field type.");
         }
+
+        public object GetReference(int id) => GetReference<object>(id);
 
         public void EnsureFullyConsumed()
         {
