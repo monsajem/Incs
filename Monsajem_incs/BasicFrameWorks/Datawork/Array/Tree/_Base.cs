@@ -115,8 +115,15 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
 
             for (int i = 0; i < ItemsForDebug.Length; i++)
             {
-                var Current = GetItem(i, out var Before, out var Next);
                 var ItemValue = ItemsForDebug[i];
+
+                // When enabled, exercise both cache levels through the public
+                // indexer after every structural mutation in Debug builds.
+                if (_cacheEnabled &&
+                    Comparer.Compare(this[i], ItemValue) != 0)
+                    throw new Exception("Cached Item is not correct!");
+
+                var Current = GetItem(i, out var Before, out var Next);
                 if (Current == null || Comparer.Compare(Current.Value, ItemValue) != 0)
                     throw new Exception("Some Item lost!");
 
