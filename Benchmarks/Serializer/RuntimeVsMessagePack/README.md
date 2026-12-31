@@ -34,10 +34,11 @@ Every one of the three serializers, dataset, and operation executes exactly **1,
 in each phase:
 
 1. **Warm-up:** the first 1,000,000 serializations and the first 1,000,000
-   deserializations. For RuntimeSerializer, the first serializer call includes
-   type-plan generation and Roslyn compilation. MessagePack's annotated
-   formatters are generated during the project build; its first-use runtime
-   initialization is included in this phase.
+   deserializations. This phase includes first-use initialization of all three
+   serializers. The first RuntimeSerializer call also includes type-plan
+   generation and Roslyn compilation. MessagePack's annotated formatters are
+   generated during the project build; its first-use runtime initialization is
+   included in this phase.
 2. **Hot:** a separate 1,000,000-call serialization loop followed by a separate
    1,000,000-call deserialization loop, after the warm-up phase has completed.
 
@@ -90,6 +91,7 @@ before drawing conclusions from small differences. The warm-up duration is
 not a steady-state throughput result and should not be compared as if it were
 one.
 
+The legacy and Runtime serializers use the same Monsajem library project reference.
 The MessagePack dependency is pinned to version 4.1.2 so future package updates
 do not silently change the comparison. Update the version deliberately when
 rerunning a comparison against a newer release.
