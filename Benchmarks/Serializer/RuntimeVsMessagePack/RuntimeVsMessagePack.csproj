@@ -10,6 +10,6 @@
     <PackageReference Include="MessagePack" Version="4.1.2" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../Monsajem_incs/Monsajem_incs.csproj" />
+    <ProjectReference Include="../../../Monsajem_incs/Monsajem_incs.csproj" AdditionalProperties="Optimize=true" />
   </ItemGroup>
 </Project>
