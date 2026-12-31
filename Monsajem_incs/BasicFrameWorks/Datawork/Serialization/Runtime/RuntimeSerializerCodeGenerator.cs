@@ -849,7 +849,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.Append("writer.WriteBoolean(").Append(value).AppendLine(".HasValue);");
                     code.Append("if (").Append(value).AppendLine(".HasValue)");
                     code.AppendLine("{");
-                    EmitWriteInline(code, nullableType, value + ".Value", inlineStack);
+                    var inner = NewInlineVariable("nullableValue");
+                    code.Append("var ").Append(inner).Append(" = ").Append(value).AppendLine(".Value;");
+                    EmitWriteInline(code, nullableType, inner, inlineStack);
                     code.AppendLine("}");
                     return;
                 }
