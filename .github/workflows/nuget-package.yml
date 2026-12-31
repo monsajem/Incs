@@ -33,10 +33,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup .NET
+      - name: Setup .NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 11.0.x
 
       - name: Run Serializer, Database providers and TCP integration tests (Debug)
         run: dotnet run --project Tests/Datawork/Serialization/DatabaseNetwork/DatabaseNetwork.csproj --configuration Debug
@@ -63,10 +63,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup .NET
+      - name: Setup .NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 11.0.x
 
       - name: Restore
         run: dotnet restore Monsajem_incs/Monsajem_incs.csproj
@@ -94,6 +94,7 @@ jobs:
 
       - name: Run RuntimeSerializer tests (Release)
         run: dotnet run --project Tests/Datawork/Serialization/Runtime/RuntimeSerialization.csproj --configuration Release
+
       - name: Run KeyValueDB regression tests (Release)
         run: dotnet run --project Tests/Datawork/KeyValueDBRegression/KeyValueDBRegression.csproj --configuration Release
 
