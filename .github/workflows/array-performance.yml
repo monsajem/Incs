@@ -67,12 +67,14 @@ jobs:
           $implementationIds = @(
             "dynamic-size",
             "fixed-size",
+            "multiplier-size",
             "hyper-array",
             "array-huge",
             "tree-based",
+            "b-tree-based",
             "dynamic-adapter"
           )
-          $recordCounts = @(1000, 10000, 100000, 1000000)
+          $recordCounts = @(100, 1000, 10000, 100000, 1000000)
           $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\ArrayPerformance\bin\Release\net11.0\ArrayPerformance.dll"
           $resultsDir = Join-Path $env:GITHUB_WORKSPACE "array-benchmark-results"
           New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
@@ -93,8 +95,8 @@ jobs:
 
               Write-Host ""
               Write-Host "[$testNumber/$totalTests] $implementation | $count items"
-              Write-Host "Append, read, enumeration, update, insertion, deletion, copy, pointer-view and binary-search workloads."
-              Write-Host "Each workload uses three measured samples; this implementation/count runs in an isolated process."
+              Write-Host "Append, random/sequential reads, update, insert/delete, copy, Browse, Count, FromTo, pointer views, IQueryable and binary search/update workloads."
+              Write-Host "Each workload uses three measured samples after warm-up; the full array content is checked after structural tests."
 
               $arguments = '"{0}" --implementation {1} --count {2} --output "{3}"' -f $dll, $implementation, $count, $output
               $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
@@ -138,6 +140,7 @@ jobs:
         env:
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           python Benchmarks/Datawork/ArrayPerformance/generate_report.py array-benchmark-results Benchmarks/Results/ArrayPerformance/latest.md Benchmarks/Results/ArrayPerformance/latest.csv

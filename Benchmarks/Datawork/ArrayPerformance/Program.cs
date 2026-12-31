@@ -107,13 +107,39 @@ internal static class Program
             for (var i = 0; i < searchTargets.Length; i++)
                 searchTargets[i] = random.Next(0, checked(count * 2));
 
-            long readChecksum = 0;
+            using var binaryMutation = CreateArray(implementationId, checked(count + insertCount + 32));
+            for (var i = 0; i < count; i++)
+                binaryMutation.Value.Insert(i * 2);
+
+            var binaryValues = new int[insertCount];
+            var selectedBinaryValues = new HashSet<int>();
+            for (var i = 0; i < insertCount; i++)
+            {
+                int value;
+                do
+                {
+                    value = checked(random.Next(count) * 2 + 1);
+                } while (!selectedBinaryValues.Add(value));
+                binaryValues[i] = value;
+            }
+
+            var binaryOldValues = new int[insertCount];
+            var selectedBinaryOldValues = new HashSet<int>();
+            for (var i = 0; i < insertCount; i++)
+            {
+                int value;
+                do
+                {
+                    value = checked(random.Next(count) * 2);
+                } while (!selectedBinaryOldValues.Add(value));
+                binaryOldValues[i] = value;
+            }
+
             result.operations.Add(Measure("RandomIndexRead", readCount, () =>
             {
                 long sum = 0;
                 for (var i = 0; i < readIndexes.Length; i++)
                     sum += main.Value[readIndexes[i]];
-                readChecksum ^= sum;
                 return sum;
             }));
 
@@ -132,6 +158,7 @@ internal static class Program
                 return main.Value[updateIndexes[updateIndexes.Length - 1]];
             }));
 
+            var baseline = main.Value.ToArray();
             var insertPositions = new int[insertCount];
             var insertValues = new int[insertCount];
             var currentLength = count;
@@ -160,14 +187,12 @@ internal static class Program
                 deleteTimer.Stop();
                 deleteInsertedSamples[sample] = deleteTimer.Elapsed.TotalMilliseconds;
 
-                if (main.Value.Length != count)
-                    throw new InvalidOperationException("Random insert/delete did not restore the original length.");
+                EnsureSameData(main.Value, baseline, "Random insert/delete");
             }
 
             result.operations.Add(CreateMetric("RandomInsert", insertCount, insertSamples, insertChecksum));
             result.operations.Add(CreateMetric("RandomDeleteInsertedItems", insertCount, deleteInsertedSamples, main.Value.Length));
 
-            var baseline = main.Value.ToArray();
             var selectedOriginalPositions = new int[insertCount];
             var deletePositions = new int[insertCount];
             var deleteValues = new int[insertCount];
@@ -205,24 +230,67 @@ internal static class Program
                 for (var i = insertCount - 1; i >= 0; i--)
                     main.Value.Insert(deleteValues[i], deletePositions[i]);
 
-                if (main.Value.Length != count)
-                    throw new InvalidOperationException("Random deletion restoration did not restore the original length.");
+                EnsureSameData(main.Value, baseline, "Random deletion restoration");
             }
 
             result.operations.Add(CreateMetric("RandomDelete", insertCount, deleteSamples, deleteChecksum));
 
-            long copyChecksum = 0;
             result.operations.Add(Measure("ToArrayCopy", count, () =>
             {
                 var copy = main.Value.ToArray();
                 if (copy.Length != count)
                     throw new InvalidOperationException("ToArray returned an unexpected length.");
-                copyChecksum ^= copy[count / 2];
                 return copy[count / 2];
             }));
 
+            result.operations.Add(Measure("BrowseProjection", count, () =>
+            {
+                var projected = main.Value.Browse(value => value ^ 0x5A5A5A5A);
+                long sum = 0;
+                for (var i = 0; i < projected.Length; i++)
+                    sum += projected[i];
+                return sum;
+            }));
+
+            result.operations.Add(Measure("PredicateCount", count, () =>
+                main.Value.Count(value => (value & 1) == 0)));
+
+            var rangeStart = count / 4;
+            var rangeLength = Math.Max(1, count / 2);
+            var rangeEnd = rangeStart + rangeLength - 1;
+            result.operations.Add(Measure("RangeCopyAndTraversal", rangeLength, () =>
+            {
+                var range = main.Value.FromTo(rangeStart, rangeEnd);
+                if (range.Length != rangeLength)
+                    throw new InvalidOperationException("FromTo returned an unexpected range length.");
+
+                long sum = 0;
+                foreach (var value in range)
+                    sum += value;
+                return sum;
+            }));
+
+            var querySkip = count / 4;
+            var queryTake = Math.Max(1, count / 2);
+            var query = ArrayQueryableExtensions.AsQueryable(main.Value)
+                .Select(value => value ^ 0x13579BDF)
+                .Skip(querySkip)
+                .Take(queryTake);
+            result.operations.Add(Measure("QueryablePipeline", queryTake, () =>
+            {
+                long sum = 0;
+                var seen = 0;
+                foreach (var value in query)
+                {
+                    sum += value;
+                    seen++;
+                }
+                if (seen != queryTake)
+                    throw new InvalidOperationException("Queryable returned an unexpected result count.");
+                return sum;
+            }));
+
             var skip = count / 4;
-            long pointerChecksum = 0;
             result.operations.Add(Measure("PointerViewTraversal", Math.Max(1, count - 2 * skip), () =>
             {
                 PointerArray pointer = main.Value.ToPointer();
@@ -233,11 +301,9 @@ internal static class Program
                 long sum = 0;
                 for (var i = 0; i < view.Length; i++)
                     sum += view[i];
-                pointerChecksum ^= sum;
                 return sum;
             }));
 
-            long searchChecksum = 0;
             result.operations.Add(Measure("BinarySearch", searchCount, () =>
             {
                 long sum = 0;
@@ -246,7 +312,6 @@ internal static class Program
                     var found = sorted.Value.BinarySearch(searchTargets[i]);
                     sum += found.Index;
                 }
-                searchChecksum ^= sum;
                 return sum;
             }));
 
@@ -255,16 +320,114 @@ internal static class Program
             if (expectedHit.Index != count / 2 || expectedMiss.Index >= 0)
                 throw new InvalidOperationException("BinarySearch correctness check failed.");
 
-            if (main.Value.Length != count ||
-                main.Value[0] != baseline[0] ||
-                main.Value[count / 2] != baseline[count / 2] ||
-                main.Value[count - 1] != baseline[count - 1])
-                throw new InvalidOperationException("The benchmark changed the array data unexpectedly.");
+            _ = binaryMutation.Value.BinaryInsert(binaryValues[0]);
+            _ = binaryMutation.Value.BinaryDelete(binaryValues[0]);
+            _ = binaryMutation.Value.BinaryUpdate(binaryOldValues[0], binaryValues[0]);
+            _ = binaryMutation.Value.BinaryUpdate(binaryValues[0], binaryOldValues[0]);
 
-            result.checksum = readChecksum ^ copyChecksum ^ pointerChecksum ^ searchChecksum;
+            var binaryInsertSamples = new double[SampleCount];
+            var binaryDeleteSamples = new double[SampleCount];
+            long binaryInsertChecksum = 0;
+            long binaryDeleteChecksum = 0;
+            for (var sample = 0; sample < SampleCount; sample++)
+            {
+                var insertSucceeded = true;
+                var insertTimer = Stopwatch.StartNew();
+                for (var i = 0; i < insertCount; i++)
+                {
+                    var index = binaryMutation.Value.BinaryInsert(binaryValues[i]);
+                    binaryInsertChecksum += index;
+                    if (index < 0)
+                        insertSucceeded = false;
+                }
+                insertTimer.Stop();
+                binaryInsertSamples[sample] = insertTimer.Elapsed.TotalMilliseconds;
+
+                if (!insertSucceeded || binaryMutation.Value.Length != count + insertCount)
+                    throw new InvalidOperationException("BinaryInsert correctness check failed.");
+
+                var deleteSucceeded = true;
+                var deleteTimer = Stopwatch.StartNew();
+                for (var i = 0; i < insertCount; i++)
+                {
+                    var deleted = binaryMutation.Value.BinaryDelete(binaryValues[i]);
+                    binaryDeleteChecksum += deleted.Index;
+                    if (deleted.Index < 0 || deleted.Value != binaryValues[i])
+                        deleteSucceeded = false;
+                }
+                deleteTimer.Stop();
+                binaryDeleteSamples[sample] = deleteTimer.Elapsed.TotalMilliseconds;
+
+                if (!deleteSucceeded || binaryMutation.Value.Length != count)
+                    throw new InvalidOperationException("BinaryDelete correctness check failed.");
+            }
+
+            result.operations.Add(CreateMetric("BinaryInsert", insertCount, binaryInsertSamples, binaryInsertChecksum));
+            result.operations.Add(CreateMetric("BinaryDelete", insertCount, binaryDeleteSamples, binaryDeleteChecksum));
+
+            var binaryUpdateSamples = new double[SampleCount];
+            long binaryUpdateChecksum = 0;
+            for (var sample = 0; sample < SampleCount; sample++)
+            {
+                var updateSucceeded = true;
+                var updateTimer = Stopwatch.StartNew();
+                for (var i = 0; i < insertCount; i++)
+                {
+                    var updated = binaryMutation.Value.BinaryUpdate(binaryOldValues[i], binaryValues[i]);
+                    binaryUpdateChecksum += updated.OldIndex + updated.NewIndex;
+                    if (updated.OldIndex < 0 || updated.NewIndex < 0)
+                        updateSucceeded = false;
+                }
+                updateTimer.Stop();
+                binaryUpdateSamples[sample] = updateTimer.Elapsed.TotalMilliseconds;
+
+                if (!updateSucceeded || binaryMutation.Value.Length != count)
+                    throw new InvalidOperationException("BinaryUpdate correctness check failed.");
+
+                for (var i = insertCount - 1; i >= 0; i--)
+                {
+                    var restored = binaryMutation.Value.BinaryUpdate(binaryValues[i], binaryOldValues[i]);
+                    if (restored.OldIndex < 0 || restored.NewIndex < 0)
+                        throw new InvalidOperationException("BinaryUpdate restoration failed.");
+                }
+
+                if (binaryMutation.Value.Length != count)
+                    throw new InvalidOperationException("BinaryUpdate restoration changed the collection length.");
+            }
+
+            result.operations.Add(CreateMetric("BinaryUpdate", insertCount, binaryUpdateSamples, binaryUpdateChecksum));
+            EnsureSortedEven(binaryMutation.Value, count, "Binary operation restoration");
+
+            EnsureSameData(main.Value, baseline, "Final array validation");
+
+            result.checksum = result.operations.Aggregate(0L, (value, metric) => value ^ metric.checksum);
         }
 
         return result;
+    }
+
+    private static void EnsureSameData(ArrayInterface actual, int[] expected, string stage)
+    {
+        if (actual.Length != expected.Length)
+            throw new InvalidOperationException(stage + " changed the collection length.");
+
+        for (var i = 0; i < expected.Length; i++)
+            if (actual[i] != expected[i])
+                throw new InvalidOperationException(stage + " changed element at index " + i + ".");
+    }
+
+    private static void EnsureSortedEven(ArrayInterface actual, int expectedCount, string stage)
+    {
+        if (actual.Length != expectedCount)
+            throw new InvalidOperationException(stage + " changed the sorted collection length.");
+
+        var expectedValue = 0;
+        foreach (var value in actual)
+        {
+            if (value != expectedValue)
+                throw new InvalidOperationException(stage + " changed the sorted value at position " + (expectedValue / 2) + ".");
+            expectedValue += 2;
+        }
     }
 
     private static CreatedArray BuildMain(
@@ -275,6 +438,14 @@ internal static class Program
     {
         var samples = new double[SampleCount];
         CreatedArray finalArray = null;
+
+        using (var warmup = CreateArray(implementationId, 256))
+        {
+            for (var i = 0; i < 128; i++)
+                warmup.Value.Insert(i);
+            for (var i = 0; i < 16; i++)
+                warmup.Value.DeleteByPosition(i);
+        }
 
         for (var sample = 0; sample < SampleCount; sample++)
         {
@@ -309,15 +480,33 @@ internal static class Program
                 new Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize.Array<int>(capacity)),
             "fixed-size" => new CreatedArray(
                 new Monsajem_Incs.Collection.Array.ArrayBased.FixedSize.Array<int>(capacity)),
+            "multiplier-size" => CreateMultiplierArray(),
             "hyper-array" => new CreatedArray(
                 new Monsajem_Incs.Collection.Array.ArrayBased.Hyper.Array<int>()),
             "array-huge" => new CreatedArray(
                 new Monsajem_Incs.Collection.Array.ArrayBased.Hyper.ArrayHuge<int>()),
             "tree-based" => new CreatedArray(
                 new Monsajem_Incs.Collection.Array.TreeBased.Array<int>()),
+            "b-tree-based" => new CreatedArray(
+                new Monsajem_Incs.Collection.Array.BTreeBased.Array<int>()),
             "dynamic-adapter" => CreateDynamicAdapter(capacity),
             _ => throw new ArgumentException("Unknown implementation: " + implementationId)
         };
+    }
+
+    private static CreatedArray CreateMultiplierArray()
+    {
+        var assembly = typeof(Monsajem_Incs.Collection.Array.ArrayBased.DynamicSize.Array<int>).Assembly;
+        var openType = assembly.GetType(
+            "Monsajem_Incs.Collection.Array.ArrayBased.MultiplierSize.Array`1",
+            throwOnError: true)!;
+        var closedType = openType.MakeGenericType(typeof(int));
+        var instance = Activator.CreateInstance(closedType, nonPublic: true);
+
+        if (instance is not ArrayInterface array)
+            throw new InvalidOperationException("MultiplierSize.Array<int> does not implement the shared IArray<int> base.");
+
+        return new CreatedArray(array);
     }
 
     private static CreatedArray CreateDynamicAdapter(int capacity)
@@ -325,6 +514,7 @@ internal static class Program
         var storage = new int[Math.Max(1, capacity)];
         var count = 0;
         var adapter = new DynamicArray<int>();
+        adapter.MakeSameNew = () => CreateDynamicAdapter(capacity).Value;
 
         adapter._GetItem = position =>
         {
@@ -370,6 +560,9 @@ internal static class Program
         var samples = new double[SampleCount];
         long checksum = 0;
 
+        // Warm up JIT compilation and one-time query/iterator setup outside the timed samples.
+        _ = action();
+
         for (var sample = 0; sample < SampleCount; sample++)
         {
             var timer = Stopwatch.StartNew();
@@ -411,9 +604,11 @@ internal static class Program
         {
             "dynamic-size" => "Dynamic-size array",
             "fixed-size" => "Fixed-capacity array",
+            "multiplier-size" => "Multiplier-size array (internal, reflection-created)",
             "hyper-array" => "Segmented Hyper.Array",
             "array-huge" => "ArrayHuge (segmented preset)",
-            "tree-based" => "Tree-based array",
+            "tree-based" => "Tree-based array (AVL)",
+            "b-tree-based" => "B+ tree-based array",
             "dynamic-adapter" => "Delegate-backed DynamicArray",
             _ => id
         };
