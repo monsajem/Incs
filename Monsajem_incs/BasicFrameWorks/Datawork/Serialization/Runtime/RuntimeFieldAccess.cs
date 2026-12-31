@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using System.Reflection.Emit;
+using Monsajem_Incs.DynamicAssembly;
 
 namespace Monsajem_Incs.Serialization.Runtime
 {
@@ -23,20 +24,15 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (field.FieldType != typeof(TField))
                 throw new InvalidOperationException("Generated field type no longer matches runtime metadata.");
 
-            var method = new DynamicMethod(
+            return DynamicMethodBuilder.Delegate<Func<object, TField>>(
                 "RuntimeFieldGet_" + field.Name,
-                typeof(TField),
-                new[] { typeof(object) },
-                typeof(RuntimeFieldAccess).Module,
-                true);
-
-            var il = method.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            EmitOwnerCast(il, field.DeclaringType);
-            il.Emit(OpCodes.Ldfld, field);
-            il.Emit(OpCodes.Ret);
-
-            return (Func<object, TField>)method.CreateDelegate(typeof(Func<object, TField>));
+                il =>
+                {
+                    il.Emit(OpCodes.Ldarg_0);
+                    EmitOwnerCast(il, field.DeclaringType);
+                    il.Emit(OpCodes.Ldfld, field);
+                    il.Emit(OpCodes.Ret);
+                });
         }
 
         public static Action<object, TField> CreateSetter<TField>(
@@ -53,25 +49,20 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (field.IsInitOnly)
                 return (instance, value) => field.SetValue(instance, value);
 
-            var method = new DynamicMethod(
+            return DynamicMethodBuilder.Delegate<Action<object, TField>>(
                 "RuntimeFieldSet_" + field.Name,
-                typeof(void),
-                new[] { typeof(object), typeof(TField) },
-                typeof(RuntimeFieldAccess).Module,
-                true);
+                il =>
+                {
+                    il.Emit(OpCodes.Ldarg_0);
+                    EmitOwnerCast(il, field.DeclaringType);
+                    il.Emit(OpCodes.Ldarg_1);
 
-            var il = method.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            EmitOwnerCast(il, field.DeclaringType);
-            il.Emit(OpCodes.Ldarg_1);
+                    // The delegate argument already has the exact field type (checked above).
+                    // Casting or unboxing it here would emit invalid IL for value-type fields.
 
-            // The delegate argument already has the exact field type (checked above).
-            // Casting or unboxing it here would emit invalid IL for value-type fields.
-
-            il.Emit(OpCodes.Stfld, field);
-            il.Emit(OpCodes.Ret);
-
-            return (Action<object, TField>)method.CreateDelegate(typeof(Action<object, TField>));
+                    il.Emit(OpCodes.Stfld, field);
+                    il.Emit(OpCodes.Ret);
+                });
         }
 
         /// <summary>
@@ -87,20 +78,15 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (field.FieldType != typeof(TField))
                 throw new InvalidOperationException("Generated field type no longer matches runtime metadata.");
 
-            var method = new DynamicMethod(
+            return DynamicMethodBuilder.Delegate<Func<TOwner, TField>>(
                 "RuntimeFieldGet_" + field.Name,
-                typeof(TField),
-                new[] { typeof(TOwner) },
-                typeof(RuntimeFieldAccess).Module,
-                true);
-
-            var il = method.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            EmitOwnerCast(il, field.DeclaringType);
-            il.Emit(OpCodes.Ldfld, field);
-            il.Emit(OpCodes.Ret);
-
-            return (Func<TOwner, TField>)method.CreateDelegate(typeof(Func<TOwner, TField>));
+                il =>
+                {
+                    il.Emit(OpCodes.Ldarg_0);
+                    EmitOwnerCast(il, field.DeclaringType);
+                    il.Emit(OpCodes.Ldfld, field);
+                    il.Emit(OpCodes.Ret);
+                });
         }
 
         /// <summary>
@@ -119,21 +105,16 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (field.IsInitOnly)
                 return (instance, value) => field.SetValue(instance, value);
 
-            var method = new DynamicMethod(
+            return DynamicMethodBuilder.Delegate<Action<TOwner, TField>>(
                 "RuntimeFieldSet_" + field.Name,
-                typeof(void),
-                new[] { typeof(TOwner), typeof(TField) },
-                typeof(RuntimeFieldAccess).Module,
-                true);
-
-            var il = method.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            EmitOwnerCast(il, field.DeclaringType);
-            il.Emit(OpCodes.Ldarg_1);
-            il.Emit(OpCodes.Stfld, field);
-            il.Emit(OpCodes.Ret);
-
-            return (Action<TOwner, TField>)method.CreateDelegate(typeof(Action<TOwner, TField>));
+                il =>
+                {
+                    il.Emit(OpCodes.Ldarg_0);
+                    EmitOwnerCast(il, field.DeclaringType);
+                    il.Emit(OpCodes.Ldarg_1);
+                    il.Emit(OpCodes.Stfld, field);
+                    il.Emit(OpCodes.Ret);
+                });
         }
 
         /// <summary>
@@ -149,20 +130,14 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (field.FieldType != typeof(TField))
                 throw new InvalidOperationException("Generated field type no longer matches runtime metadata.");
 
-            var method = new DynamicMethod(
+            return DynamicMethodBuilder.Delegate<RuntimeFieldRefGetter<TOwner, TField>>(
                 "RuntimeFieldRefGet_" + field.Name,
-                typeof(TField),
-                new[] { typeof(TOwner).MakeByRefType() },
-                typeof(RuntimeFieldAccess).Module,
-                true);
-
-            var il = method.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Ldfld, field);
-            il.Emit(OpCodes.Ret);
-
-            return (RuntimeFieldRefGetter<TOwner, TField>)method.CreateDelegate(
-                typeof(RuntimeFieldRefGetter<TOwner, TField>));
+                il =>
+                {
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldfld, field);
+                    il.Emit(OpCodes.Ret);
+                });
         }
 
         /// <summary>
@@ -180,21 +155,15 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (field.IsInitOnly)
                 throw new InvalidOperationException("Readonly struct fields require the reflection setter path.");
 
-            var method = new DynamicMethod(
+            return DynamicMethodBuilder.Delegate<RuntimeFieldRefSetter<TOwner, TField>>(
                 "RuntimeFieldRefSet_" + field.Name,
-                typeof(void),
-                new[] { typeof(TOwner).MakeByRefType(), typeof(TField) },
-                typeof(RuntimeFieldAccess).Module,
-                true);
-
-            var il = method.GetILGenerator();
-            il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Ldarg_1);
-            il.Emit(OpCodes.Stfld, field);
-            il.Emit(OpCodes.Ret);
-
-            return (RuntimeFieldRefSetter<TOwner, TField>)method.CreateDelegate(
-                typeof(RuntimeFieldRefSetter<TOwner, TField>));
+                il =>
+                {
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldarg_1);
+                    il.Emit(OpCodes.Stfld, field);
+                    il.Emit(OpCodes.Ret);
+                });
         }
 
         private static void EmitOwnerCast(ILGenerator il, Type declaringType)
