@@ -499,6 +499,7 @@ internal static class Program
         var storage = new int[Math.Max(1, capacity)];
         var count = 0;
         var adapter = new DynamicArray<int>();
+        adapter.MakeSameNew = () => CreateDynamicAdapter(capacity).Value;
 
         adapter._GetItem = position =>
         {
