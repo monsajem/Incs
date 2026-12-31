@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace Monsajem_Incs.Serialization.Runtime
@@ -88,12 +89,14 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Calls an interface member on a struct through a constrained generic
         /// call. This avoids boxing the struct on the serializer's hot path.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool CanSerialize<T>(ref T value) where T : IWhenCanSerialize =>
             value.CanSerialize;
 
         /// <summary>
         /// Runs the post-deserialization callback on a struct without boxing it.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void AfterDeserialize<T>(ref T value) where T : IAfterDeserialize =>
             value.AfterDeserialize();
 
@@ -101,6 +104,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Reads custom-serialized data from a struct through a constrained generic
         /// call, without boxing the source value.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static TData GetData<T, TData>(ref T value)
             where T : ISerializable<TData> =>
             value.GetData();
@@ -108,6 +112,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// <summary>
         /// Restores custom-serialized struct data without boxing the target.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SetData<T, TData>(ref T value, TData data)
             where T : ISerializable<TData> =>
             value.SetData(data);
