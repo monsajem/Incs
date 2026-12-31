@@ -58,9 +58,10 @@ var size = RuntimeSerializer.SizeOf<int>();
 
 The generated `Serialize` method accepts a `RuntimeWriter` and returns
 `void`; it does not create a writer or call `ToArray()`. The same writer flows
-through nested values and runtime-polymorphic codecs. Use the writer overload to
-append multiple values into one buffer, and call `ToArray()` only once when the
-final byte array is required. The byte-array-returning `RuntimeSerializer.Serialize`
+through nested values and runtime-polymorphic codecs. Every call through the
+public writer overload starts a fresh reference-ID scope while preserving the
+writer's existing byte buffer, so independent root values can be appended safely.
+Call `ToArray()` only once when the final byte array is required. The byte-array-returning `RuntimeSerializer.Serialize`
 is a convenience wrapper around that API. The `SerializeRuntime` and
 `DeserializeRuntime` extension methods are also available to avoid colliding
 with the legacy extensions.
