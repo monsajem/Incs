@@ -13,7 +13,9 @@ namespace Monsajem_Incs.Serialization.Runtime
         public static RuntimeCompiledCodec Compile(Type rootType)
         {
             var generator = new Generator(rootType);
-            var assembly = RuntimeCompiler.CompileSource(generator.Generate());
+            var assembly = RuntimeCompiler.CompileSource(
+                generator.Generate(),
+                generator.ReferencedTypes);
             var generatedType = assembly.GetType(
                 "Monsajem_Incs.Serialization.RuntimeGenerated." + generator.GeneratedTypeName,
                 throwOnError: true);
@@ -52,6 +54,9 @@ namespace Monsajem_Incs.Serialization.Runtime
             }
 
             public string GeneratedTypeName { get; }
+
+            public Type[] ReferencedTypes =>
+                _plans.Select(plan => plan.Type).ToArray();
 
             public string Generate()
             {
