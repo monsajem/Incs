@@ -95,7 +95,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 RuntimeSerializationRuntime.GetCodec(typeof(T));
 
             public static readonly RuntimeSerialize<T> Serialize =
-                (RuntimeSerialize<T>)Codec.TypedSerialize;
+                (RuntimeSerialize<T>)Codec.TypedSerializeToWriter;
 
             public static readonly RuntimeDeserialize<T> Deserialize =
                 (RuntimeDeserialize<T>)Codec.TypedDeserialize;
