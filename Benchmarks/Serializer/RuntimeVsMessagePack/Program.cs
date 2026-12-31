@@ -502,14 +502,13 @@ internal sealed class CodecAdapter<T>
         var start = Stopwatch.GetTimestamp();
 
         for (var index = 0; index < BenchmarkCase<T>.Iterations; index++)
-        {
             lastBuffer = serialize(value);
-            if (lastBuffer == null)
-                throw new InvalidOperationException(_serializerName + " returned a null byte array.");
-        }
 
         var elapsedTicks = Stopwatch.GetTimestamp() - start;
         var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        if (lastBuffer == null)
+            throw new InvalidOperationException(_serializerName + " returned a null byte array.");
 
         GC.KeepAlive(lastBuffer);
 
