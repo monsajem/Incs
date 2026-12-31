@@ -26,6 +26,7 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             var serialize = generatedType.GetMethod("Serialize", flags)
                 .CreateDelegate(serializeDelegateType);
+            var legacyTypedSerialize = CreateLegacyTypedSerialize(rootType, serialize);
             var deserialize = generatedType.GetMethod("Deserialize", flags)
                 .CreateDelegate(deserializeDelegateType);
             var serializeObject = (Action<RuntimeWriter, object, Action<Type>>)
@@ -51,8 +52,30 @@ namespace Monsajem_Incs.Serialization.Runtime
                 generatedType.GetMethod("ReadValue", flags).CreateDelegate(typeof(RuntimeReadValue));
 
             return new RuntimeCompiledCodec(
-                legacySerialize, legacyDeserialize, serialize, deserialize,
+                legacySerialize, legacyDeserialize, legacyTypedSerialize, serialize, deserialize,
                 writeBody, readNew, readValue);
+        }
+
+        private static Delegate CreateLegacyTypedSerialize(Type rootType, Delegate serialize)
+        {
+            var factory = typeof(RuntimeSerializerCodeGenerator).GetMethod(
+                nameof(CreateLegacyTypedSerializeGeneric),
+                BindingFlags.NonPublic | BindingFlags.Static)
+                .MakeGenericMethod(rootType);
+
+            return (Delegate)factory.Invoke(null, new object[] { serialize });
+        }
+
+        private static Delegate CreateLegacyTypedSerializeGeneric<T>(RuntimeSerialize<T> serialize)
+        {
+            Func<T, Action<Type>, byte[]> adapter = (value, trustToType) =>
+            {
+                var writer = new RuntimeWriter();
+                serialize(writer, value, trustToType);
+                return writer.ToArray();
+            };
+
+            return adapter;
         }
 
         private sealed class Generator
