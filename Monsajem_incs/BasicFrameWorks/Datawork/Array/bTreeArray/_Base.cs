@@ -237,21 +237,6 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             }
         }
 
-        public override void Insert(IEnumerable<ValueType> Values)
-        {
-            if (Values == null)
-                throw new ArgumentNullException(nameof(Values));
-
-            if (Length == 0)
-            {
-                var Snapshot = Values as ValueType[] ?? new List<ValueType>(Values).ToArray();
-                BuildFromArray(Snapshot, 0, Snapshot.Length);
-                return;
-            }
-
-            base.Insert(Values);
-        }
-
         public override void Insert(int From, IEnumerable<ValueType> Values)
         {
             if (Values == null)
