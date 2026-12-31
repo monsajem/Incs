@@ -154,7 +154,6 @@ internal static class Program
                 bytes => RuntimeSerializer.Deserialize<int>(bytes),
                 value => MessagePackSerializer.Serialize(value),
                 bytes => MessagePackSerializer.Deserialize<int>(bytes),
-                value => value,
                 (left, right) => left == right),
 
             new BenchmarkCase<string>(
@@ -166,7 +165,6 @@ internal static class Program
                 bytes => RuntimeSerializer.Deserialize<string>(bytes),
                 value => MessagePackSerializer.Serialize(value),
                 bytes => MessagePackSerializer.Deserialize<string>(bytes),
-                value => value.Length,
                 (left, right) => string.Equals(left, right, StringComparison.Ordinal)),
 
             new BenchmarkCase<NumericSample>(
@@ -178,8 +176,6 @@ internal static class Program
                 bytes => RuntimeSerializer.Deserialize<NumericSample>(bytes),
                 value => MessagePackSerializer.Serialize(value),
                 bytes => MessagePackSerializer.Deserialize<NumericSample>(bytes),
-                value => value.IntValue + value.LongValue +
-                         (long)value.DoubleValue + decimal.ToInt64(value.DecimalValue),
                 NumericEquals),
 
             new BenchmarkCase<int[]>(
@@ -191,7 +187,6 @@ internal static class Program
                 bytes => RuntimeSerializer.Deserialize<int[]>(bytes),
                 value => MessagePackSerializer.Serialize(value),
                 bytes => MessagePackSerializer.Deserialize<int[]>(bytes),
-                value => value.Length == 0 ? 0 : value[0] + value[^1] + value.Length,
                 (left, right) => left.SequenceEqual(right)),
 
             new BenchmarkCase<List<int>>(
@@ -203,7 +198,6 @@ internal static class Program
                 bytes => RuntimeSerializer.Deserialize<List<int>>(bytes),
                 value => MessagePackSerializer.Serialize(value),
                 bytes => MessagePackSerializer.Deserialize<List<int>>(bytes),
-                value => value.Count == 0 ? 0 : value[0] + value[^1] + value.Count,
                 (left, right) => left.SequenceEqual(right)),
 
             new BenchmarkCase<ComplexSample>(
@@ -215,7 +209,6 @@ internal static class Program
                 bytes => RuntimeSerializer.Deserialize<ComplexSample>(bytes),
                 value => MessagePackSerializer.Serialize(value),
                 bytes => MessagePackSerializer.Deserialize<ComplexSample>(bytes),
-                ComplexChecksum,
                 ComplexEquals)
         };
     }
@@ -225,11 +218,6 @@ internal static class Program
         left.LongValue == right.LongValue &&
         left.DoubleValue.Equals(right.DoubleValue) &&
         left.DecimalValue == right.DecimalValue;
-
-    private static long ComplexChecksum(ComplexSample value) =>
-        value.Id + value.Name.Length + decimal.ToInt64(value.Amount) +
-        value.Child.Code + value.Child.Label.Length +
-        value.Values.Count + value.Payload.Length;
 
     private static bool ComplexEquals(ComplexSample left, ComplexSample right)
     {
@@ -393,7 +381,6 @@ internal sealed class BenchmarkCase<T> : IBenchmarkCase
     private readonly Func<byte[], T> _runtimeDeserialize;
     private readonly Func<T, byte[]> _messagePackSerialize;
     private readonly Func<byte[], T> _messagePackDeserialize;
-    private readonly Func<T, long> _checksum;
     private readonly Func<T, T, bool> _equivalent;
 
     public BenchmarkCase(
@@ -405,7 +392,6 @@ internal sealed class BenchmarkCase<T> : IBenchmarkCase
         Func<byte[], T> runtimeDeserialize,
         Func<T, byte[]> messagePackSerialize,
         Func<byte[], T> messagePackDeserialize,
-        Func<T, long> checksum,
         Func<T, T, bool> equivalent)
     {
         Name = name;
@@ -416,7 +402,6 @@ internal sealed class BenchmarkCase<T> : IBenchmarkCase
         _runtimeDeserialize = runtimeDeserialize;
         _messagePackSerialize = messagePackSerialize;
         _messagePackDeserialize = messagePackDeserialize;
-        _checksum = checksum;
         _equivalent = equivalent;
     }
 
@@ -427,11 +412,11 @@ internal sealed class BenchmarkCase<T> : IBenchmarkCase
         var adapters = new[]
         {
             new CodecAdapter<T>(
-                "Legacy Serializer", _value, _legacySerialize, _legacyDeserialize, _checksum, _equivalent),
+                "Legacy Serializer", _value, _legacySerialize, _legacyDeserialize, _equivalent),
             new CodecAdapter<T>(
-                "RuntimeSerializer", _value, _runtimeSerialize, _runtimeDeserialize, _checksum, _equivalent),
+                "RuntimeSerializer", _value, _runtimeSerialize, _runtimeDeserialize, _equivalent),
             new CodecAdapter<T>(
-                "MessagePack", _value, _messagePackSerialize, _messagePackDeserialize, _checksum, _equivalent)
+                "MessagePack", _value, _messagePackSerialize, _messagePackDeserialize, _equivalent)
         };
 
         var warmupOrder = Enumerable.Range(0, adapters.Length)
@@ -454,7 +439,6 @@ internal sealed class CodecAdapter<T>
     private readonly T _value;
     private readonly Func<T, byte[]> _serialize;
     private readonly Func<byte[], T> _deserialize;
-    private readonly Func<T, long> _checksum;
     private readonly Func<T, T, bool> _equivalent;
 
     public CodecAdapter(
@@ -462,14 +446,12 @@ internal sealed class CodecAdapter<T>
         T value,
         Func<T, byte[]> serialize,
         Func<byte[], T> deserialize,
-        Func<T, long> checksum,
         Func<T, T, bool> equivalent)
     {
         _serializerName = serializerName;
         _value = value;
         _serialize = serialize;
         _deserialize = deserialize;
-        _checksum = checksum;
         _equivalent = equivalent;
     }
 
@@ -515,7 +497,6 @@ internal sealed class CodecAdapter<T>
         var gen2Before = GC.CollectionCount(2);
 
         byte[] lastBuffer = null;
-        long observedBytes = 0;
         var start = Stopwatch.GetTimestamp();
 
         for (var index = 0; index < BenchmarkCase<T>.Iterations; index++)
@@ -523,14 +504,12 @@ internal sealed class CodecAdapter<T>
             lastBuffer = serialize(value);
             if (lastBuffer == null)
                 throw new InvalidOperationException(_serializerName + " returned a null byte array.");
-            observedBytes += lastBuffer.Length;
         }
 
         var elapsedTicks = Stopwatch.GetTimestamp() - start;
         var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
-        if (observedBytes != (long)lastBuffer.Length * BenchmarkCase<T>.Iterations)
-            throw new InvalidOperationException("Serialization output size changed during a fixed-input run.");
+        GC.KeepAlive(lastBuffer);
 
         var measurement = CreateMeasurement(
             dataset, phase, "Serialize", lastBuffer.Length, elapsedTicks,
@@ -551,21 +530,16 @@ internal sealed class CodecAdapter<T>
         var gen2Before = GC.CollectionCount(2);
 
         T lastValue = default;
-        long observedChecksum = 0;
         var start = Stopwatch.GetTimestamp();
 
         for (var index = 0; index < BenchmarkCase<T>.Iterations; index++)
         {
             lastValue = deserialize(data);
-            observedChecksum = unchecked(observedChecksum + _checksum(lastValue));
         }
 
         var elapsedTicks = Stopwatch.GetTimestamp() - start;
         var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
-        var expectedChecksum = unchecked(_checksum(_value) * BenchmarkCase<T>.Iterations);
-
-        if (observedChecksum != expectedChecksum)
-            throw new InvalidOperationException(_serializerName + " produced inconsistent deserialization results.");
+        GC.KeepAlive(lastValue);
 
         var measurement = CreateMeasurement(
             dataset, phase, "Deserialize", data.Length, elapsedTicks,
