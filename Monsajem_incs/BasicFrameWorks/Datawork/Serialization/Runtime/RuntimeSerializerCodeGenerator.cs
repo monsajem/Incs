@@ -150,8 +150,8 @@ namespace Monsajem_Incs.Serialization.Runtime
                     throw new NotSupportedException("Delegate serialization is intentionally not enabled in the runtime serializer.");
                 if (!type.IsVisible)
                     throw new NotSupportedException("Runtime C# generation requires a publicly visible type: " + type);
-                if (type.IsArray && type.GetArrayRank() != 1)
-                    throw new NotSupportedException("Only zero-based, one-dimensional arrays are currently supported: " + type);
+                if (type.IsArray && (!type.IsSZArray || type.GetArrayRank() != 1))
+                    throw new NotSupportedException("Only zero-based, one-dimensional SZ arrays are currently supported: " + type);
                 if (type.IsNested && type.IsGenericType)
                     throw new NotSupportedException("Nested generic types are not supported by generated source: " + type);
             }
@@ -734,9 +734,19 @@ namespace Monsajem_Incs.Serialization.Runtime
                 {
                     var dataType = serializable.GetGenericArguments()[0];
                     var data = NewInlineVariable("serializableData");
-                    code.Append("var ").Append(data).Append(" = ((")
-                        .Append(GetTypeName(serializable)).Append(")").Append(instance)
-                        .AppendLine(").GetData();");
+                    if (plan.Type.IsValueType)
+                    {
+                        code.Append("var ").Append(data)
+                            .Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.GetData<")
+                            .Append(GetTypeName(plan.Type)).Append(", ").Append(GetTypeName(dataType))
+                            .Append(">(in ").Append(instance).AppendLine(");");
+                    }
+                    else
+                    {
+                        code.Append("var ").Append(data).Append(" = ((")
+                            .Append(GetTypeName(serializable)).Append(")").Append(instance)
+                            .AppendLine(").GetData();");
+                    }
                     EmitWriteInline(code, dataType, data, inlineStack);
                     return;
                 }
@@ -901,10 +911,18 @@ namespace Monsajem_Incs.Serialization.Runtime
                         }
                         else if (typeof(IWhenCanSerialize).IsAssignableFrom(type))
                         {
-                            code.AppendLine("if (reader.ReadBoolean())");
+                            var hasData = NewInlineVariable("hasData");
+                            code.Append("var ").Append(hasData).AppendLine(" = reader.ReadBoolean();");
+                            code.Append("if (").Append(hasData).AppendLine(")");
                             code.AppendLine("{");
                             EmitReadFieldsInline(code, plan, target, inlineStack);
+                            if (typeof(IAfterDeserialize).IsAssignableFrom(type))
+                            {
+                                code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.AfterDeserialize(ref ")
+                                    .Append(target).AppendLine(");");
+                            }
                             code.AppendLine("}");
+                            return;
                         }
                         else
                         {
