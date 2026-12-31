@@ -838,13 +838,22 @@ namespace Monsajem_Incs.Serialization.Runtime
             {
                 var type = plan.Type;
                 var typeName = GetTypeName(type);
+                var generatedTypeName = GetPlanTypeName(plan);
+                var parameterName = plan.Id == 0 ? "__source" : "value";
 
                 code.AppendLine("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
                 code.Append("private static void Write_").Append(plan.Id)
                     .Append("(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, ")
-                    .Append(typeName)
-                    .AppendLine(" value, global::System.Action<global::System.Type> trustToType)");
+                    .Append(generatedTypeName)
+                    .Append(" ").Append(parameterName).AppendLine(", global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
+
+                if (plan.Id == 0)
+                {
+                    code.Append("ref ").Append(typeName)
+                        .Append(" value = ref global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.Reinterpret<T, ")
+                        .Append(typeName).AppendLine(">(ref __source);");
+                }
 
                 if (type == typeof(string))
                 {
@@ -862,24 +871,38 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
                 else if (type == typeof(object))
                 {
-                    // object is the dynamic boundary. An exact System.Object can
-                    // still use the known-type reference token without codec lookup.
-                    code.AppendLine("if (value == null) { writer.WriteNullReference(); return; }");
-                    code.AppendLine("if (value.GetType() != typeof(object))");
-                    code.AppendLine("{");
-                    code.AppendLine("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.WriteDynamic(writer, value, typeof(object), trustToType);");
-                    code.AppendLine("return;");
-                    code.AppendLine("}");
-                    code.AppendLine("if (!writer.BeginReference(value)) return;");
+                    // object is a dynamic boundary. T is closed with the requested
+                    // root type; dynamic dispatch is used only for non-exact values.
                     if (plan.Id == 0)
-                        code.AppendLine("Core_SR(writer, value, trustToType);");
+                    {
+                        code.AppendLine("if (__source is null) { writer.WriteNullReference(); return; }");
+                        code.AppendLine("if (__source.GetType() != typeof(T))");
+                        code.AppendLine("{");
+                        code.AppendLine("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.WriteDynamic<T>(writer, __source, typeof(T), trustToType);");
+                        code.AppendLine("return;");
+                        code.AppendLine("}");
+                        code.AppendLine("if (!writer.BeginReference(__source)) return;");
+                        code.AppendLine("Core_SR(writer, __source, trustToType);");
+                    }
                     else
+                    {
+                        code.AppendLine("if (value == null) { writer.WriteNullReference(); return; }");
+                        code.AppendLine("if (value.GetType() != typeof(object))");
+                        code.AppendLine("{");
+                        code.AppendLine("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.WriteDynamic(writer, value, typeof(object), trustToType);");
+                        code.AppendLine("return;");
+                        code.AppendLine("}");
+                        code.AppendLine("if (!writer.BeginReference(value)) return;");
                         EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
+                    }
                 }
                 else if (type.IsInterface || type.IsAbstract)
                 {
-                    code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.WriteDynamic(writer, value, typeof(")
-                        .Append(typeName).AppendLine("), trustToType);");
+                    if (plan.Id == 0)
+                        code.AppendLine("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.WriteDynamic<T>(writer, __source, typeof(T), trustToType);");
+                    else
+                        code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.WriteDynamic(writer, value, typeof(")
+                            .Append(typeName).AppendLine("), trustToType);");
                 }
                 else if (type.IsValueType)
                 {
@@ -895,12 +918,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                             code.Append("writer.WriteBoolean(").Append(canSerialize).AppendLine(");");
                             code.Append("if (").Append(canSerialize).AppendLine(")");
                             code.AppendLine("{");
-                            code.AppendLine("Core_SR(writer, value, trustToType);");
+                            code.AppendLine("Core_SR(writer, __source, trustToType);");
                             code.AppendLine("}");
                         }
                         else
                         {
-                            code.AppendLine("Core_SR(writer, value, trustToType);");
+                            code.AppendLine("Core_SR(writer, __source, trustToType);");
                         }
                     }
                     else
@@ -943,7 +966,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                             code.AppendLine("((global::Monsajem_Incs.Serialization.IPreSerialize)value).PreSerialize();");
 
                         if (plan.Id == 0)
-                            code.AppendLine("Core_SR(writer, value, trustToType);");
+                            code.AppendLine("Core_SR(writer, __source, trustToType);");
                         else
                             EmitWriteStructBodyInline(code, plan, "value", new HashSet<Type>());
                     }
