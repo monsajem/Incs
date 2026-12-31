@@ -129,11 +129,30 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
         public List<Node> CacheData = new List<Node>();
         private UInt64 CacheUpdateCode;
 
+        private bool _cacheEnabled;
+        public bool CacheEnabled
+        {
+            get => _cacheEnabled;
+            set
+            {
+                if (_cacheEnabled == value)
+                    return;
+
+                _cacheEnabled = value;
+                ResetCache();
+            }
+        }
+
         private void ResetCache()
         {
-            CacheData = new List<Node>(Length);
-            for (int i = 0; i < Length; i++)
-                CacheData.Add(null);
+            if (CacheEnabled)
+            {
+                CacheData = new List<Node>(Length);
+                for (int i = 0; i < Length; i++)
+                    CacheData.Add(null);
+            }
+            else
+                CacheData = new List<Node>();
 
             unchecked
             {
@@ -235,6 +254,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             out Node Before,
             out Node Next)
         {
+            var UseCache = this.CacheEnabled;
             var CacheData = this.CacheData;
             var CacheUpdateCode = this.CacheUpdateCode;
             Before = default;
@@ -247,7 +267,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             while (Current != null)
             {
                 var cmp = position - (Current.BeforeLen + 1);
-                if (cmp >= 0)
+                if (UseCache && cmp >= 0)
                 {
                     var CP = CurrentPosition + Current.BeforeLen;
                     CacheData[CP] = Current;
@@ -281,10 +301,13 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                 if (Position < 0 || Position >= Length)
                     throw new ArgumentOutOfRangeException(nameof(Position));
 
-                var Data = CacheData[Position];
-                if (Data != null)
-                    if (Data.UpdateCode == CacheUpdateCode && Data.UpdatePosition == Position)
-                        return Data.Value;
+                if (CacheEnabled)
+                {
+                    var Data = CacheData[Position];
+                    if (Data != null)
+                        if (Data.UpdateCode == CacheUpdateCode && Data.UpdatePosition == Position)
+                            return Data.Value;
+                }
                 return GetItem(Position, out _, out _).Value;
             }
             set
@@ -440,8 +463,11 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
         End:
             Length++;
 
-            CacheUpdateCode += 1;
-            CacheData.Add(null);
+            if (CacheEnabled)
+            {
+                CacheUpdateCode += 1;
+                CacheData.Add(null);
+            }
 
             ChangedNextSequence?.Invoke((Current.FindBeforeSequnce(), Current));
 
@@ -462,8 +488,11 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             Drop(Item);
             Length--;
 
-            CacheUpdateCode += 1;
-            CacheData.RemoveAt(this.Length);
+            if (CacheEnabled)
+            {
+                CacheUpdateCode += 1;
+                CacheData.RemoveAt(this.Length);
+            }
 
             ChangedNextSequence?.Invoke((BeforeSequnce, BeforeSequnce?.FindNextSequnce()));
 
@@ -483,8 +512,11 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
             Drop(Item);
             Length--;
 
-            CacheUpdateCode += 1;
-            CacheData.RemoveAt(this.Length);
+            if (CacheEnabled)
+            {
+                CacheUpdateCode += 1;
+                CacheData.RemoveAt(this.Length);
+            }
 
 #if DEBUG
             if (Pos < 0 || Pos >= ItemsForDebug.Length ||
@@ -768,6 +800,7 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
          out Node Next,
          out int Position)
         {
+            var UseCache = this.CacheEnabled;
             var CacheData = this.CacheData;
             var CacheUpdateCode = this.CacheUpdateCode;
 
@@ -785,10 +818,12 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                 {
                     Position += Current.BeforeLen;
 
-                    Current.UpdateCode = CacheUpdateCode;
-                    Current.UpdatePosition = Position;
-
-                    CacheData[Position] = Current;
+                    if (UseCache)
+                    {
+                        Current.UpdateCode = CacheUpdateCode;
+                        Current.UpdatePosition = Position;
+                        CacheData[Position] = Current;
+                    }
 
                     return Current;
                 }
@@ -796,10 +831,12 @@ namespace Monsajem_Incs.Collection.Array.TreeBased
                 {
                     Position += Current.BeforeLen + 1;
 
-                    Current.UpdateCode = CacheUpdateCode;
-                    Current.UpdatePosition = Position - 1;
-
-                    CacheData[Position - 1] = Current;
+                    if (UseCache)
+                    {
+                        Current.UpdateCode = CacheUpdateCode;
+                        Current.UpdatePosition = Position - 1;
+                        CacheData[Position - 1] = Current;
+                    }
 
                     Before = Current;
                     Current = Current.Next;
