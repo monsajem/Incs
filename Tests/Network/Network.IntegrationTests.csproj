@@ -5,6 +5,7 @@
     <IsTestProject>true</IsTestProject>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
@@ -16,5 +17,12 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Monsajem_incs/Monsajem_incs.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="NetworkTestSupport.cs" />
+    <Compile Include="TcpSocketIntegrationTests.cs" />
+    <Compile Include="NetworkServiceIntegrationTests.cs" />
+    <Compile Include="VirtualTransportIntegrationTests.cs" />
+    <Compile Include="WebSocketIntegrationTests.cs" />
   </ItemGroup>
 </Project>
