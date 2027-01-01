@@ -868,7 +868,6 @@ namespace Monsajem_Incs.Serialization.Runtime
                 CanUseRawStructMemory(plan.Type);
 
             private static bool CanUseRawStructMemory(Type type) =>
-                global::System.Nullable.GetUnderlyingType(type) == null &&
                 global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.IsReferenceFree(type);
 
             private void EmitRawStructWriteToWriter(

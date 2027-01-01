@@ -325,9 +325,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (type == null)
                 throw new ArgumentNullException(nameof(type));
 
-            if (!type.IsValueType ||
-                type.IsByRefLike ||
-                Nullable.GetUnderlyingType(type) != null)
+            if (!type.IsValueType || type.IsByRefLike)
                 return false;
 
             return !(bool)IsReferenceFreeMethod.MakeGenericMethod(type).Invoke(null, null);
@@ -341,11 +339,11 @@ namespace Monsajem_Incs.Serialization.Runtime
             return (int)SizeOfMethod.MakeGenericMethod(type).Invoke(null, null);
         }
 
-        private static int SizeOfGeneric<T>() where T : struct =>
+        private static int SizeOfGeneric<T>() =>
             Unsafe.SizeOf<T>();
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static byte[] ToArray<T>(T value) where T : struct
+        public static byte[] ToArray<T>(T value)
         {
             EnsureReferenceFree<T>();
             var size = Unsafe.SizeOf<T>();
@@ -360,7 +358,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static T Read<T>(byte[] data, int offset, out int position) where T : struct
+        public static T Read<T>(byte[] data, int offset, out int position)
         {
             if (data == null)
                 throw new ArgumentNullException(nameof(data));
@@ -376,7 +374,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void Write<T>(RuntimeWriter writer, T value) where T : struct
+        public static void Write<T>(RuntimeWriter writer, T value)
         {
             if (writer == null)
                 throw new ArgumentNullException(nameof(writer));
@@ -388,7 +386,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static T Read<T>(RuntimeReader reader) where T : struct
+        public static T Read<T>(RuntimeReader reader)
         {
             if (reader == null)
                 throw new ArgumentNullException(nameof(reader));
@@ -398,7 +396,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void EnsureReferenceFree<T>() where T : struct
+        private static void EnsureReferenceFree<T>()
         {
             if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
                 throw new InvalidOperationException(

@@ -299,7 +299,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal T ReadRawStruct<T>() where T : struct
+        internal T ReadRawStruct<T>()
         {
             if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
                 throw new InvalidOperationException(
