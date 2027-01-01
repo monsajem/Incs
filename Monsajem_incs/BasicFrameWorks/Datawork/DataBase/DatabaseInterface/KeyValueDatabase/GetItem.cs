@@ -217,8 +217,8 @@ namespace Monsajem_Incs.Database.Base
                 }
                 else
                 {
-                    _ = Insert(Value);
-                    Result = this[Value].Value;
+                    var InsertedPosition = Insert(Value);
+                    Result = GetItem(InsertedPosition).Value;
                 }
 
                 return Result;
