@@ -128,6 +128,7 @@ internal static class Program
 
         var intArray = Enumerable.Range(0, 32).Select(index => index * 17 - 9).ToArray();
         var intList = Enumerable.Range(0, 32).Select(index => index * 31 + 7).ToList();
+        var largeIntList = Enumerable.Range(0, 64).Select(index => index * 31 + 7).ToList();
 
         var complex = new ComplexSample
         {
@@ -195,6 +196,17 @@ internal static class Program
             new BenchmarkCase<List<int>>(
                 "List<Int32> (32 items)",
                 intList,
+                value => value.Serialize(),
+                bytes => bytes.Deserialize<List<int>>(),
+                value => RuntimeSerializer.Serialize(value),
+                bytes => RuntimeSerializer.Deserialize<List<int>>(bytes),
+                value => MessagePackSerializer.Serialize(value),
+                bytes => MessagePackSerializer.Deserialize<List<int>>(bytes),
+                (left, right) => right != null && left.SequenceEqual(right)),
+
+            new BenchmarkCase<List<int>>(
+                "List<Int32> (64 items)",
+                largeIntList,
                 value => value.Serialize(),
                 bytes => bytes.Deserialize<List<int>>(),
                 value => RuntimeSerializer.Serialize(value),
@@ -538,6 +550,12 @@ internal sealed class CodecAdapter<T>
 
         CollectGarbage();
         output.Add(RunReusableWriterSerialize(dataset, phase, expectedBuffer));
+
+        if (fixedSize <= 0)
+        {
+            CollectGarbage();
+            output.Add(RunOwnedBufferSerialize(dataset, phase, expectedBuffer));
+        }
     }
 
     private Measurement RunSpanSerialize(
@@ -617,6 +635,42 @@ internal sealed class CodecAdapter<T>
             dataset, phase, "Serialize", written, elapsedTicks,
             allocatedBytes, gen0Before, gen1Before, gen2Before,
             "RuntimeSerializer (Reusable Writer)");
+    }
+
+    private Measurement RunOwnedBufferSerialize(
+        string dataset,
+        string phase,
+        byte[] expectedBuffer)
+    {
+        using (var validation = RuntimeSerializer.SerializeOwned(_value))
+        {
+            if (!validation.Span.SequenceEqual(expectedBuffer))
+                throw new InvalidOperationException("RuntimeSerializer owned-buffer output differs from byte[] output.");
+        }
+
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var gen0Before = GC.CollectionCount(0);
+        var gen1Before = GC.CollectionCount(1);
+        var gen2Before = GC.CollectionCount(2);
+        var start = Stopwatch.GetTimestamp();
+        var written = 0;
+
+        for (var index = 0; index < BenchmarkCase<T>.Iterations; index++)
+        {
+            using var owned = RuntimeSerializer.SerializeOwned(_value);
+            written = owned.Length;
+        }
+
+        var elapsedTicks = Stopwatch.GetTimestamp() - start;
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        if (written != expectedBuffer.Length)
+            throw new InvalidOperationException("RuntimeSerializer owned-buffer output length changed during the measured pass.");
+
+        return CreateMeasurement(
+            dataset, phase, "Serialize", written, elapsedTicks,
+            allocatedBytes, gen0Before, gen1Before, gen2Before,
+            "RuntimeSerializer (Owned Buffer)");
     }
 
     private SerializePass RunSerialize(

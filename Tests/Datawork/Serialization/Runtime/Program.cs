@@ -102,6 +102,7 @@ internal static class Program
         TestStructFieldAccess();
         TestFixedScalarStruct();
         TestCallerOwnedBuffers();
+        TestOwnedSerializedBuffer();
         TestManagedReferenceStructFallback();
         TestCyclicGraph();
         TestDynamicType();
@@ -162,27 +163,31 @@ internal static class Program
 
     private static void TestBulkListFastPath()
     {
-        var values = Enumerable.Range(0, 256)
-            .Select(index => unchecked(index * 7919 - 1234567))
-            .ToList();
+        foreach (var count in new[] { 31, 32, 33, 256 })
+        {
+            var values = Enumerable.Range(0, count)
+                .Select(index => unchecked(index * 7919 - 1234567))
+                .ToList();
 
-        var actual = RuntimeSerializer.Serialize(values);
-        var expected = new byte[9 + values.Count * sizeof(int)];
+            var actual = RuntimeSerializer.Serialize(values);
+            var expected = new byte[9 + values.Count * sizeof(int)];
 
-        // Root List<T> reference definition: marker (1), id (0), then count.
-        expected[0] = 1;
-        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(1, 4), 0);
-        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(5, 4), values.Count);
-        for (var index = 0; index < values.Count; index++)
-            BinaryPrimitives.WriteInt32LittleEndian(
-                expected.AsSpan(9 + index * sizeof(int), sizeof(int)),
-                values[index]);
+            // Root List<T> reference definition: marker (1), id (0), then count.
+            expected[0] = 1;
+            BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(1, 4), 0);
+            BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(5, 4), values.Count);
+            for (var index = 0; index < values.Count; index++)
+                BinaryPrimitives.WriteInt32LittleEndian(
+                    expected.AsSpan(9 + index * sizeof(int), sizeof(int)),
+                    values[index]);
 
-        Assert(actual.AsSpan().SequenceEqual(expected),
-            "Bulk List<T> output changed the existing wire format.");
+            Assert(actual.AsSpan().SequenceEqual(expected),
+                "Bulk List<T> output changed the existing wire format.");
 
-        var copy = RuntimeSerializer.Deserialize<List<int>>(actual);
-        Assert(copy.SequenceEqual(values), "Bulk unmanaged-list serialization failed.");
+            var copy = RuntimeSerializer.Deserialize<List<int>>(actual);
+            Assert(copy.SequenceEqual(values),
+                $"Bulk unmanaged-list round-trip failed for {count} items.");
+        }
     }
 
     private static void TestRawStructWriterWireFormat()
@@ -420,6 +425,89 @@ internal static class Program
             "RuntimeWriter did not correctly reuse its buffer after Reset.");
     }
 
+    private static void TestOwnedSerializedBuffer()
+    {
+        var original = new RuntimeNode
+        {
+            Id = 812,
+            Name = "owned output",
+            Values = Enumerable.Range(0, 128).Select(index => index * 17 - 9).ToList(),
+            Raw = new byte[] { 9, 8, 7, 6 },
+            Payload = new RuntimePayload { Text = "direct memory", Amount = 12.75m }
+        };
+
+        var expected = RuntimeSerializer.Serialize(original);
+        RuntimeSerializedBuffer owned = RuntimeSerializer.SerializeOwned(original);
+
+        Assert(owned.Length == expected.Length,
+            "Owned serialized buffer reported an incorrect length.");
+        Assert(owned.Span.SequenceEqual(expected),
+            "Owned serialized buffer differs from the byte-array output.");
+        Assert(owned.Memory.Span.SequenceEqual(expected),
+            "Owned serialized memory differs from the byte-array output.");
+
+        owned.Dispose();
+        var disposedReadRejected = false;
+        try
+        {
+            _ = owned.Memory;
+        }
+        catch (ObjectDisposedException)
+        {
+            disposedReadRejected = true;
+        }
+        Assert(disposedReadRejected,
+            "Owned serialized memory remained accessible through its lease after disposal.");
+
+        // Disposing one lease must make its pooled writer available for the next request.
+        using (var next = RuntimeSerializer.SerializeOwned(original))
+        {
+            Assert(next.Span.SequenceEqual(expected),
+                "The writer pool was not reset correctly after an owned-buffer lease.");
+        }
+
+        var fixedValue = new RuntimeFixedScalarProbe
+        {
+            Int32Value = 987654,
+            DecimalValue = 456.125m,
+            GuidValue = Guid.Parse("e5f63c42-3a82-4b91-a26f-7aee30c5ab71")
+        };
+        var fixedExpected = RuntimeSerializer.Serialize(fixedValue);
+        using (var fixedOwned = RuntimeSerializer.SerializeOwned(fixedValue))
+        {
+            Assert(fixedOwned.Span.SequenceEqual(fixedExpected),
+                "Owned serialization changed the reference-free struct wire format.");
+        }
+
+        var rejected = false;
+        try
+        {
+            RuntimeSerializer.SerializeOwned(original, _ => throw new InvalidOperationException("trust callback"));
+        }
+        catch (InvalidOperationException)
+        {
+            rejected = true;
+        }
+        Assert(rejected, "Owned serialization did not propagate a type-trust callback failure.");
+
+        using (var afterFailure = RuntimeSerializer.SerializeOwned(original))
+        {
+            Assert(afterFailure.Span.SequenceEqual(expected),
+                "A failed owned serialization corrupted the writer pool.");
+        }
+
+        ReadOnlyMemory<byte> clearedMemory;
+        using (var clearOnDispose = RuntimeSerializer.SerializeOwned(
+            original,
+            ClearBufferOnDispose: true))
+        {
+            clearedMemory = clearOnDispose.Memory;
+        }
+
+        foreach (var value in clearedMemory.Span)
+            Assert(value == 0, "ClearBufferOnDispose did not clear the serialized payload.");
+    }
+
     private static void TestManagedReferenceStructFallback()
     {
         var original = new RuntimeManagedReferenceProbe
@@ -462,7 +550,9 @@ internal static class Program
         {
             Id = 1,
             Name = "گره اول",
-            Values = new List<int> { 2, 3, 5, 7 },
+            Values = Enumerable.Range(0, 256)
+                .Select(index => unchecked(index * 7919 - 1234567))
+                .ToList(),
             Raw = new byte[] { 10, 20, 30 },
             Payload = new RuntimePayload { Text = "داده", Amount = 12.5m },
             Fixed = new RuntimeFixedScalarProbe { Int32Value = 314159, DecimalValue = 2.718281828m }
@@ -485,7 +575,7 @@ internal static class Program
         Assert(copy.Name == "گره اول", "UTF-8 string was not restored.");
         Assert(copy.Next.Id == 2, "Nested object was not restored.");
         Assert(ReferenceEquals(copy, copy.Next.Next), "Cycle/reference identity was not preserved.");
-        Assert(copy.Values.SequenceEqual(new[] { 2, 3, 5, 7 }), "List values were not restored.");
+        Assert(copy.Values.SequenceEqual(first.Values), "Nested bulk-list values were not restored.");
         Assert(copy.Raw.SequenceEqual(new byte[] { 10, 20, 30 }), "Byte array was not restored.");
         Assert(copy.Fixed.Int32Value == 314159 && copy.Fixed.DecimalValue == 2.718281828m,
             "Nested raw struct field was not restored.");
