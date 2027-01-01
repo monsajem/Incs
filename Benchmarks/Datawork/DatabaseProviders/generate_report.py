@@ -262,7 +262,7 @@ def main():
             run_passed, run_failed, run_timed_out, run_incomplete, run_missing),
         "- **Execution:** manual dispatch only; one Windows runner; one process at a time; no parallel provider/count tests. Initial seeding is limited to five minutes per provider/count pair.",
         "", "---", "", "## Benchmark Record Schema", "",
-        "The tested type is the benchmark's own BenchmarkRecord class (not a Person entity):",
+        "The benchmark uses one logical record schema (not a Person entity). Monsajem providers use BenchmarkRecord; LiteDB stores the same fields in a BsonDocument:",
         "", fence + "csharp",
         "private sealed class BenchmarkRecord",
         "{",
