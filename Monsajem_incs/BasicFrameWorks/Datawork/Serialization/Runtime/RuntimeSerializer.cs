@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Monsajem_Incs.Serialization.Runtime
 {
@@ -9,6 +10,7 @@ namespace Monsajem_Incs.Serialization.Runtime
     /// </summary>
     public static class RuntimeSerializer
     {
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static byte[] Serialize<T>(
             T value,
             Action<Type> TrustToType = null,
@@ -18,12 +20,19 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new NotSupportedException(
                     "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
-            var fixedStructSerializer = Cache<T>.SerializeToArray;
-            if (fixedStructSerializer != null)
-                return fixedStructSerializer(value, TrustToType);
+            // The generated codec establishes this eligibility once per T. Avoid
+            // invoking its per-type array delegate on every raw-memory operation.
+            if (Cache<T>.HasRawStructMemoryFastPath)
+                return RuntimeStructMemory.ToArrayReferenceFree(value);
 
+            return SerializeToWriterFallback(value, TrustToType);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static byte[] SerializeToWriterFallback<T>(T value, Action<Type> trustToType)
+        {
             var writer = new RuntimeWriter();
-            Serialize(writer, value, TrustToType);
+            Serialize(writer, value, trustToType);
             return writer.ToArray();
         }
 
@@ -49,6 +58,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             Cache<T>.Serialize(writer, value, TrustToType);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static T Deserialize<T>(
             byte[] Data,
             Action<Type> TrustToType = null,
@@ -61,23 +71,21 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
 
-            var fixedStructDeserializer = Cache<T>.DeserializeFromArray;
-            if (fixedStructDeserializer != null)
+            if (Cache<T>.HasRawStructMemoryFastPath)
             {
-                var fixedResult = fixedStructDeserializer(Data, 0, TrustToType, out var fixedPosition);
+                var fixedResult = RuntimeStructMemory.ReadReferenceFree<T>(Data, 0, out var fixedPosition);
                 if (fixedPosition != Data.Length)
                     throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
                 return fixedResult;
             }
 
             var result = Cache<T>.Deserialize(Data, 0, TrustToType, out var position);
-
             if (position != Data.Length)
                 throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
-
             return result;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static T Deserialize<T>(
             byte[] Data,
             ref int From,
@@ -91,16 +99,14 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
 
-            var fixedStructDeserializer = Cache<T>.DeserializeFromArray;
-            if (fixedStructDeserializer != null)
+            if (Cache<T>.HasRawStructMemoryFastPath)
             {
-                var fixedResult = fixedStructDeserializer(Data, From, TrustToType, out var fixedPosition);
+                var fixedResult = RuntimeStructMemory.ReadReferenceFree<T>(Data, From, out var fixedPosition);
                 From = fixedPosition;
                 return fixedResult;
             }
 
             var result = Cache<T>.Deserialize(Data, From, TrustToType, out var position);
-
             From = position;
             return result;
         }
@@ -127,6 +133,9 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             public static readonly RuntimeDeserialize<T> DeserializeFromArray =
                 Codec.TypedDeserializeFromArray as RuntimeDeserialize<T>;
+
+            public static readonly bool HasRawStructMemoryFastPath =
+                SerializeToArray != null && DeserializeFromArray != null;
         }
 
         private static int GetFixedSize(Type type)
