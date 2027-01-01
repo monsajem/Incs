@@ -399,9 +399,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new ArgumentNullException(nameof(writer));
 
             EnsureReferenceFree<T>();
-            var bytes = MemoryMarshal.AsBytes(
-                MemoryMarshal.CreateReadOnlySpan(ref value, 1));
-            writer.WriteRawBytes(bytes);
+            ref var firstByte = ref Unsafe.As<T, byte>(ref value);
+            writer.WriteRawBytes(
+                MemoryMarshal.CreateReadOnlySpan(ref firstByte, Unsafe.SizeOf<T>()));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
