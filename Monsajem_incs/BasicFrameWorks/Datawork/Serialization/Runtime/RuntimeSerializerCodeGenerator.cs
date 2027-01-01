@@ -930,10 +930,17 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                 code.AppendLine("public static T Deserialize(byte[] data, int offset, global::System.Action<global::System.Type> trustToType, out int position)");
                 code.AppendLine("{");
-                code.AppendLine("var reader = new global::Monsajem_Incs.Serialization.Runtime.RuntimeReader(data, offset);");
+                code.AppendLine("var reader = global::Monsajem_Incs.Serialization.Runtime.RuntimeReader.Rent(data, offset);");
+                code.AppendLine("try");
+                code.AppendLine("{");
                 code.Append("var value = Read_").Append(root.Id).AppendLine("(reader, trustToType);");
                 code.AppendLine("position = reader.Position;");
                 code.AppendLine("return value;");
+                code.AppendLine("}");
+                code.AppendLine("finally");
+                code.AppendLine("{");
+                code.AppendLine("reader.Return();");
+                code.AppendLine("}");
                 code.AppendLine("}");
 
                 code.AppendLine("public static void SerializeObject(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, T value, global::System.Action<global::System.Type> trustToType)");

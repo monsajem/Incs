@@ -92,6 +92,8 @@ internal static class Program
     private static void Main()
     {
         TestScalarOffset();
+        TestComplexOffsetAndWriterReuse();
+        TestBulkArrayFastPath();
         TestRootShapes();
         TestStructFieldAccess();
         TestFixedScalarStruct();
@@ -114,6 +116,43 @@ internal static class Program
 
         Assert(first == 123 && second == 456, "Offset-based scalar read failed.");
         Assert(offset == combined.Length, "Offset was not advanced correctly.");
+    }
+
+    private static void TestComplexOffsetAndWriterReuse()
+    {
+        var writer = new RuntimeWriter();
+        RuntimeSerializer.Serialize(writer, new RuntimePayload
+        {
+            Text = "first payload",
+            Amount = 1.25m
+        });
+        RuntimeSerializer.Serialize(writer, new RuntimePayload
+        {
+            Text = "second payload",
+            Amount = 987.625m
+        });
+
+        var bytes = writer.ToArray();
+        var offset = 0;
+        var first = RuntimeSerializer.Deserialize<RuntimePayload>(bytes, ref offset);
+        var second = RuntimeSerializer.Deserialize<RuntimePayload>(bytes, ref offset);
+
+        Assert(first.Text == "first payload" && first.Amount == 1.25m,
+            "First complex offset payload failed.");
+        Assert(second.Text == "second payload" && second.Amount == 987.625m,
+            "Second complex offset payload failed.");
+        Assert(offset == bytes.Length, "Complex offset was not advanced correctly.");
+    }
+
+    private static void TestBulkArrayFastPath()
+    {
+        var values = Enumerable.Range(0, 256)
+            .Select(index => unchecked(index * 7919 - 1234567))
+            .ToArray();
+
+        var bytes = RuntimeSerializer.Serialize(values);
+        var copy = RuntimeSerializer.Deserialize<int[]>(bytes);
+        Assert(copy.SequenceEqual(values), "Bulk unmanaged-array serialization failed.");
     }
 
     private static void TestRootShapes()

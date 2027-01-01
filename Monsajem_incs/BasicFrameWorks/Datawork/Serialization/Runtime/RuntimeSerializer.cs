@@ -11,6 +11,10 @@ namespace Monsajem_Incs.Serialization.Runtime
     public static class RuntimeSerializer
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+        public static byte[] Serialize<T>(T value) =>
+            Cache<T>.Serialize(value);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static byte[] Serialize<T>(
             T value,
             Action<Type> TrustToType = null,
@@ -23,6 +27,10 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Multiple values may be appended to one writer.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+        public static void Serialize<T>(RuntimeWriter writer, T value) =>
+            Cache<T>.Serialize(writer, value);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static void Serialize<T>(
             RuntimeWriter writer,
             T value,
@@ -31,11 +39,19 @@ namespace Monsajem_Incs.Serialization.Runtime
             Cache<T>.Serialize(writer, value, TrustToType, TrustToMethod);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+        public static T Deserialize<T>(byte[] Data) =>
+            Cache<T>.Deserialize(Data);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static T Deserialize<T>(
             byte[] Data,
             Action<Type> TrustToType = null,
             Action<MethodInfo> TrustToMethod = null) =>
             Cache<T>.Deserialize(Data, TrustToType, TrustToMethod);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+        public static T Deserialize<T>(byte[] Data, ref int From) =>
+            Cache<T>.Deserialize(Data, ref From);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static T Deserialize<T>(
@@ -49,7 +65,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Returns a fixed serialized size for scalar types; -1 means variable size.
         /// Complex value types are field-encoded and are therefore reported as variable.
         /// </summary>
-        public static int SizeOf<T>() => GetFixedSize(typeof(T));
+        public static int SizeOf<T>() => SizeCache<T>.Value;
 
         /// <summary>
         /// The first hop from every public generic API is into this closed generic
@@ -58,11 +74,18 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// The generated codec is held in a nested cache and is initialized only
         /// when the non-raw fallback is actually needed.
         /// </summary>
+        private static class SizeCache<T>
+        {
+            public static readonly int Value = GetFixedSize(typeof(T));
+        }
+
         private static class Cache<T>
         {
             private static readonly bool IsReferenceFree =
                 RuntimeStructMemory.IsReferenceFree<T>();
 
+            // Reference-aware types initialize generated code only when their
+            // fallback is reached.
             private static class Generated
             {
                 private static readonly RuntimeCompiledCodec Codec =
@@ -76,6 +99,10 @@ namespace Monsajem_Incs.Serialization.Runtime
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            public static byte[] Serialize(T value) =>
+                SerializeCore(value, null);
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
             public static byte[] Serialize(
                 T value,
                 Action<Type> trustToType,
@@ -85,9 +112,14 @@ namespace Monsajem_Incs.Serialization.Runtime
                     throw new NotSupportedException(
                         "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
+                return SerializeCore(value, trustToType);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            private static byte[] SerializeCore(T value, Action<Type> trustToType)
+            {
                 if (IsReferenceFree)
                 {
-                    // This closed generic method is specialized by the JIT for T.
                     var size = Unsafe.SizeOf<T>();
                     var result = new byte[size];
                     Unsafe.As<byte, T>(ref result[0]) = value;
@@ -100,11 +132,21 @@ namespace Monsajem_Incs.Serialization.Runtime
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static byte[] SerializeGenerated(T value, Action<Type> trustToType)
             {
-                var writer = new RuntimeWriter();
-                writer.ResetReferences();
-                Generated.Serialize(writer, value, trustToType);
-                return writer.ToArray();
+                var writer = RuntimeWriter.Rent();
+                try
+                {
+                    Generated.Serialize(writer, value, trustToType);
+                    return writer.ToArray();
+                }
+                finally
+                {
+                    writer.Return();
+                }
             }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            public static void Serialize(RuntimeWriter writer, T value) =>
+                SerializeWriterCore(writer, value, null);
 
             [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
             public static void Serialize(
@@ -120,6 +162,24 @@ namespace Monsajem_Incs.Serialization.Runtime
                     throw new NotSupportedException(
                         "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
+                SerializeWriterCoreChecked(writer, value, trustToType);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            private static void SerializeWriterCore(RuntimeWriter writer, T value, Action<Type> trustToType)
+            {
+                if (writer == null)
+                    throw new ArgumentNullException(nameof(writer));
+
+                SerializeWriterCoreChecked(writer, value, trustToType);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            private static void SerializeWriterCoreChecked(
+                RuntimeWriter writer,
+                T value,
+                Action<Type> trustToType)
+            {
                 writer.ResetReferences();
                 if (IsReferenceFree)
                 {
@@ -131,6 +191,10 @@ namespace Monsajem_Incs.Serialization.Runtime
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            public static T Deserialize(byte[] data) =>
+                DeserializeWholeCore(data, null);
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
             public static T Deserialize(
                 byte[] data,
                 Action<Type> trustToType,
@@ -140,6 +204,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                     throw new NotSupportedException(
                         "The runtime serializer does not deserialize delegates or methods. TrustToMethod is not used.");
 
+                return DeserializeWholeCore(data, trustToType);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            private static T DeserializeWholeCore(byte[] data, Action<Type> trustToType)
+            {
                 if (data == null)
                     throw new ArgumentNullException(nameof(data));
 
@@ -162,6 +232,10 @@ namespace Monsajem_Incs.Serialization.Runtime
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            public static T Deserialize(byte[] data, ref int from) =>
+                DeserializeOffsetCore(data, ref from, null);
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
             public static T Deserialize(
                 byte[] data,
                 ref int from,
@@ -172,6 +246,15 @@ namespace Monsajem_Incs.Serialization.Runtime
                     throw new NotSupportedException(
                         "The runtime serializer does not deserialize delegates or methods. TrustToMethod is not used.");
 
+                return DeserializeOffsetCore(data, ref from, trustToType);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            private static T DeserializeOffsetCore(
+                byte[] data,
+                ref int from,
+                Action<Type> trustToType)
+            {
                 if (data == null)
                     throw new ArgumentNullException(nameof(data));
 
@@ -191,7 +274,6 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return result;
             }
         }
-
         private static int GetFixedSize(Type type)
         {
             if (type.IsEnum)
@@ -216,6 +298,9 @@ namespace Monsajem_Incs.Serialization.Runtime
 
     public static class RuntimeSerializationExtensions
     {
+        public static void SerializeRuntime<T>(this RuntimeWriter writer, T value) =>
+            RuntimeSerializer.Serialize(writer, value);
+
         public static void SerializeRuntime<T>(
             this RuntimeWriter writer,
             T value,
@@ -224,12 +309,18 @@ namespace Monsajem_Incs.Serialization.Runtime
             RuntimeSerializer.Serialize(writer, value, TrustToType);
         }
 
+        public static byte[] SerializeRuntime<T>(this T value) =>
+            RuntimeSerializer.Serialize(value);
+
         public static byte[] SerializeRuntime<T>(
             this T value,
             Action<Type> TrustToType = null)
         {
             return RuntimeSerializer.Serialize(value, TrustToType);
         }
+
+        public static T DeserializeRuntime<T>(this byte[] data) =>
+            RuntimeSerializer.Deserialize<T>(data);
 
         public static T DeserializeRuntime<T>(
             this byte[] data,
@@ -243,6 +334,9 @@ namespace Monsajem_Incs.Serialization.Runtime
         {
             return RuntimeSerializer.Deserialize<T>(data, TrustToType);
         }
+
+        public static T DeserializeRuntime<T>(this byte[] data, ref int From) =>
+            RuntimeSerializer.Deserialize<T>(data, ref From);
 
         public static T DeserializeRuntime<T>(
             this byte[] data,
