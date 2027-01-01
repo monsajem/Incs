@@ -7,6 +7,7 @@ using Monsajem_Incs.Database.CDN;
 using Monsajem_Incs.Database.DirectoryTable;
 using Monsajem_Incs.Database.Register;
 using Monsajem_Incs.Database.Stream;
+using LiteDB;
 
 internal static class Program
 {
@@ -136,8 +137,7 @@ internal static class Program
             // Warm-up uses a separate temporary table and is never part of the measured dataset.
             WarmUp(result.Provider, Path.Combine(root, "warmup"));
 
-            using var lease = CreateTable(result.Provider, Path.Combine(root, "measured"));
-            var table = lease.Table;
+            using var table = CreateTable(result.Provider, Path.Combine(root, "measured"));
 
             // Phase 1: prepare the complete dataset exactly once. No timing data is taken here.
             var preparation = Stopwatch.StartNew();
@@ -145,7 +145,7 @@ internal static class Program
             preparation.Stop();
 
             result.PreparationMilliseconds = preparation.Elapsed.TotalMilliseconds;
-            result.PreparedRecordCount = table.KeysInfo.Keys.Length;
+            result.PreparedRecordCount = table.Count;
             if (result.PreparedRecordCount != result.RecordCount)
                 throw new InvalidOperationException(
                     $"Preparation mismatch: expected {result.RecordCount:N0}, " +
@@ -173,7 +173,7 @@ internal static class Program
             RunOperation(result, output, "Delete_4",
                 operation => RunDelete(table, deletePositions, operation));
 
-            result.FinalRecordCount = table.KeysInfo.Keys.Length;
+            result.FinalRecordCount = table.Count;
             if (result.FinalRecordCount != result.RecordCount)
                 throw new InvalidOperationException(
                     $"Final row-count mismatch: expected {result.RecordCount:N0}, " +
@@ -183,16 +183,16 @@ internal static class Program
             foreach (var position in updatePositions)
             {
                 var id = position * 2;
-                var item = table.GetItemOrDefaultItem(id);
-                if (item is null || item.Value.Id != id || item.Value.Payload != UpdatedPayload)
+                var item = table.Find(id);
+                if (item is null || item.Id != id || item.Payload != UpdatedPayload)
                     throw new InvalidOperationException($"Update final verification failed for record {id}.");
             }
 
             foreach (var position in insertPositions)
             {
                 var id = position * 2 + 1;
-                var item = table.GetItemOrDefaultItem(id);
-                if (item is null || item.Value.Id != id || item.Value.Payload != InsertedPayload)
+                var item = table.Find(id);
+                if (item is null || item.Id != id || item.Payload != InsertedPayload)
                     throw new InvalidOperationException($"Insert final verification failed for record {id}.");
             }
         }
@@ -246,7 +246,7 @@ internal static class Program
     }
 
     private static void RunFindItem(
-        Table<BenchmarkRecord, int> table,
+        IBenchmarkStore table,
         int[] positions,
         OperationResult operation)
     {
@@ -254,19 +254,15 @@ internal static class Program
         {
             var key = positions[index] * 2;
             BenchmarkRecord found = null;
-
-            var sample = MeasureAction(index + 1, key,
-                () => found = table.GetItemOrDefaultItem(key)?.Value);
-
+            var sample = MeasureAction(index + 1, key, () => found = table.Find(key));
             if (found is null || found.Id != key || found.Payload != InitialPayload)
                 throw new InvalidOperationException($"FindItem verification failed for key {key}.");
-
             operation.Samples.Add(sample);
         }
     }
 
     private static void RunUpdate(
-        Table<BenchmarkRecord, int> table,
+        IBenchmarkStore table,
         int[] positions,
         OperationResult operation)
     {
@@ -274,61 +270,44 @@ internal static class Program
         {
             var key = positions[index] * 2;
             var oldValue = new BenchmarkRecord { Id = key, Payload = InitialPayload };
-
             var sample = MeasureAction(index + 1, key,
                 () => table.Update(oldValue, value => value.Payload = UpdatedPayload));
-
-            var updated = table.GetItemOrDefaultItem(key);
-            if (updated is null || updated.Value.Id != key || updated.Value.Payload != UpdatedPayload)
+            var updated = table.Find(key);
+            if (updated is null || updated.Id != key || updated.Payload != UpdatedPayload)
                 throw new InvalidOperationException($"Update verification failed for key {key}.");
-
             operation.Samples.Add(sample);
         }
     }
 
     private static void RunInsert(
-        Table<BenchmarkRecord, int> table,
+        IBenchmarkStore table,
         int[] positions,
         OperationResult operation)
     {
         for (var index = 0; index < ActionsPerOperation; index++)
         {
             var key = positions[index] * 2 + 1;
-
-            var sample = MeasureAction(index + 1, key, () =>
-                table.Insert(value =>
-                {
-                    value.Id = key;
-                    value.Payload = InsertedPayload;
-                }));
-
-            var inserted = table.GetItemOrDefaultItem(key);
-            if (inserted is null || inserted.Value.Id != key || inserted.Value.Payload != InsertedPayload)
+            var sample = MeasureAction(index + 1, key, () => table.Insert(key, InsertedPayload));
+            var inserted = table.Find(key);
+            if (inserted is null || inserted.Id != key || inserted.Payload != InsertedPayload)
                 throw new InvalidOperationException($"Insert verification failed for key {key}.");
-
             operation.Samples.Add(sample);
         }
     }
 
     private static void RunDelete(
-        Table<BenchmarkRecord, int> table,
+        IBenchmarkStore table,
         int[] positions,
         OperationResult operation)
     {
-        // Delete by key, not mutable position. Descending key order keeps selection deterministic.
         var descending = positions.OrderByDescending(position => position).ToArray();
-
         for (var index = 0; index < descending.Length; index++)
         {
-            var position = descending[index];
-            var key = position * 2;
+            var key = descending[index] * 2;
             var oldValue = new BenchmarkRecord { Id = key, Payload = InitialPayload };
-
             var sample = MeasureAction(index + 1, key, () => table.Delete(oldValue));
-
-            if (table.GetItemOrDefaultItem(key) is not null)
+            if (table.Find(key) is not null)
                 throw new InvalidOperationException($"Delete verification failed for key {key}.");
-
             operation.Samples.Add(sample);
         }
     }
@@ -425,21 +404,13 @@ internal static class Program
     }
 
     private static void InsertInitialRecords(
-        Table<BenchmarkRecord, int> table,
+        IBenchmarkStore table,
         int count,
         Stopwatch preparationTimer = null)
     {
         for (var key = 0; key < count; key++)
         {
-            var currentKey = key;
-            table.Insert(value =>
-            {
-                value.Id = currentKey * 2;
-                value.Payload = InitialPayload;
-            });
-
-            // Only the measured initial seeding phase is subject to the deadline.
-            // Warm-up passes no timer and therefore remains outside this limit.
+            table.Insert(key * 2, InitialPayload);
             if (preparationTimer != null && preparationTimer.Elapsed >= PreparationTimeout)
             {
                 throw new PreparationTimeoutException(
@@ -453,12 +424,9 @@ internal static class Program
     private static void WarmUp(string provider, string root)
     {
         Directory.CreateDirectory(root);
-
         try
         {
-            using var lease = CreateTable(provider, root);
-            var table = lease.Table;
-
+            using var table = CreateTable(provider, root);
             InsertInitialRecords(table, WarmupRecordCount);
 
             var find = GetDistributedPositions(WarmupRecordCount, 1, 5);
@@ -467,26 +435,16 @@ internal static class Program
             var delete = GetDistributedPositions(WarmupRecordCount, 4, 5);
 
             foreach (var position in find)
-                _ = table.GetItemOrDefaultItem(position * 2);
-
+                _ = table.Find(position * 2);
             foreach (var position in update)
                 table.Update(new BenchmarkRecord { Id = position * 2, Payload = InitialPayload },
                     value => value.Payload = UpdatedPayload);
-
-            for (var index = 0; index < ActionsPerOperation; index++)
-            {
-                var key = insert[index] * 2 + 1;
-                table.Insert(value =>
-                {
-                    value.Id = key;
-                    value.Payload = InsertedPayload;
-                });
-            }
-
+            foreach (var position in insert)
+                table.Insert(position * 2 + 1, InsertedPayload);
             foreach (var position in delete.OrderByDescending(value => value))
                 table.Delete(new BenchmarkRecord { Id = position * 2, Payload = InitialPayload });
 
-            if (table.KeysInfo.Keys.Length != WarmupRecordCount)
+            if (table.Count != WarmupRecordCount)
                 throw new InvalidOperationException("Warm-up table did not return to its original record count.");
         }
         finally
@@ -495,13 +453,11 @@ internal static class Program
         }
     }
 
-    private static ProviderLease CreateTable(string provider, string root)
+    private static IBenchmarkStore CreateTable(string provider, string root)
     {
         Directory.CreateDirectory(root);
-
         if (provider == "cdn-table")
         {
-            // Use one fresh in-memory register for the complete provider/count run.
             DataRegister.Register = new MemoryRegister<object>();
             DataRegister.AutoSave = true;
         }
@@ -513,13 +469,16 @@ internal static class Program
         switch (provider)
         {
             case "array-table":
-                return new ProviderLease(new ArrayTable<BenchmarkRecord, int>(getKey, IsUpdateAble: false));
+                return new MonsajemBenchmarkStore(
+                    new ArrayTable<BenchmarkRecord, int>(getKey, IsUpdateAble: false));
             case "directory-table":
                 Directory.CreateDirectory(storagePath);
-                return new ProviderLease(new DirectoryTable<BenchmarkRecord, int>(storagePath, getKey, IsUpdateAble: false));
+                return new MonsajemBenchmarkStore(
+                    new DirectoryTable<BenchmarkRecord, int>(storagePath, getKey, IsUpdateAble: false));
             case "keyvalue-dirbased":
-                return new ProviderLease(new Monsajem_Incs.Database.KeyValue.DirBased.Table<BenchmarkRecord, int>(
-                    storagePath, getKey, IsUpdatAble: false));
+                return new MonsajemBenchmarkStore(
+                    new Monsajem_Incs.Database.KeyValue.DirBased.Table<BenchmarkRecord, int>(
+                        storagePath, getKey, IsUpdatAble: false));
             case "stream-table":
             {
                 var stream = new FileStream(
@@ -527,11 +486,23 @@ internal static class Program
                     FileMode.Create,
                     FileAccess.ReadWrite,
                     FileShare.None);
-                var table = new StreamTable<BenchmarkRecord, int>(uniqueName, stream, getKey, IsUpdateAble: false);
-                return new ProviderLease(table, stream);
+                try
+                {
+                    return new MonsajemBenchmarkStore(
+                        new StreamTable<BenchmarkRecord, int>(uniqueName, stream, getKey, IsUpdateAble: false),
+                        stream);
+                }
+                catch
+                {
+                    stream.Dispose();
+                    throw;
+                }
             }
             case "cdn-table":
-                return new ProviderLease(new CDNTable<BenchmarkRecord, int>(uniqueName, getKey));
+                return new MonsajemBenchmarkStore(
+                    new CDNTable<BenchmarkRecord, int>(uniqueName, getKey));
+            case "lite-db":
+                return new LiteDbBenchmarkStore(storagePath + ".db");
             default:
                 throw new ArgumentOutOfRangeException(nameof(provider), provider, "Unknown provider.");
         }
@@ -541,13 +512,9 @@ internal static class Program
     {
         string[] allowed =
         [
-            "array-table",
-            "directory-table",
-            "keyvalue-dirbased",
-            "stream-table",
-            "cdn-table"
+            "array-table", "directory-table", "keyvalue-dirbased",
+            "stream-table", "cdn-table", "lite-db"
         ];
-
         if (!allowed.Contains(provider, StringComparer.Ordinal))
             throw new ArgumentException($"Unknown provider '{provider}'.");
     }
@@ -601,33 +568,92 @@ internal static class Program
         public TimeSpan Elapsed { get; }
     }
 
-    private sealed class ProviderLease : IDisposable
+    private interface IBenchmarkStore : IDisposable
     {
-        private readonly IDisposable? owner;
+        int Count { get; }
+        BenchmarkRecord Find(int key);
+        void Update(BenchmarkRecord oldValue, Action<BenchmarkRecord> update);
+        void Insert(int key, string payload);
+        void Delete(BenchmarkRecord oldValue);
+    }
 
-        public ProviderLease(Table<BenchmarkRecord, int> table, IDisposable? owner = null)
+    private sealed class MonsajemBenchmarkStore : IBenchmarkStore
+    {
+        private readonly Table<BenchmarkRecord, int> _table;
+        private readonly IDisposable? _owner;
+
+        public MonsajemBenchmarkStore(Table<BenchmarkRecord, int> table, IDisposable? owner = null)
         {
-            Table = table;
-            this.owner = owner;
+            _table = table;
+            _owner = owner;
         }
 
-        public Table<BenchmarkRecord, int> Table { get; }
+        public int Count => _table.KeysInfo.Keys.Length;
+        public BenchmarkRecord Find(int key) => _table.GetItemOrDefaultItem(key)?.Value;
+        public void Update(BenchmarkRecord oldValue, Action<BenchmarkRecord> update) => _table.Update(oldValue, update);
+        public void Insert(int key, string payload) => _table.Insert(value =>
+        {
+            value.Id = key;
+            value.Payload = payload;
+        });
+        public void Delete(BenchmarkRecord oldValue) => _table.Delete(oldValue);
 
         public void Dispose()
         {
-            if (Table is IDisposable tableDisposable)
+            if (_table is IDisposable tableDisposable)
                 tableDisposable.Dispose();
-
-            if (owner is not null && !ReferenceEquals(owner, Table))
-                owner.Dispose();
+            if (_owner is not null && !ReferenceEquals(_owner, _table))
+                _owner.Dispose();
         }
     }
 
-    private sealed class BenchmarkRecord
+    private sealed class LiteDbBenchmarkStore : IBenchmarkStore
     {
-        public int Id;
-        public string Payload;
+        private readonly LiteDatabase _database;
+        private readonly ILiteCollection<BenchmarkRecord> _records;
+
+        public LiteDbBenchmarkStore(string filePath)
+        {
+            var mapper = new BsonMapper { IncludeFields = true };
+            mapper.Entity<BenchmarkRecord>().Id(value => value.Id);
+            _database = new LiteDatabase(
+                $"Filename={Path.GetFullPath(filePath)};Connection=Direct",
+                mapper);
+            _records = _database.GetCollection<BenchmarkRecord>("records", BsonAutoId.None);
+        }
+
+        public int Count => _records.Count();
+        public BenchmarkRecord Find(int key) => _records.FindById(key);
+
+        public void Update(BenchmarkRecord oldValue, Action<BenchmarkRecord> update)
+        {
+            var value = _records.FindById(oldValue.Id);
+            if (value is null)
+                throw new InvalidOperationException($"LiteDB record {oldValue.Id} was not found.");
+            update(value);
+            if (!_records.Update(value))
+                throw new InvalidOperationException($"LiteDB record {oldValue.Id} could not be updated.");
+        }
+
+        public void Insert(int key, string payload) =>
+            _records.Insert(new BenchmarkRecord { Id = key, Payload = payload });
+
+        public void Delete(BenchmarkRecord oldValue)
+        {
+            if (!_records.Delete(oldValue.Id))
+                throw new InvalidOperationException($"LiteDB record {oldValue.Id} could not be deleted.");
+        }
+
+        public void Dispose() => _database.Dispose();
     }
+
+}
+
+public sealed class BenchmarkRecord
+{
+    public int Id;
+    public string Payload;
+    public BenchmarkRecord() { }
 }
 
 internal sealed class ActionSample
