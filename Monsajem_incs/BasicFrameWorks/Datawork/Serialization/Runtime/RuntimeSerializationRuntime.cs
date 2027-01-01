@@ -380,8 +380,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new ArgumentNullException(nameof(writer));
 
             EnsureReferenceFree<T>();
-            var bytes = MemoryMarshal.AsBytes(
-                MemoryMarshal.CreateReadOnlySpan(ref value, 1));
+            var bytes = MemoryMarshal.CreateReadOnlySpan(
+                ref Unsafe.As<T, byte>(ref value),
+                Unsafe.SizeOf<T>());
             writer.WriteRawBytes(bytes);
         }
 
