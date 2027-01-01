@@ -308,17 +308,37 @@ namespace Monsajem_Incs.Serialization.Runtime
     /// </summary>
     public static class RuntimeStructMemory
     {
-        private static readonly MethodInfo IsReferenceFreeMethod =
-            typeof(RuntimeHelpers).GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Single(method =>
-                    method.Name == nameof(RuntimeHelpers.IsReferenceOrContainsReferences) &&
-                    method.IsGenericMethodDefinition &&
-                    method.GetParameters().Length == 0);
+        // Resolve this once per closed T without constructing a RuntimeCompiledCodec.
+        // RuntimeHelpers.IsReferenceOrContainsReferences<T>() is a runtime intrinsic,
+        // so no reflection or generated-code compilation is needed on this path.
+        private static class ReferenceFreeCache<T>
+        {
+            public static readonly bool Value =
+                typeof(T).IsValueType &&
+                !typeof(T).IsByRefLike &&
+                Nullable.GetUnderlyingType(typeof(T)) == null &&
+                !RuntimeHelpers.IsReferenceOrContainsReferences<T>();
+        }
 
-        private static readonly MethodInfo SizeOfMethod =
-            typeof(RuntimeStructMemory).GetMethod(
-                nameof(SizeOfGeneric),
-                BindingFlags.NonPublic | BindingFlags.Static);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool IsReferenceFree<T>() => ReferenceFreeCache<T>.Value;
+
+        // Keep reflection metadata lazy: fixed-layout generic paths must not
+        // initialize reflection state merely to test their eligibility.
+        private static class ReflectionCache
+        {
+            public static readonly MethodInfo IsReferenceFreeMethod =
+                typeof(RuntimeHelpers).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                    .Single(method =>
+                        method.Name == nameof(RuntimeHelpers.IsReferenceOrContainsReferences) &&
+                        method.IsGenericMethodDefinition &&
+                        method.GetParameters().Length == 0);
+
+            public static readonly MethodInfo SizeOfMethod =
+                typeof(RuntimeStructMemory).GetMethod(
+                    nameof(SizeOfGeneric),
+                    BindingFlags.NonPublic | BindingFlags.Static);
+        }
 
         public static bool IsReferenceFree(Type type)
         {
@@ -330,7 +350,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 Nullable.GetUnderlyingType(type) != null)
                 return false;
 
-            return !(bool)IsReferenceFreeMethod.MakeGenericMethod(type).Invoke(null, null);
+            return !(bool)ReflectionCache.IsReferenceFreeMethod.MakeGenericMethod(type).Invoke(null, null);
         }
 
         public static int SizeOf(Type type)
@@ -338,7 +358,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (!IsReferenceFree(type))
                 return -1;
 
-            return (int)SizeOfMethod.MakeGenericMethod(type).Invoke(null, null);
+            return (int)ReflectionCache.SizeOfMethod.MakeGenericMethod(type).Invoke(null, null);
         }
 
         private static int SizeOfGeneric<T>() where T : struct =>
@@ -373,7 +393,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void Write<T>(RuntimeWriter writer, T value) where T : struct
+        public static void Write<T>(RuntimeWriter writer, T value)
         {
             if (writer == null)
                 throw new ArgumentNullException(nameof(writer));
@@ -395,9 +415,9 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void EnsureReferenceFree<T>() where T : struct
+        private static void EnsureReferenceFree<T>()
         {
-            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+            if (!IsReferenceFree<T>())
                 throw new InvalidOperationException(
                     "Raw struct serialization cannot contain managed references.");
         }

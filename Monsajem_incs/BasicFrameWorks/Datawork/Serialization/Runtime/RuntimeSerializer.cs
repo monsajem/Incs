@@ -20,13 +20,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new NotSupportedException(
                     "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
-            // The generated codec establishes this eligibility once per T. Avoid
-            // invoking its per-type array delegate on every raw-memory operation.
-            if (Cache<T>.HasRawStructMemoryFastPath)
+            // Flat reference-free value types need no generated codec. Keep this
+            // path independent from Cache<T>, whose initialization compiles the
+            // full generated codec with Roslyn.
+            if (RuntimeStructMemory.IsReferenceFree<T>())
             {
-                // The codec has already proven that T is a non-nullable,
-                // reference-free value type. Keep the copy in this generic
-                // method so the JIT sees the exact operation at the call site.
+                // Keep the copy in this generic method so the JIT sees the exact
+                // operation at the call site. This matches the legacy fixed-size path.
                 var size = Unsafe.SizeOf<T>();
                 var result = new byte[size];
                 Unsafe.As<byte, T>(ref result[0]) = value;
@@ -63,6 +63,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                     "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
             writer.ResetReferences();
+            if (RuntimeStructMemory.IsReferenceFree<T>())
+            {
+                RuntimeStructMemory.Write(writer, value);
+                return;
+            }
+
             Cache<T>.Serialize(writer, value, TrustToType);
         }
 
@@ -79,7 +85,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
 
-            if (Cache<T>.HasRawStructMemoryFastPath)
+            if (RuntimeStructMemory.IsReferenceFree<T>())
             {
                 var size = Unsafe.SizeOf<T>();
                 if (Data.Length < size)
@@ -111,7 +117,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
 
-            if (Cache<T>.HasRawStructMemoryFastPath)
+            if (RuntimeStructMemory.IsReferenceFree<T>())
             {
                 var size = Unsafe.SizeOf<T>();
                 if ((uint)From > (uint)Data.Length || Data.Length - From < size)
