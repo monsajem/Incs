@@ -104,13 +104,17 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Returns a one-shot writer to its thread-local cache. Written bytes
         /// can be cleared before reuse; buffer and reference-table capacities are retained.
         /// </summary>
-        internal void Return(bool clearWrittenBytes = true)
+        internal void Return(
+            bool clearWrittenBytes = true,
+            bool clearEntireBuffer = false)
         {
             if (_isPooled && !_isLeased)
                 return;
 
             ResetReferences();
-            if (clearWrittenBytes && _written > 0)
+            if (clearEntireBuffer)
+                Array.Clear(_buffer, 0, _buffer.Length);
+            else if (clearWrittenBytes && _written > 0)
                 Array.Clear(_buffer, 0, _written);
             _written = 0;
 
@@ -529,7 +533,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             var writer = Interlocked.Exchange(ref _writer, null);
             if (writer != null)
             {
-                writer.Return(_clearOnDispose);
+                writer.Return(clearWrittenBytes: false, clearEntireBuffer: _clearOnDispose);
                 return;
             }
 
