@@ -166,6 +166,9 @@ namespace Monsajem_Incs.Database.Base
                     Update.UpdateCodes[StartPos].UpdateCode !=
                         await GetUpdateCodeAtPos(StartPos))
                 {
+                    // The common prefix ends before this item. Move both bounds
+                    // back so MakeUpdate exits the search and refreshes this suffix.
+                    this.EndPos = StartPos - 1;
                     this.StartPos--;
                     return;
                 }
