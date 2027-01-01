@@ -361,30 +361,38 @@ internal static class Program
 
         try
         {
+            Console.WriteLine("[TCP 01] Starting listener.");
             listener.BeginService(new IPEndPoint(IPAddress.Loopback, 0));
             var endpoint = listener.ServerSocket.LocalEndPoint;
 
             var acceptTask = Task.Run(() => listener.WaitForAccept());
             clientSocket = new TcpClientSocket();
+            Console.WriteLine("[TCP 02] Connecting client.");
             await clientSocket.Connect(endpoint).ConfigureAwait(false);
             acceptedSocket = await acceptTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            Console.WriteLine("[TCP 03] Client accepted.");
 
             var client = new AsyncOprations<EndPoint>(clientSocket, IsServer: false);
             var server = new AsyncOprations<EndPoint>(acceptedSocket, IsServer: true);
 
             var sent = CreateEnvelope();
             var receiving = server.GetData<SerializerEnvelope>();
+            Console.WriteLine("[TCP 04] Sending first serializer envelope.");
             await client.SendData(sent).ConfigureAwait(false);
+            Console.WriteLine("[TCP 05] First serializer envelope sent; awaiting receive.");
             var received = await receiving.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
             AssertEnvelope(sent, received, "TCP NetworkService");
+            Console.WriteLine("[TCP 06] First serializer envelope received.");
 
             var response = CreateEnvelope();
             response.Id = 99;
             response.Name = "server-response";
             var receivingResponse = client.GetData<SerializerEnvelope>();
+            Console.WriteLine("[TCP 07] Sending serializer response.");
             await server.SendData(response).ConfigureAwait(false);
             var receivedResponse = await receivingResponse.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
             AssertEnvelope(response, receivedResponse, "TCP NetworkService response");
+            Console.WriteLine("[TCP 08] Serializer response received.");
 
             // Exercise the DatabaseInterface Network extensions over the same
             // real TCP channel. This path serializes update metadata and rows.
@@ -392,22 +400,24 @@ internal static class Program
             var target = CreateNetworkTable();
             source.Insert(new NetworkRow { Id = 1, Name = "initial-network-row" });
 
+            Console.WriteLine("[TCP 09] Starting initial database snapshot synchronization.");
             var sendSnapshot = client.SendUpdate(source);
             var receiveSnapshot = server.GetUpdate(target);
-            await Task.WhenAll(sendSnapshot, receiveSnapshot)
-                .WaitAsync(TimeSpan.FromSeconds(15))
-                .ConfigureAwait(false);
+            await TraceTaskCompletion("initial SendUpdate", sendSnapshot);
+            await TraceTaskCompletion("initial GetUpdate", receiveSnapshot);
+            Console.WriteLine("[TCP 10] Initial database snapshot synchronization completed.");
 
             Assert(receiveSnapshot.Result, "TCP GetUpdate did not report the initial table changes.");
             Assert(target.GetItem(target.GetPosition(1)).Value.Name == "initial-network-row",
                 "TCP database synchronization did not restore the initial row.");
 
             source.Update(source.GetPosition(1), row => row.Name = "updated-network-row");
+            Console.WriteLine("[TCP 11] Starting incremental database synchronization.");
             var sendUpdate = client.SendUpdate(source);
             var receiveUpdate = server.GetUpdate(target);
-            await Task.WhenAll(sendUpdate, receiveUpdate)
-                .WaitAsync(TimeSpan.FromSeconds(15))
-                .ConfigureAwait(false);
+            await TraceTaskCompletion("incremental SendUpdate", sendUpdate);
+            await TraceTaskCompletion("incremental GetUpdate", receiveUpdate);
+            Console.WriteLine("[TCP 12] Incremental database synchronization completed.");
 
             Assert(receiveUpdate.Result, "TCP GetUpdate did not report the row update.");
             Assert(target.GetItem(target.GetPosition(1)).Value.Name == "updated-network-row",
@@ -430,6 +440,13 @@ internal static class Program
             try { listener.ServerSocket.Close(); }
             catch { }
         }
+    }
+
+    private static async Task TraceTaskCompletion(string name, Task task)
+    {
+        Console.WriteLine("[TCP WAIT] " + name + " started.");
+        await task.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+        Console.WriteLine("[TCP WAIT] " + name + " completed.");
     }
 
     private static void Assert(bool condition, string message)
