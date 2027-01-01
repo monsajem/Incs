@@ -351,10 +351,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             var size = Unsafe.SizeOf<T>();
             var result = new byte[size];
 
-            Unsafe.CopyBlockUnaligned(
-                ref result[0],
-                ref Unsafe.As<T, byte>(ref value),
-                (uint)size);
+            Unsafe.As<byte, T>(ref result[0]) = value;
 
             return result;
         }
