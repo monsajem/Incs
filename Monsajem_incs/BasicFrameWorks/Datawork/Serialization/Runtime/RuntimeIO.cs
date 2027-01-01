@@ -11,17 +11,67 @@ namespace Monsajem_Incs.Serialization.Runtime
     public sealed class RuntimeWriter
     {
         private const int InitialCapacity = 64;
-        private const int MaximumPooledCapacity = 64 * 1024;
 
         [ThreadStatic]
         private static RuntimeWriter _threadWriter;
 
-        private byte[] _buffer = new byte[InitialCapacity];
+        private byte[] _buffer;
         private int _written;
         private Dictionary<object, int> _references;
         private int _nextReferenceId;
         private bool _isPooled;
         private bool _isLeased;
+
+        public RuntimeWriter() : this(InitialCapacity)
+        {
+        }
+
+        /// <summary>
+        /// Creates a writer with a preallocated buffer.
+        /// </summary>
+        public RuntimeWriter(int initialCapacity)
+        {
+            if (initialCapacity < 1)
+                throw new ArgumentOutOfRangeException(nameof(initialCapacity));
+
+            _buffer = new byte[initialCapacity];
+        }
+
+        public int WrittenCount => _written;
+
+        public int Capacity => _buffer.Length;
+
+        /// <summary>
+        /// Read-only view of the written bytes. It remains valid only until the
+        /// writer is reset, written to, or its buffer grows.
+        /// </summary>
+        public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
+
+        /// <summary>
+        /// Read-only memory view of the written bytes. It remains valid only
+        /// until the writer is reset, written to, or its buffer grows.
+        /// </summary>
+        public ReadOnlyMemory<byte> WrittenMemory => _buffer.AsMemory(0, _written);
+
+        /// <summary>
+        /// Resets the written payload and reference scope while retaining the
+        /// current buffer and reference-table capacities. Written bytes are not cleared.
+        /// </summary>
+        /// <summary>
+        /// Resets only the output position. A subsequent call to
+        /// RuntimeSerializer.Serialize(writer, value) starts a fresh reference
+        /// scope itself. Use Reset() when reusing the low-level writer APIs.
+        /// </summary>
+        public void ResetBuffer()
+        {
+            _written = 0;
+        }
+
+        public void Reset()
+        {
+            ResetBuffer();
+            ResetReferences();
+        }
 
         /// <summary>
         /// Acquires one writer per thread for one-shot Serialize calls.
@@ -50,8 +100,8 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         /// <summary>
-        /// Returns a one-shot writer to its thread-local cache. The written
-        /// bytes are cleared before reuse and oversized buffers are discarded.
+        /// Returns a one-shot writer to its thread-local cache. Written bytes
+        /// are cleared before reuse; buffer and reference-table capacities are retained.
         /// </summary>
         internal void Return()
         {
@@ -62,9 +112,6 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (_written > 0)
                 Array.Clear(_buffer, 0, _written);
             _written = 0;
-
-            if (_buffer.Length > MaximumPooledCapacity)
-                _buffer = new byte[InitialCapacity];
 
             _isLeased = false;
         }
@@ -111,14 +158,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void ResetReferences()
         {
-            if (_references != null)
-            {
-                if (_references.EnsureCapacity(0) > 256)
-                    _references = null;
-                else
-                    _references.Clear();
-            }
-
+            _references?.Clear();
             _nextReferenceId = 0;
         }
 
@@ -254,6 +294,20 @@ namespace Monsajem_Incs.Serialization.Runtime
             Advance(bytes.Length);
         }
 
+        // Called only after the runtime serializer has verified that T contains
+        // no managed references. This writes the value directly into the
+        // destination buffer without creating a temporary Span or copying it.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void WriteRawStructMemory<T>(T value)
+        {
+            var size = Unsafe.SizeOf<T>();
+            if (_buffer.Length - _written < size)
+                EnsureCapacity(size);
+
+            Unsafe.WriteUnaligned(ref _buffer[_written], value);
+            _written += size;
+        }
+
         /// <summary>
         /// Copies unmanaged arrays directly from their source span into the
         /// writer. Little-endian systems need no intermediate byte array.
@@ -262,11 +316,30 @@ namespace Monsajem_Incs.Serialization.Runtime
         {
             if (values == null)
                 throw new ArgumentNullException(nameof(values));
-            if (values.Length == 0)
+
+            WriteUnmanagedSpan(values.AsSpan());
+        }
+
+        /// <summary>
+        /// Writes a List of unmanaged elements as one contiguous payload.
+        /// The list must not be modified while this method is executing.
+        /// </summary>
+        public void WriteUnmanagedList<T>(List<T> values) where T : unmanaged
+        {
+            if (values == null)
+                throw new ArgumentNullException(nameof(values));
+
+            WriteUnmanagedSpan(CollectionsMarshal.AsSpan(values));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void WriteUnmanagedSpan<T>(ReadOnlySpan<T> values) where T : unmanaged
+        {
+            if (values.IsEmpty)
                 return;
 
             var elementSize = Unsafe.SizeOf<T>();
-            var bytes = MemoryMarshal.AsBytes(values.AsSpan());
+            var bytes = MemoryMarshal.AsBytes(values);
 
             if (BitConverter.IsLittleEndian || elementSize == 1)
             {
@@ -288,6 +361,15 @@ namespace Monsajem_Incs.Serialization.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteNullReference() => WriteByte(0);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void WriteReferenceToken(byte marker, int id)
+        {
+            var span = GetSpan(5);
+            span[0] = marker;
+            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(1), id);
+            Advance(5);
+        }
+
         /// <summary>
         /// Writes a known-type reference token. Returns true only for the first
         /// occurrence, in which case the caller must write the object's body.
@@ -301,19 +383,20 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return false;
             }
 
-            var references = _references;
-            if (references != null && references.TryGetValue(value, out var existingId))
+            var references = _references ??=
+                new Dictionary<object, int>(ObjectReferenceComparer.Instance);
+            ref var referenceId = ref CollectionsMarshal.GetValueRefOrAddDefault(
+                references, value, out var exists);
+
+            if (exists)
             {
-                WriteByte(2);
-                WriteInt32(existingId);
+                WriteReferenceToken(2, referenceId);
                 return false;
             }
 
-            references ??= _references = new Dictionary<object, int>(ObjectReferenceComparer.Instance);
             var id = _nextReferenceId++;
-            references.Add(value, id);
-            WriteByte(1);
-            WriteInt32(id);
+            referenceId = id;
+            WriteReferenceToken(1, id);
             return true;
         }
 
@@ -330,19 +413,20 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return false;
             }
 
-            var references = _references;
-            if (references != null && references.TryGetValue(value, out var existingId))
+            var references = _references ??=
+                new Dictionary<object, int>(ObjectReferenceComparer.Instance);
+            ref var referenceId = ref CollectionsMarshal.GetValueRefOrAddDefault(
+                references, value, out var exists);
+
+            if (exists)
             {
-                WriteByte(2);
-                WriteInt32(existingId);
+                WriteReferenceToken(2, referenceId);
                 return false;
             }
 
-            references ??= _references = new Dictionary<object, int>(ObjectReferenceComparer.Instance);
             var id = _nextReferenceId++;
-            references.Add(value, id);
-            WriteByte(3);
-            WriteInt32(id);
+            referenceId = id;
+            WriteReferenceToken(3, id);
             return true;
         }
 

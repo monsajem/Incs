@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Monsajem_Incs.Serialization.Runtime
 {
@@ -13,6 +14,14 @@ namespace Monsajem_Incs.Serialization.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static byte[] Serialize<T>(T value) =>
             Cache<T>.Serialize(value);
+
+        /// <summary>
+        /// Writes a reference-free value type directly into caller-owned memory.
+        /// Returns the number of bytes written.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+        public static int Serialize<T>(T value, Span<byte> destination) =>
+            Cache<T>.Serialize(value, destination);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static byte[] Serialize<T>(
@@ -116,13 +125,34 @@ namespace Monsajem_Incs.Serialization.Runtime
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            public static int Serialize(T value, Span<byte> destination) =>
+                SerializeSpanCore(value, destination);
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            private static int SerializeSpanCore(T value, Span<byte> destination)
+            {
+                if (!IsReferenceFree)
+                    throw new NotSupportedException(
+                        "Span serialization supports only fixed-layout value types without managed references. Use RuntimeWriter for other types.");
+
+                var size = Unsafe.SizeOf<T>();
+                if (destination.Length < size)
+                    throw new ArgumentException(
+                        "The destination span is smaller than the serialized value.",
+                        nameof(destination));
+
+                Unsafe.WriteUnaligned(ref MemoryMarshal.GetReference(destination), value);
+                return size;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
             private static byte[] SerializeCore(T value, Action<Type> trustToType)
             {
                 if (IsReferenceFree)
                 {
                     var size = Unsafe.SizeOf<T>();
-                    var result = new byte[size];
-                    Unsafe.As<byte, T>(ref result[0]) = value;
+                    var result = GC.AllocateUninitializedArray<byte>(size);
+                    Unsafe.WriteUnaligned(ref MemoryMarshal.GetArrayDataReference(result), value);
                     return result;
                 }
 

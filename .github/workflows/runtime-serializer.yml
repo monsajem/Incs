@@ -6,12 +6,14 @@ on:
       - "Monsajem_incs/BasicFrameWorks/Datawork/Serialization/Runtime/**"
       - "Monsajem_incs/Monsajem_incs.csproj"
       - "Tests/Datawork/Serialization/Runtime/**"
+      - "Benchmarks/Serializer/RuntimeVsMessagePack/**"
       - ".github/workflows/runtime-serializer.yml"
   pull_request:
     paths:
       - "Monsajem_incs/BasicFrameWorks/Datawork/Serialization/Runtime/**"
       - "Monsajem_incs/Monsajem_incs.csproj"
       - "Tests/Datawork/Serialization/Runtime/**"
+      - "Benchmarks/Serializer/RuntimeVsMessagePack/**"
       - ".github/workflows/runtime-serializer.yml"
 
 permissions:
@@ -43,3 +45,9 @@ jobs:
 
       - name: Run regression tests
         run: dotnet run --project Tests/Datawork/Serialization/Runtime/RuntimeSerialization.csproj --configuration Release --no-build
+
+      - name: Restore serializer benchmark
+        run: dotnet restore Benchmarks/Serializer/RuntimeVsMessagePack/RuntimeVsMessagePack.csproj
+
+      - name: Build serializer benchmark
+        run: dotnet build Benchmarks/Serializer/RuntimeVsMessagePack/RuntimeVsMessagePack.csproj --configuration Release --no-restore
