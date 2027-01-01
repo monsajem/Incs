@@ -88,6 +88,7 @@ public sealed class NetworkServiceIntegrationTests
             IAsyncOprations client = new AsyncOprations<EndPoint>(clientSocket, IsServer: false);
             IAsyncOprations server = new AsyncOprations<EndPoint>(serverSocket, IsServer: true);
             var permissionChecks = 0;
+            using var dispatchSignals = new SemaphoreSlim(0);
             var arithmetic = new RemoteArithmetic();
             const int input = 14;
 
@@ -98,7 +99,11 @@ public sealed class NetworkServiceIntegrationTests
                 for (var i = 0; i < 13; i++)
                 {
                     await server.RunRecivedAction<int>(
-                        _ => Interlocked.Increment(ref permissionChecks),
+                        _ =>
+                        {
+                            Interlocked.Increment(ref permissionChecks);
+                            dispatchSignals.Release();
+                        },
                         input);
                 }
             });
@@ -106,73 +111,86 @@ public sealed class NetworkServiceIntegrationTests
             // 0: Action<ISyncOprations>
             await RunRemoteCall("0: Action<ISyncOprations>", () =>
                 client.RunOnOtherSide(
-                    (Action<ISyncOprations>)RemoteDelegateHandlers.AcceptOperations));
+                    (Action<ISyncOprations>)RemoteDelegateHandlers.AcceptOperations),
+                dispatchSignals, serverTask);
 
             // 1: Action<ISyncOprations, Data>
             await RunRemoteCall("1: Action<ISyncOprations, Data>", () =>
                 client.RunOnOtherSide<int>(
-                    (Action<ISyncOprations, int>)RemoteDelegateHandlers.AcceptOperationsAndData));
+                    (Action<ISyncOprations, int>)RemoteDelegateHandlers.AcceptOperationsAndData),
+                dispatchSignals, serverTask);
 
             // 2: Action
             await RunRemoteCall("2: Action", () =>
                 client.RunOnOtherSide(
-                    (Action)RemoteDelegateHandlers.Accept));
+                    (Action)RemoteDelegateHandlers.Accept),
+                dispatchSignals, serverTask);
 
             // 3: Action<Data>
             await RunRemoteCall("3: Action<Data>", () =>
                 client.RunOnOtherSide<int>(
-                    (Action<int>)RemoteDelegateHandlers.AcceptData));
+                    (Action<int>)RemoteDelegateHandlers.AcceptData),
+                dispatchSignals, serverTask);
 
             // 4: Func<Result>
             Assert.Equal(
                 42,
                 await RunRemoteCall("4: Func<Result>", () =>
                     client.RunOnOtherSide<int>(
-                        (Func<int>)RemoteDelegateHandlers.ReturnFortyTwo)));
+                        (Func<int>)RemoteDelegateHandlers.ReturnFortyTwo),
+                    dispatchSignals, serverTask));
 
             // 5: Func<Data, Result> (instance and static method targets)
             Assert.Equal(
                 42,
                 await RunRemoteCall("5a: instance Func<Data, Result>", () =>
-                    client.RunOnOtherSide<int, int>(arithmetic.Triple)));
+                    client.RunOnOtherSide<int, int>(arithmetic.Triple),
+                    dispatchSignals, serverTask));
             Assert.Equal(
                 54,
                 await RunRemoteCall("5b: static Func<Data, Result>", () =>
-                    client.RunOnOtherSide<int, int>(StaticRemoteArithmetic.AddForty)));
+                    client.RunOnOtherSide<int, int>(StaticRemoteArithmetic.AddForty),
+                    dispatchSignals, serverTask));
 
             // 6: Func<IAsyncOprations, Task>
             await RunRemoteCall("6: Func<IAsyncOprations, Task>", () =>
                 client.RunOnOtherSide(
-                    (Func<IAsyncOprations, Task>)RemoteDelegateHandlers.AcceptAsyncOperations));
+                    (Func<IAsyncOprations, Task>)RemoteDelegateHandlers.AcceptAsyncOperations),
+                dispatchSignals, serverTask);
 
             // 7: Func<IAsyncOprations, Data, Task>
             await RunRemoteCall("7: Func<IAsyncOprations, Data, Task>", () =>
                 client.RunOnOtherSide<int>(
-                    (Func<IAsyncOprations, int, Task>)RemoteDelegateHandlers.AcceptAsyncOperationsAndData));
+                    (Func<IAsyncOprations, int, Task>)RemoteDelegateHandlers.AcceptAsyncOperationsAndData),
+                dispatchSignals, serverTask);
 
             // 8: Func<Task>
             await RunRemoteCall("8: Func<Task>", () =>
                 client.RunOnOtherSide(
-                    (Func<Task>)RemoteDelegateHandlers.AcceptAsync));
+                    (Func<Task>)RemoteDelegateHandlers.AcceptAsync),
+                dispatchSignals, serverTask);
 
             // 9: Func<Data, Task>
             await RunRemoteCall("9: Func<Data, Task>", () =>
                 client.RunOnOtherSide<int>(
-                    (Func<int, Task>)RemoteDelegateHandlers.AcceptAsyncData));
+                    (Func<int, Task>)RemoteDelegateHandlers.AcceptAsyncData),
+                dispatchSignals, serverTask);
 
             // 10: Func<Task<Result>>
             Assert.Equal(
                 7,
                 await RunRemoteCall("10: Func<Task<Result>>", () =>
                     client.RunOnOtherSide<int>(
-                        (Func<Task<int>>)RemoteDelegateHandlers.ReturnAsync)));
+                        (Func<Task<int>>)RemoteDelegateHandlers.ReturnAsync),
+                    dispatchSignals, serverTask));
 
             // 11: Func<Data, Task<Result>>
             Assert.Equal(
                 16,
                 await RunRemoteCall("11: Func<Data, Task<Result>>", () =>
                     client.RunOnOtherSide<int, int>(
-                        (Func<int, Task<int>>)RemoteDelegateHandlers.ReturnAsyncWithData)));
+                        (Func<int, Task<int>>)RemoteDelegateHandlers.ReturnAsyncWithData),
+                    dispatchSignals, serverTask));
 
             await serverTask.WaitAsync(NetworkTestSupport.Timeout);
             Assert.Equal(13, permissionChecks);
@@ -183,11 +201,26 @@ public sealed class NetworkServiceIntegrationTests
         }
     }
 
-    private static async Task RunRemoteCall(string name, Func<Task> call)
+    private static async Task RunRemoteCall(
+        string name,
+        Func<Task> call,
+        SemaphoreSlim dispatchSignals,
+        Task serverTask)
     {
         try
         {
-            await call().WaitAsync(NetworkTestSupport.Timeout);
+            var operation = call();
+            var completed = await Task.WhenAny(
+                operation,
+                serverTask,
+                Task.Delay(NetworkTestSupport.Timeout));
+
+            if (completed == serverTask &&
+                (serverTask.IsFaulted || serverTask.IsCanceled))
+                await serverTask;
+
+            await operation.WaitAsync(NetworkTestSupport.Timeout);
+            await WaitForDispatch(name, dispatchSignals, serverTask);
         }
         catch (Exception exception)
         {
@@ -197,11 +230,27 @@ public sealed class NetworkServiceIntegrationTests
         }
     }
 
-    private static async Task<T> RunRemoteCall<T>(string name, Func<Task<T>> call)
+    private static async Task<T> RunRemoteCall<T>(
+        string name,
+        Func<Task<T>> call,
+        SemaphoreSlim dispatchSignals,
+        Task serverTask)
     {
         try
         {
-            return await call().WaitAsync(NetworkTestSupport.Timeout);
+            var operation = call();
+            var completed = await Task.WhenAny(
+                operation,
+                serverTask,
+                Task.Delay(NetworkTestSupport.Timeout));
+
+            if (completed == serverTask &&
+                (serverTask.IsFaulted || serverTask.IsCanceled))
+                await serverTask;
+
+            var result = await operation.WaitAsync(NetworkTestSupport.Timeout);
+            await WaitForDispatch(name, dispatchSignals, serverTask);
+            return result;
         }
         catch (Exception exception)
         {
@@ -209,6 +258,35 @@ public sealed class NetworkServiceIntegrationTests
                 $"Remote delegate request '{name}' failed.",
                 exception);
         }
+    }
+
+    private static async Task WaitForDispatch(
+        string name,
+        SemaphoreSlim dispatchSignals,
+        Task serverTask)
+    {
+        if (serverTask.IsFaulted || serverTask.IsCanceled)
+            await serverTask;
+
+        var signal = dispatchSignals.WaitAsync(NetworkTestSupport.Timeout);
+        var completed = await Task.WhenAny(signal, serverTask);
+
+        if (serverTask.IsFaulted || serverTask.IsCanceled)
+            await serverTask;
+
+        try
+        {
+            await signal;
+        }
+        catch (TimeoutException exception)
+        {
+            throw new TimeoutException(
+                $"The server did not dispatch remote delegate request '{name}'.",
+                exception);
+        }
+
+        if (serverTask.IsFaulted || serverTask.IsCanceled)
+            await serverTask;
     }
 
     private static async Task<(TcpServerSocket Listener, TcpClientSocket Client, TcpClientSocket Server)> CreateTcpPair()
