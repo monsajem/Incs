@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace Monsajem_Incs.Net.Base.Service
@@ -613,7 +612,7 @@ namespace Monsajem_Incs.Net.Base.Service
         {
 #if TRACE_NET
             Console.WriteLine($"Net:{Client.Address} {ThisType.ToString()}   {ThatType.ToString()}");
-            Console.WriteLine($"Net:{Client.Address} SendSequence:{SendSequnce} ReceiveSequence:{ReciveSequnce}");
+            Console.WriteLine($"Net:{Client.Address} Sequence:{Sequnce}");
 #endif
 
             var sequence = Sequnce;
@@ -658,7 +657,7 @@ namespace Monsajem_Incs.Net.Base.Service
         {
 #if TRACE_NET
             Console.WriteLine($"Net:{Client.Address} {ThisType.ToString()}   {ThatType.ToString()}");
-            Console.WriteLine($"Net:{Client.Address} SendSequence:{SendSequnce} ReceiveSequence:{ReciveSequnce}");
+            Console.WriteLine($"Net:{Client.Address} Sequence:{Sequnce}");
 #endif
             var sequence = Sequnce;
             Console.WriteLine($"[PARITY S] begin seq={sequence} op={ThisType} expected={ThatType}; waiting for peer");
