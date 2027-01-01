@@ -883,12 +883,8 @@ namespace Monsajem_Incs.Serialization.Runtime
                 TypePlan plan,
                 string instance)
             {
-                var size = plan.Fields.Sum(field => GetFixedScalarWireSize(field.Field.FieldType));
-                var buffer = NewInlineVariable("fixedStructBytes");
-                code.Append("global::System.Span<byte> ").Append(buffer)
-                    .Append(" = stackalloc byte[").Append(size).AppendLine("];");
-                EmitFixedScalarStructWriteFields(code, plan, instance, buffer);
-                code.Append("writer.WriteRawBytes(").Append(buffer).AppendLine(");");
+                code.Append("WriteFixedScalarStruct_").Append(plan.Id)
+                    .Append("(writer, ").Append(instance).AppendLine(");");
             }
 
             private void EmitFixedScalarStructReadFromReader(
@@ -896,12 +892,38 @@ namespace Monsajem_Incs.Serialization.Runtime
                 TypePlan plan,
                 string instance)
             {
+                code.Append(instance).Append(" = ReadFixedScalarStruct_")
+                    .Append(plan.Id).AppendLine("(reader);");
+            }
+
+
+            private void EmitFixedScalarStructMethods(StringBuilder code, TypePlan plan)
+            {
+                var typeName = GetTypeName(plan.Type);
                 var size = plan.Fields.Sum(field => GetFixedScalarWireSize(field.Field.FieldType));
-                var buffer = NewInlineVariable("fixedStructBytes");
-                code.Append("global::System.Span<byte> ").Append(buffer)
+
+                code.Append("private static void WriteFixedScalarStruct_").Append(plan.Id)
+                    .Append("(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, ")
+                    .Append(typeName).AppendLine(" value)");
+                code.AppendLine("{");
+                var writeBuffer = NewInlineVariable("fixedStructBytes");
+                code.Append("global::System.Span<byte> ").Append(writeBuffer)
                     .Append(" = stackalloc byte[").Append(size).AppendLine("];");
-                code.Append("reader.ReadRawBytes(").Append(buffer).AppendLine(");");
-                EmitFixedScalarStructReadFields(code, plan, instance, buffer);
+                EmitFixedScalarStructWriteFields(code, plan, "value", writeBuffer);
+                code.Append("writer.WriteRawBytes(").Append(writeBuffer).AppendLine(");");
+                code.AppendLine("}");
+
+                code.Append("private static ").Append(typeName).Append(" ReadFixedScalarStruct_")
+                    .Append(plan.Id).AppendLine("(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader)");
+                code.AppendLine("{");
+                var readBuffer = NewInlineVariable("fixedStructBytes");
+                code.Append("global::System.Span<byte> ").Append(readBuffer)
+                    .Append(" = stackalloc byte[").Append(size).AppendLine("];");
+                code.Append("reader.ReadRawBytes(").Append(readBuffer).AppendLine(");");
+                code.Append("var value = default(").Append(typeName).AppendLine(");");
+                EmitFixedScalarStructReadFields(code, plan, "value", readBuffer);
+                code.AppendLine("return value;");
+                code.AppendLine("}");
             }
 
             private void EmitFixedScalarStructArrayMethods(StringBuilder code, TypePlan plan)
@@ -1223,6 +1245,9 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             private void EmitPlanMethods(StringBuilder code, TypePlan plan)
             {
+                if (CanUseFixedScalarStruct(plan))
+                    EmitFixedScalarStructMethods(code, plan);
+
                 EmitWriteMethod(code, plan);
                 EmitReadMethod(code, plan);
                 EmitWriteBodyMethod(code, plan);
