@@ -2,6 +2,40 @@ namespace Monsajem_Incs.Database.Base
 {
     public partial class Table<ValueType, KeyType>
     {
+        private int LowerBound(KeyType Key)
+        {
+            var Low = 0;
+            var High = KeysInfo.Keys.Length;
+
+            while (Low < High)
+            {
+                var Middle = Low + ((High - Low) >> 1);
+                if (KeysInfo.Keys[Middle].CompareTo(Key) < 0)
+                    Low = Middle + 1;
+                else
+                    High = Middle;
+            }
+
+            return Low;
+        }
+
+        private int UpperBound(KeyType Key)
+        {
+            var Low = 0;
+            var High = KeysInfo.Keys.Length;
+
+            while (Low < High)
+            {
+                var Middle = Low + ((High - Low) >> 1);
+                if (KeysInfo.Keys[Middle].CompareTo(Key) <= 0)
+                    Low = Middle + 1;
+                else
+                    High = Middle;
+            }
+
+            return Low;
+        }
+
         public int PositionOf(ValueType Value)
         {
             AutoFillRelations?.Invoke(Value);
@@ -16,63 +50,31 @@ namespace Monsajem_Incs.Database.Base
             }
         }
 
-        // Returns the first key whose value is >= Key, or -1 when no such
-        // element exists.
+        // Returns the first key whose value is >= Key, or -1 when none exists.
         public int PositionOfEqualOrAfter(KeyType Key)
         {
             lock (this)
             {
-                var Position = KeysInfo.Keys.BinarySearch(Key).Index;
-                if (Position < 0)
-                    Position = ~Position;
-                else
-                    while (Position > 0 &&
-                           KeysInfo.Keys[Position - 1].CompareTo(Key) == 0)
-                        Position--;
-
+                var Position = LowerBound(Key);
                 return Position < KeysInfo.Keys.Length ? Position : -1;
             }
         }
 
-        // Returns the first key strictly greater than Key, or -1 when the
-        // key is already the last element or lies beyond the end.
+        // Returns the first key whose value is > Key, or -1 when none exists.
         public int PositionOfAfter(KeyType Key)
         {
             lock (this)
             {
-                var Position = KeysInfo.Keys.BinarySearch(Key).Index;
-                if (Position < 0)
-                    Position = ~Position;
-                else
-                {
-                    while (Position < KeysInfo.Keys.Length &&
-                           KeysInfo.Keys[Position].CompareTo(Key) == 0)
-                        Position++;
-                }
-
+                var Position = UpperBound(Key);
                 return Position < KeysInfo.Keys.Length ? Position : -1;
             }
         }
 
-        // Returns the last key whose value is <= Key, or -1 when no such
-        // element exists.
+        // Returns the last key whose value is <= Key, or -1 when none exists.
         public int PositionOfEqualOrBefore(KeyType Key)
         {
             lock (this)
-            {
-                var Position = KeysInfo.Keys.BinarySearch(Key).Index;
-                if (Position < 0)
-                {
-                    Position = ~Position;
-                    return Position > 0 ? Position - 1 : -1;
-                }
-
-                while (Position + 1 < KeysInfo.Keys.Length &&
-                       KeysInfo.Keys[Position + 1].CompareTo(Key) == 0)
-                    Position++;
-
-                return Position;
-            }
+                return UpperBound(Key) - 1;
         }
 
         public bool IsExist(ValueType Value) => PositionOf(Value) > -1;
