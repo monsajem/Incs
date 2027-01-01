@@ -23,6 +23,18 @@ namespace Monsajem_Incs.Serialization.Runtime
         public static int Serialize<T>(T value, Span<byte> destination) =>
             Cache<T>.Serialize(value, destination);
 
+        /// <summary>
+        /// Serializes into a disposable buffer lease. The returned Memory/Span
+        /// directly views the writer's final buffer; no ToArray copy is performed.
+        /// Dispose the lease only after the consumer has finished using the memory.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+        public static RuntimeSerializedBuffer SerializeOwned<T>(
+            T value,
+            Action<Type> TrustToType = null,
+            bool ClearBufferOnDispose = false) =>
+            Cache<T>.SerializeOwned(value, TrustToType, ClearBufferOnDispose);
+
         [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static byte[] Serialize<T>(
             T value,
@@ -157,6 +169,32 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
 
                 return SerializeGenerated(value, trustToType);
+            }
+
+            public static RuntimeSerializedBuffer SerializeOwned(
+                T value,
+                Action<Type> trustToType,
+                bool clearBufferOnDispose)
+            {
+                if (IsReferenceFree)
+                {
+                    var size = Unsafe.SizeOf<T>();
+                    var result = GC.AllocateUninitializedArray<byte>(size);
+                    Unsafe.WriteUnaligned(ref MemoryMarshal.GetArrayDataReference(result), value);
+                    return new RuntimeSerializedBuffer(result, clearBufferOnDispose);
+                }
+
+                var writer = RuntimeWriter.Rent();
+                try
+                {
+                    SerializeWriterCoreChecked(writer, value, trustToType);
+                    return new RuntimeSerializedBuffer(writer, clearBufferOnDispose);
+                }
+                catch
+                {
+                    writer.Return(clearBufferOnDispose);
+                    throw;
+                }
             }
 
             [MethodImpl(MethodImplOptions.NoInlining)]
