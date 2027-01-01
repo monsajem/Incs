@@ -403,8 +403,9 @@ internal static class Program
             Console.WriteLine("[TCP 09] Starting initial database snapshot synchronization.");
             var sendSnapshot = client.SendUpdate(source);
             var receiveSnapshot = server.GetUpdate(target);
-            await TraceTaskCompletion("initial SendUpdate", sendSnapshot);
-            await TraceTaskCompletion("initial GetUpdate", receiveSnapshot);
+            await Task.WhenAll(
+                TraceTaskCompletion("initial SendUpdate", sendSnapshot),
+                TraceTaskCompletion("initial GetUpdate", receiveSnapshot));
             Console.WriteLine("[TCP 10] Initial database snapshot synchronization completed.");
 
             Assert(receiveSnapshot.Result, "TCP GetUpdate did not report the initial table changes.");
@@ -415,8 +416,9 @@ internal static class Program
             Console.WriteLine("[TCP 11] Starting incremental database synchronization.");
             var sendUpdate = client.SendUpdate(source);
             var receiveUpdate = server.GetUpdate(target);
-            await TraceTaskCompletion("incremental SendUpdate", sendUpdate);
-            await TraceTaskCompletion("incremental GetUpdate", receiveUpdate);
+            await Task.WhenAll(
+                TraceTaskCompletion("incremental SendUpdate", sendUpdate),
+                TraceTaskCompletion("incremental GetUpdate", receiveUpdate));
             Console.WriteLine("[TCP 12] Incremental database synchronization completed.");
 
             Assert(receiveUpdate.Result, "TCP GetUpdate did not report the row update.");
