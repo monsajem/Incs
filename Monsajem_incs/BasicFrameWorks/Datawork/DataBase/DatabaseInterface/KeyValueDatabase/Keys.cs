@@ -22,8 +22,9 @@ namespace Monsajem_Incs.Database.Base
                 throw new NotSupportedException(
                     "Secondary indexes must be created from the primary table, not from another index or a PartOfTable.");
 
+            var SecondaryKeyPosition = BasicActions.Keys;
             var Result = new Table<ValueType, NewKeyType>(
-                BasicActions, GetKey, new NewKeyType[0], BasicActions.Keys, IsUnique, false);
+                BasicActions, GetKey, new NewKeyType[0], SecondaryKeyPosition, IsUnique, false);
 
             // Keep the secondary key and primary key together. Sorting by the
             // pair reproduces the old duplicate-key order (primary-key order),
@@ -80,7 +81,7 @@ namespace Monsajem_Incs.Database.Base
 
             Result.SecurityEvents.Inserting += (Info) =>
             {
-                var MyInfo = Info.Info[Result.KeyPos];
+                var MyInfo = Info.Info[SecondaryKeyPosition];
                 var Entry = (
                     SecondaryKey: (NewKeyType)MyInfo.Key,
                     PrimaryKey: (KeyType)Info.Info[0].Key);
@@ -93,7 +94,7 @@ namespace Monsajem_Incs.Database.Base
 
             Result.SecurityEvents.Deleting += (Info) =>
             {
-                var MyInfo = Info.Info[Result.KeyPos];
+                var MyInfo = Info.Info[SecondaryKeyPosition];
                 var Entry = (
                     SecondaryKey: (NewKeyType)MyInfo.Key,
                     PrimaryKey: (KeyType)Info.Info[0].Key);
@@ -106,7 +107,7 @@ namespace Monsajem_Incs.Database.Base
 
             Result.SecurityEvents.Updating += (Info) =>
             {
-                var MyInfo = Info.Info[Result.KeyPos];
+                var MyInfo = Info.Info[SecondaryKeyPosition];
                 var OldEntry = (
                     SecondaryKey: (NewKeyType)MyInfo.OldKey,
                     PrimaryKey: (KeyType)Info.Info[0].OldKey);
@@ -130,7 +131,7 @@ namespace Monsajem_Incs.Database.Base
 
             Result.Events.Inserted += (Info) =>
             {
-                var MyInfo = Info.Info[Result.KeyPos];
+                var MyInfo = Info.Info[SecondaryKeyPosition];
                 var Entry = (
                     SecondaryKey: (NewKeyType)MyInfo.Key,
                     PrimaryKey: (KeyType)Info.Info[0].Key);
@@ -139,7 +140,7 @@ namespace Monsajem_Incs.Database.Base
 
             Result.Events.Updated += (Info) =>
             {
-                var MyInfo = Info.Info[Result.KeyPos];
+                var MyInfo = Info.Info[SecondaryKeyPosition];
                 var OldEntry = (
                     SecondaryKey: (NewKeyType)MyInfo.OldKey,
                     PrimaryKey: (KeyType)Info.Info[0].OldKey);
@@ -160,7 +161,7 @@ namespace Monsajem_Incs.Database.Base
 
             Result.Events.Deleted += (Info) =>
             {
-                IndexEntries.DeleteByPosition(Info.Info[Result.KeyPos].Pos);
+                IndexEntries.DeleteByPosition(Info.Info[SecondaryKeyPosition].Pos);
             };
 
             // Subscribe only after attaching the mapping handlers above.
