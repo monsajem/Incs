@@ -55,8 +55,21 @@ namespace Monsajem_Incs.Database.Base
                         $"The existing records contain duplicate secondary key '{SecondaryKey}'.");
 
                 var PrimaryKey = KeysInfo.Keys[ItemPosition];
-                _ = Result.KeysInfo.Keys.BinaryInsert(SecondaryKey);
                 _ = IndexEntries.BinaryInsert((SecondaryKey, PrimaryKey));
+            }
+
+            // The pair index is already sorted by secondary key, so adjacent
+            // entries are sufficient to validate uniqueness without building
+            // a second temporary search index.
+            if (IsUnique)
+            {
+                for (int i = 1; i < IndexEntries.Length; i++)
+                {
+                    if (IndexEntries[i - 1].SecondaryKey.CompareTo(
+                        IndexEntries[i].SecondaryKey) == 0)
+                        throw new InvalidOperationException(
+                            $"The existing records contain duplicate secondary key '{IndexEntries[i].SecondaryKey}'.");
+                }
             }
 
             // Both arrays must have exactly the same order. For duplicate
