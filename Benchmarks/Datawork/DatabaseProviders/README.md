@@ -43,7 +43,7 @@ The test inserts 20 new records with keys interleaved between existing records, 
 
 ## Record type and key layout
 
-All providers store the same benchmark class:
+All providers are tested against the same logical record schema:
 
     private sealed class BenchmarkRecord
     {
