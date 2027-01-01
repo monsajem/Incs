@@ -610,33 +610,55 @@ internal static class Program
     private sealed class LiteDbBenchmarkStore : IBenchmarkStore
     {
         private readonly LiteDatabase _database;
-        private readonly ILiteCollection<BenchmarkRecord> _records;
+        private readonly ILiteCollection<BsonDocument> _records;
 
         public LiteDbBenchmarkStore(string filePath)
         {
-            var mapper = new BsonMapper { IncludeFields = true };
-            mapper.Entity<BenchmarkRecord>().Id(value => value.Id);
             _database = new LiteDatabase(
-                $"Filename={Path.GetFullPath(filePath)};Connection=Direct",
-                mapper);
-            _records = _database.GetCollection<BenchmarkRecord>("records", BsonAutoId.None);
+                $"Filename={Path.GetFullPath(filePath)};Connection=Direct");
+            // BsonDocument lets the benchmark preserve integer key 0 exactly;
+            // AutoId.None prevents LiteDB from replacing a missing/empty ID.
+            _records = _database.GetCollection("records", BsonAutoId.None);
         }
 
         public int Count => _records.Count();
-        public BenchmarkRecord Find(int key) => _records.FindById(key);
+
+        public BenchmarkRecord Find(int key)
+        {
+            var document = _records.FindById(key);
+            return document is null
+                ? null
+                : new BenchmarkRecord
+                {
+                    Id = document["_id"].AsInt32,
+                    Payload = document["Payload"].AsString
+                };
+        }
 
         public void Update(BenchmarkRecord oldValue, Action<BenchmarkRecord> update)
         {
-            var value = _records.FindById(oldValue.Id);
-            if (value is null)
+            var document = _records.FindById(oldValue.Id);
+            if (document is null)
                 throw new InvalidOperationException($"LiteDB record {oldValue.Id} was not found.");
+
+            var value = new BenchmarkRecord
+            {
+                Id = document["_id"].AsInt32,
+                Payload = document["Payload"].AsString
+            };
             update(value);
-            if (!_records.Update(value))
+            document["Payload"] = value.Payload;
+
+            if (!_records.Update(document))
                 throw new InvalidOperationException($"LiteDB record {oldValue.Id} could not be updated.");
         }
 
         public void Insert(int key, string payload) =>
-            _records.Insert(new BenchmarkRecord { Id = key, Payload = payload });
+            _records.Insert(new BsonDocument
+            {
+                ["_id"] = key,
+                ["Payload"] = payload
+            });
 
         public void Delete(BenchmarkRecord oldValue)
         {
@@ -649,7 +671,7 @@ internal static class Program
 
 }
 
-public sealed class BenchmarkRecord
+internal sealed class BenchmarkRecord
 {
     public int Id;
     public string Payload;
