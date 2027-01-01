@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace Monsajem_Incs.Serialization.Runtime
 {
@@ -103,17 +104,18 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Returns a one-shot writer to its thread-local cache. Written bytes
         /// are cleared before reuse; buffer and reference-table capacities are retained.
         /// </summary>
-        internal void Return()
+        internal void Return(bool clearWrittenBytes = true)
         {
-            if (!_isPooled || !_isLeased)
+            if (_isPooled && !_isLeased)
                 return;
 
             ResetReferences();
-            if (_written > 0)
+            if (clearWrittenBytes && _written > 0)
                 Array.Clear(_buffer, 0, _written);
             _written = 0;
 
-            _isLeased = false;
+            if (_isPooled)
+                _isLeased = false;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -451,6 +453,98 @@ namespace Monsajem_Incs.Serialization.Runtime
             public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
         }
     }
+
+    /// <summary>
+    /// A disposable lease over the exact memory written by RuntimeSerializer.
+    /// The payload is not copied when the lease is created.
+    /// </summary>
+    /// <remarks>
+    /// Memory and Span are valid only until Dispose. After disposal a pooled
+    /// writer may be reused and overwrite the same storage.
+    /// </remarks>
+    public sealed class RuntimeSerializedBuffer : IDisposable
+    {
+        private RuntimeWriter _writer;
+        private byte[] _ownedArray;
+        private readonly int _length;
+        private readonly bool _clearOnDispose;
+
+        internal RuntimeSerializedBuffer(RuntimeWriter writer, bool clearOnDispose)
+        {
+            _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+            _length = writer.WrittenCount;
+            _clearOnDispose = clearOnDispose;
+        }
+
+        internal RuntimeSerializedBuffer(byte[] ownedArray, bool clearOnDispose)
+        {
+            _ownedArray = ownedArray ?? throw new ArgumentNullException(nameof(ownedArray));
+            _length = ownedArray.Length;
+            _clearOnDispose = clearOnDispose;
+        }
+
+        public int Length
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return _length;
+            }
+        }
+
+        public ReadOnlyMemory<byte> Memory
+        {
+            get
+            {
+                var writer = _writer;
+                if (writer != null)
+                    return writer.WrittenMemory;
+
+                var buffer = _ownedArray;
+                if (buffer != null)
+                    return buffer.AsMemory(0, _length);
+
+                throw new ObjectDisposedException(nameof(RuntimeSerializedBuffer));
+            }
+        }
+
+        public ReadOnlySpan<byte> Span
+        {
+            get
+            {
+                var writer = _writer;
+                if (writer != null)
+                    return writer.WrittenSpan;
+
+                var buffer = _ownedArray;
+                if (buffer != null)
+                    return buffer.AsSpan(0, _length);
+
+                throw new ObjectDisposedException(nameof(RuntimeSerializedBuffer));
+            }
+        }
+
+        public void Dispose()
+        {
+            var writer = Interlocked.Exchange(ref _writer, null);
+            if (writer != null)
+            {
+                writer.Return(_clearOnDispose);
+                return;
+            }
+
+            var buffer = Interlocked.Exchange(ref _ownedArray, null);
+            if (_clearOnDispose && buffer != null)
+                Array.Clear(buffer, 0, buffer.Length);
+        }
+
+        private void ThrowIfDisposed()
+        {
+            if (_writer == null && _ownedArray == null)
+                throw new ObjectDisposedException(nameof(RuntimeSerializedBuffer));
+        }
+    }
+
     public readonly struct RuntimeReferenceToken
     {
         public RuntimeReferenceToken(byte kind, int id)
