@@ -46,7 +46,7 @@ var writer = new RuntimeWriter(initialCapacity: 4096);
 RuntimeSerializer.Serialize(writer, firstValue);
 ReadOnlySpan<byte> payload = writer.WrittenSpan;
 // Consume payload before resetting or writing to the writer again.
-writer.Reset();
+writer.ResetBuffer();
 RuntimeSerializer.Serialize(writer, secondValue);
 
 // Fast path for a fixed-layout value type without managed references:
@@ -74,9 +74,11 @@ public writer overload starts a fresh reference-ID scope while preserving the
 writer's existing byte buffer, so independent root values can be appended safely.
 `WrittenSpan` and `WrittenMemory` expose the current payload without copying.
 Their views remain valid only until the writer is reset, written to, or its buffer
-grows. `Reset()` resets the byte position and reference scope while retaining
-buffer and reference-table capacity. A capacity can be supplied to the constructor
-to avoid growth on the hot path.
+grows. `ResetBuffer()` resets only the byte position; it is the faster choice before
+the next `RuntimeSerializer.Serialize(writer, value)`, which starts its own fresh
+reference scope. `Reset()` resets both the byte position and reference scope for
+low-level writer use. Both retain buffer and reference-table capacity. A capacity
+can be supplied to the constructor to avoid growth on the hot path.
 
 The Span overload is the fastest direct output path for fixed-layout value types
 that contain no managed references. It writes directly into caller-owned memory

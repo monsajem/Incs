@@ -57,9 +57,19 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// Resets the written payload and reference scope while retaining the
         /// current buffer and reference-table capacities. Written bytes are not cleared.
         /// </summary>
-        public void Reset()
+        /// <summary>
+        /// Resets only the output position. A subsequent call to
+        /// RuntimeSerializer.Serialize(writer, value) starts a fresh reference
+        /// scope itself. Use Reset() when reusing the low-level writer APIs.
+        /// </summary>
+        public void ResetBuffer()
         {
             _written = 0;
+        }
+
+        public void Reset()
+        {
+            ResetBuffer();
             ResetReferences();
         }
 
@@ -90,8 +100,8 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         /// <summary>
-        /// Returns a one-shot writer to its thread-local cache. The written
-        /// bytes are cleared before reuse and oversized buffers are discarded.
+        /// Returns a one-shot writer to its thread-local cache. Written bytes
+        /// are cleared before reuse; buffer and reference-table capacities are retained.
         /// </summary>
         internal void Return()
         {

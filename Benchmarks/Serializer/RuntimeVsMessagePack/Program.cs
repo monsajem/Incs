@@ -591,7 +591,7 @@ internal sealed class CodecAdapter<T>
         if (!writer.WrittenSpan.SequenceEqual(expectedBuffer))
             throw new InvalidOperationException("RuntimeSerializer RuntimeWriter output differs from byte[] output.");
 
-        writer.Reset();
+        writer.ResetBuffer();
 
         var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         var gen0Before = GC.CollectionCount(0);
@@ -601,7 +601,7 @@ internal sealed class CodecAdapter<T>
 
         for (var index = 0; index < BenchmarkCase<T>.Iterations; index++)
         {
-            writer.Reset();
+            writer.ResetBuffer();
             serialize(writer, _value);
         }
 
