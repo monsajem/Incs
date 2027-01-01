@@ -16,7 +16,12 @@ repository's default branch, start it from:
 
 1. Open the repository's **Actions** tab.
 2. Select **Legacy + RuntimeSerializer vs MessagePack benchmark**.
-3. Choose **Run workflow**.
+3. In **Use workflow from**, select the branch containing the serializer changes being tested (for the current generic fast-path work, use `perf/runtime-generated-dispatch`).
+4. Choose **Run workflow**.
+
+The report records both the selected branch and exact commit. A run on `main`
+does not validate changes that exist only on a feature branch. Always check those
+two fields before interpreting the results.
 
 The workflow builds the benchmark executable and then runs the loops. The build
 step alone does not execute the benchmark.

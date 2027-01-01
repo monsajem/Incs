@@ -57,6 +57,7 @@ internal static class Program
                           ?? Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER")
                           ?? "Not captured",
                 Commit = Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "local",
+                Branch = Environment.GetEnvironmentVariable("GITHUB_REF_NAME") ?? "local",
                 MessagePackVersion = typeof(MessagePackSerializer).Assembly
                     .GetName().Version?.ToString() ?? "unknown"
             };
@@ -64,6 +65,8 @@ internal static class Program
             Console.WriteLine("Legacy + RuntimeSerializer vs MessagePack");
             Console.WriteLine("Iterations per phase and operation: " + BenchmarkCase<int>.Iterations.ToString("N0"));
             Console.WriteLine("Runtime: " + metadata.Runtime);
+            Console.WriteLine("Branch: " + metadata.Branch);
+            Console.WriteLine("Commit: " + metadata.Commit);
             Console.WriteLine("OS: " + metadata.OperatingSystem);
             Console.WriteLine();
 
@@ -247,6 +250,7 @@ internal static class Program
         builder.AppendLine("|---|---|");
         builder.AppendLine($"| Started (UTC) | {metadata.StartedUtc:O} |");
         builder.AppendLine($"| Completed (UTC) | {metadata.CompletedUtc:O} |");
+        builder.AppendLine($"| Branch | {EscapeTable(metadata.Branch)} |");
         builder.AppendLine($"| Commit | {metadata.Commit} |");
         builder.AppendLine($"| OS | {EscapeTable(metadata.OperatingSystem)} |");
         builder.AppendLine($"| Runtime | {EscapeTable(metadata.Runtime)} |");
@@ -621,6 +625,7 @@ internal sealed class BenchmarkMetadata
     public int ProcessorCount { get; set; }
     public string Machine { get; set; }
     public string CpuName { get; set; }
+    public string Branch { get; set; }
     public string Commit { get; set; }
     public string MessagePackVersion { get; set; }
 }
