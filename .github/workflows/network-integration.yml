@@ -1,0 +1,58 @@
+name: Network integration tests
+
+on:
+  pull_request:
+    paths:
+      - "Monsajem_incs/BasicFrameWorks/Network/**"
+      - "Monsajem_incs/Monsajem_incs.csproj"
+      - "Tests/Network/**"
+      - ".github/workflows/network-integration.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "Monsajem_incs/BasicFrameWorks/Network/**"
+      - "Monsajem_incs/Monsajem_incs.csproj"
+      - "Tests/Network/**"
+      - ".github/workflows/network-integration.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: network-integration-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration-tests:
+    name: ${{ matrix.configuration }} integration suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration:
+          - Debug
+          - Release
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore
+        run: dotnet restore Tests/Network/Network.IntegrationTests.csproj
+
+      - name: Build and run integration tests
+        run: >
+          dotnet test Tests/Network/Network.IntegrationTests.csproj
+          --configuration ${{ matrix.configuration }}
+          --no-restore
+          --logger "console;verbosity=normal"

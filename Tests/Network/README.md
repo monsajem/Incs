@@ -1,21 +1,27 @@
 # Network integration tests
 
-This directory contains end-to-end console tests for the networking layer, including CDN synchronization and TCP client/server communication.
+This project exercises the network code that is included in the main Monsajem_incs assembly. It is intentionally separate from the historical, manually coordinated client/server samples already under this directory.
 
-## Areas
+## Run locally
 
-- CDN: table update/synchronization tests with server data under CDN_Data and client test applications.
-- TcpService: a client project, a server project, and helper types for testing remote operations.
-- TcpService_ForTest: an older .NET Framework 4.7/4.8 test solution with separate service, client, and server projects.
+Run the suite in both configurations:
 
-## Run
+    dotnet test Tests/Network/Network.IntegrationTests.csproj --configuration Debug
+    dotnet test Tests/Network/Network.IntegrationTests.csproj --configuration Release
 
-Build/run the relevant solution under its own folder. The newer TcpService console projects target net5.0; TcpService_ForTest targets .NET Framework 4.7/4.8 and references a prebuilt Monsajem_incs_NetFramework assembly.
+The project targets the same .NET version as Monsajem_incs.csproj and uses xUnit so the tests are discoverable by dotnet test.
 
-## Important
+## Coverage
 
-- Start the server before the client unless the client test explicitly starts the server itself.
-- Ensure the configured port is available and the local firewall permits loopback traffic.
-- Both peers must use the same message types and NetworkService operation sequence.
-- CDN tests use table data and update codes; keep test data isolated.
-- Some test sources include legacy binaries/paths and may require adjustment for the current .NET 8 main project.
+- TCP connection state, duplicate connect, local and remote close, send-after-close, and graceful disconnect handshake.
+- Length-prefixed packet framing for empty payloads and the 1/125/126/65535/65536-byte boundaries.
+- Fragmented packet headers and bodies, plus concurrent packet sends to verify that headers and bodies are not interleaved.
+- Real TCP NetworkService exchanges for typed values, arrays, empty arrays, synchronization success/failure, and an authorized remote delegate call.
+- Full-duplex virtual transport and its array operations.
+- The custom WebSocket server handshake and outbound text/binary frames at the same important payload-length boundaries.
+
+The workflow runs Debug and Release separately. Debug exercises the operation-order/parity path; Release exercises the production path without Debug parity messages.
+
+## Scope notes
+
+The main project explicitly removes BasicFrameWorks/Network/WebService/WebService_Sharp.cs and the bundled BasicFrameWorks/Network/websocket-sharp sources from compilation. They are therefore not part of this assembly-level integration suite. The WebSocket test covers the compiled custom WebSocketServer/WebSocketSession send path; it does not claim to validate the excluded websocket-sharp implementation or every malformed inbound WebSocket frame.
