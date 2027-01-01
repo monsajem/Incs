@@ -654,7 +654,7 @@ namespace Monsajem_Incs.Net.Base.Service
         {
 #if TRACE_NET
             Console.WriteLine($"Net:{Client.Address} {ThisType.ToString()}   {ThatType.ToString()}");
-            Console.WriteLine($"Net:{Client.Address} Sequence:{Sequnce}");
+            Console.WriteLine($"Net:{Client.Address} SendSequence:{SendSequnce} ReceiveSequence:{ReciveSequnce}");
 #endif
 
             var sequence = GetSequence(ThisType);
@@ -699,7 +699,7 @@ namespace Monsajem_Incs.Net.Base.Service
         {
 #if TRACE_NET
             Console.WriteLine($"Net:{Client.Address} {ThisType.ToString()}   {ThatType.ToString()}");
-            Console.WriteLine($"Net:{Client.Address} Sequence:{Sequnce}");
+            Console.WriteLine($"Net:{Client.Address} SendSequence:{SendSequnce} ReceiveSequence:{ReciveSequnce}");
 #endif
             var sequence = GetSequence(ThisType);
             Console.WriteLine($"[PARITY S] begin seq={sequence} op={ThisType} expected={ThatType}; waiting for peer");
