@@ -877,7 +877,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string instance)
             {
                 var typeName = GetTypeName(plan.Type);
-                code.Append("writer.WriteRawBytes(new global::System.ReadOnlySpan<byte>(ref ")
+                code.Append("writer.WriteRawBytes(global::System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref ")
                     .Append("global::System.Runtime.CompilerServices.Unsafe.As<")
                     .Append(typeName).Append(", byte>(ref ").Append(instance)
                     .Append("), global::System.Runtime.CompilerServices.Unsafe.SizeOf<")
@@ -890,7 +890,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string instance)
             {
                 var typeName = GetTypeName(plan.Type);
-                code.Append("reader.ReadRawBytes(new global::System.Span<byte>(ref ")
+                code.Append("reader.ReadRawBytes(global::System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref ")
                     .Append("global::System.Runtime.CompilerServices.Unsafe.As<")
                     .Append(typeName).Append(", byte>(ref ").Append(instance)
                     .Append("), global::System.Runtime.CompilerServices.Unsafe.SizeOf<")
