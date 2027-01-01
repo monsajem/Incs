@@ -21,6 +21,14 @@ namespace Monsajem_Incs.Database.Base
                 ? throw new Exception($"Table with name '{Table.TableName}' is exist at TableFinder.")
                 : Tables.Add(TableInfo);
         }
+        public static bool RemoveTable(string TableName)
+        {
+            if (string.IsNullOrWhiteSpace(TableName))
+                throw new ArgumentException("A table name is required.", nameof(TableName));
+
+            return Tables.Remove(new TableInfo() { TableName = TableName });
+        }
+
         public static TableInfo FindTable(string TableName)
         {
             var TableInfo = new TableInfo() { TableName = TableName };
