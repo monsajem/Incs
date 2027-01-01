@@ -35,6 +35,33 @@ public struct RuntimePrivateFields
     public int PrivateValue => _privateValue;
 }
 
+public enum RuntimeProbeEnum : short
+{
+    Negative = -1234
+}
+
+public struct RuntimeFixedScalarProbe
+{
+    public bool BooleanValue;
+    public sbyte SByteValue;
+    public byte ByteValue;
+    public short Int16Value;
+    public ushort UInt16Value;
+    public char CharValue;
+    public int Int32Value;
+    public uint UInt32Value;
+    public long Int64Value;
+    public ulong UInt64Value;
+    public float SingleValue;
+    public double DoubleValue;
+    public decimal DecimalValue;
+    public Guid GuidValue;
+    public DateTime DateTimeValue;
+    public TimeSpan TimeSpanValue;
+    public DateTimeOffset DateTimeOffsetValue;
+    public RuntimeProbeEnum EnumValue;
+}
+
 public struct RuntimeMutableFieldProbe
 {
     public int Value;
@@ -57,6 +84,7 @@ internal static class Program
         TestScalarOffset();
         TestRootShapes();
         TestStructFieldAccess();
+        TestFixedScalarStruct();
         TestCyclicGraph();
         TestDynamicType();
 
@@ -106,6 +134,56 @@ internal static class Program
         Assert(polymorphicCopy is RuntimePayload, "Polymorphic object root type was not restored.");
         var payloadCopy = (RuntimePayload)polymorphicCopy;
         Assert(payloadCopy.Text == "dynamic root" && payloadCopy.Amount == 42.75m, "Polymorphic object root data was not restored.");
+    }
+
+    private static void TestFixedScalarStruct()
+    {
+        var original = new RuntimeFixedScalarProbe
+        {
+            BooleanValue = true,
+            SByteValue = -101,
+            ByteValue = 239,
+            Int16Value = -12345,
+            UInt16Value = 54321,
+            CharValue = '\u03A9',
+            Int32Value = -123456789,
+            UInt32Value = 3456789012,
+            Int64Value = -1234567890123456789L,
+            UInt64Value = 0xFEDCBA9876543210UL,
+            SingleValue = -123.625f,
+            DoubleValue = 987654.125,
+            DecimalValue = -9876543210.123456789m,
+            GuidValue = Guid.Parse("e5f63c42-3a82-4b91-a26f-7aee30c5ab71"),
+            DateTimeValue = new DateTime(2026, 12, 31, 12, 30, 0, DateTimeKind.Utc),
+            TimeSpanValue = TimeSpan.FromTicks(9876543210123L),
+            DateTimeOffsetValue = new DateTimeOffset(2026, 12, 31, 18, 45, 12, TimeSpan.FromMinutes(330)),
+            EnumValue = RuntimeProbeEnum.Negative
+        };
+
+        var bytes = RuntimeSerializer.Serialize(original);
+        Assert(bytes.Length == 111, "Fixed scalar struct wire size changed unexpectedly.");
+
+        var copy = RuntimeSerializer.Deserialize<RuntimeFixedScalarProbe>(bytes);
+        Assert(copy.BooleanValue == original.BooleanValue, "Boolean fixed field failed.");
+        Assert(copy.SByteValue == original.SByteValue, "SByte fixed field failed.");
+        Assert(copy.ByteValue == original.ByteValue, "Byte fixed field failed.");
+        Assert(copy.Int16Value == original.Int16Value, "Int16 fixed field failed.");
+        Assert(copy.UInt16Value == original.UInt16Value, "UInt16 fixed field failed.");
+        Assert(copy.CharValue == original.CharValue, "Char fixed field failed.");
+        Assert(copy.Int32Value == original.Int32Value, "Int32 fixed field failed.");
+        Assert(copy.UInt32Value == original.UInt32Value, "UInt32 fixed field failed.");
+        Assert(copy.Int64Value == original.Int64Value, "Int64 fixed field failed.");
+        Assert(copy.UInt64Value == original.UInt64Value, "UInt64 fixed field failed.");
+        Assert(copy.SingleValue.Equals(original.SingleValue), "Single fixed field failed.");
+        Assert(copy.DoubleValue.Equals(original.DoubleValue), "Double fixed field failed.");
+        Assert(copy.DecimalValue == original.DecimalValue, "Decimal fixed field failed.");
+        Assert(copy.GuidValue == original.GuidValue, "Guid fixed field failed.");
+        Assert(copy.DateTimeValue == original.DateTimeValue, "DateTime fixed field failed.");
+        Assert(copy.TimeSpanValue == original.TimeSpanValue, "TimeSpan fixed field failed.");
+        Assert(copy.DateTimeOffsetValue.Equals(original.DateTimeOffsetValue) &&
+               copy.DateTimeOffsetValue.Offset == original.DateTimeOffsetValue.Offset,
+            "DateTimeOffset fixed field failed.");
+        Assert(copy.EnumValue == original.EnumValue, "Enum fixed field failed.");
     }
 
     private static void TestStructFieldAccess()
