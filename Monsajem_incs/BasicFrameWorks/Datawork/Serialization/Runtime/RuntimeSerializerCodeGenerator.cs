@@ -533,6 +533,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                     return;
                 }
 
+                if (plan.Type.IsValueType && CanUseFixedScalarStruct(plan))
+                {
+                    EmitFixedScalarStructWriteToWriter(code, plan, instance);
+                    return;
+                }
+
                 EmitCoreWriteFieldsInline(code, plan, instance, inlineStack);
             }
 
@@ -728,6 +734,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                     return;
                 }
 
+                if (plan.Type.IsValueType && CanUseFixedScalarStruct(plan))
+                {
+                    EmitFixedScalarStructReadFromReader(code, plan, instance);
+                    return;
+                }
+
                 EmitCoreReadFieldsInline(code, plan, instance, inlineStack);
             }
 
@@ -863,6 +875,33 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
 
                 return true;
+            }
+
+
+            private void EmitFixedScalarStructWriteToWriter(
+                StringBuilder code,
+                TypePlan plan,
+                string instance)
+            {
+                var size = plan.Fields.Sum(field => GetFixedScalarWireSize(field.Field.FieldType));
+                var buffer = NewInlineVariable("fixedStructBytes");
+                code.Append("global::System.Span<byte> ").Append(buffer)
+                    .Append(" = stackalloc byte[").Append(size).AppendLine("];");
+                EmitFixedScalarStructWriteFields(code, plan, instance, buffer);
+                code.Append("writer.WriteRawBytes(").Append(buffer).AppendLine(");");
+            }
+
+            private void EmitFixedScalarStructReadFromReader(
+                StringBuilder code,
+                TypePlan plan,
+                string instance)
+            {
+                var size = plan.Fields.Sum(field => GetFixedScalarWireSize(field.Field.FieldType));
+                var buffer = NewInlineVariable("fixedStructBytes");
+                code.Append("global::System.Span<byte> ").Append(buffer)
+                    .Append(" = stackalloc byte[").Append(size).AppendLine("];");
+                code.Append("reader.ReadRawBytes(").Append(buffer).AppendLine(");");
+                EmitFixedScalarStructReadFields(code, plan, instance, buffer);
             }
 
             private void EmitFixedScalarStructArrayMethods(StringBuilder code, TypePlan plan)
@@ -1774,6 +1813,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                     return;
                 }
 
+                if (plan.Type.IsValueType && CanUseFixedScalarStruct(plan))
+                {
+                    EmitFixedScalarStructWriteToWriter(code, plan, instance);
+                    return;
+                }
+
                 if (plan.Type.IsValueType && typeof(IWhenCanSerialize).IsAssignableFrom(plan.Type))
                 {
                     var canSerialize = NewInlineVariable("canSerialize");
@@ -1941,6 +1986,10 @@ namespace Monsajem_Incs.Serialization.Runtime
                             EmitReadInline(code, dataType, data, inlineStack);
                             code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.SetData(ref ")
                                 .Append(target).Append(", ").Append(data).AppendLine(");");
+                        }
+                        else if (CanUseFixedScalarStruct(_plansByType[type]))
+                        {
+                            EmitFixedScalarStructReadFromReader(code, _plansByType[type], target);
                         }
                         else if (typeof(IWhenCanSerialize).IsAssignableFrom(type))
                         {
