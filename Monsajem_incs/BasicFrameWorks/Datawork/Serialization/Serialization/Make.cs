@@ -473,7 +473,8 @@ namespace Monsajem_Incs.Serialization
                                     BindingFlags.Public |
                                     BindingFlags.NonPublic |
                                     BindingFlags.CreateInstance |
-                                    BindingFlags.Instance);
+                                    BindingFlags.Instance |
+                                    BindingFlags.Static);
 
                                 var TargetType = Method.DeclaringType;
                                 LoadedFunc = Key;
