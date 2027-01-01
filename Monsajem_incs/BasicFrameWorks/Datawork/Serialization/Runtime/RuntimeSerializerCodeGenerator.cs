@@ -876,8 +876,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                 TypePlan plan,
                 string instance)
             {
-                code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Write<")
-                    .Append(GetTypeName(plan.Type)).Append(">(writer, ").Append(instance).AppendLine(");");
+                var typeName = GetTypeName(plan.Type);
+                code.Append("writer.WriteRawBytes(new global::System.ReadOnlySpan<byte>(ref ")
+                    .Append("global::System.Runtime.CompilerServices.Unsafe.As<")
+                    .Append(typeName).Append(", byte>(ref ").Append(instance)
+                    .Append("), global::System.Runtime.CompilerServices.Unsafe.SizeOf<")
+                    .Append(typeName).AppendLine(">()));");
             }
 
             private void EmitRawStructReadFromReader(
@@ -885,21 +889,32 @@ namespace Monsajem_Incs.Serialization.Runtime
                 TypePlan plan,
                 string instance)
             {
-                code.Append(instance)
-                    .Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<")
-                    .Append(GetTypeName(plan.Type)).AppendLine(">(reader);");
+                var typeName = GetTypeName(plan.Type);
+                code.Append("reader.ReadRawBytes(new global::System.Span<byte>(ref ")
+                    .Append("global::System.Runtime.CompilerServices.Unsafe.As<")
+                    .Append(typeName).Append(", byte>(ref ").Append(instance)
+                    .Append("), global::System.Runtime.CompilerServices.Unsafe.SizeOf<")
+                    .Append(typeName).AppendLine(">()));");
             }
 
             private void EmitRawStructArrayMethods(StringBuilder code, TypePlan plan)
             {
                 code.AppendLine("public static byte[] SerializeToArray(T value, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
-                code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.ToArray<T>(value);");
+                code.AppendLine("var size = global::System.Runtime.CompilerServices.Unsafe.SizeOf<T>();");
+                code.AppendLine("var result = new byte[size];");
+                code.AppendLine("global::System.Runtime.CompilerServices.Unsafe.As<byte, T>(ref result[0]) = value;");
+                code.AppendLine("return result;");
                 code.AppendLine("}");
 
                 code.AppendLine("public static T DeserializeFromArray(byte[] data, int offset, global::System.Action<global::System.Type> trustToType, out int position)");
                 code.AppendLine("{");
-                code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<T>(data, offset, out position);");
+                code.AppendLine("if (data == null) throw new global::System.ArgumentNullException(nameof(data));");
+                code.AppendLine("var size = global::System.Runtime.CompilerServices.Unsafe.SizeOf<T>();");
+                code.AppendLine("if ((uint)offset > (uint)data.Length || data.Length - offset < size) throw new global::System.IO.InvalidDataException(\\"Serialized input ended unexpectedly.\\");");
+                code.AppendLine("var value = global::System.Runtime.CompilerServices.Unsafe.ReadUnaligned<T>(ref data[offset]);");
+                code.AppendLine("position = offset + size;");
+                code.AppendLine("return value;");
                 code.AppendLine("}");
             }
 
