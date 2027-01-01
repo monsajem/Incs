@@ -39,33 +39,41 @@ namespace Monsajem_Incs.Database.Base
             get => GetItem(Key);
         }
 
+        private ValueInfo GetItemCore(int Position, bool MakeCopy)
+        {
+            var Item = KeyPos == 0 ||
+                       this is PartOfTable<ValueType, KeyType>
+                ? BasicActions.Items[Position]
+                : GetSecondaryIndexItem(Position);
+
+            if (MakeCopy)
+                Item = Item.Serialize().Deserialize(Item);
+            Events.loading?.Invoke(Item.Value);
+
+            return new ValueInfo()
+            {
+                Value = Item.Value,
+                UpdateCode = Item.UpdateCode,
+                Pos = Position,
+                Key = KeysInfo.Keys[Position],
+                Parent = this
+            };
+        }
+
         public ValueInfo GetItem(int Position, bool MakeCopy = false)
         {
             lock (this)
             {
                 using (Run.UseBlock())
-                {
-                    var Item = KeyPos == 0 ||
-                               this is PartOfTable<ValueType, KeyType>
-                        ? BasicActions.Items[Position]
-                        : GetSecondaryIndexItem(Position);
-                    if (MakeCopy)
-                        Item = Item.Serialize().Deserialize(Item);
-                    Events.loading?.Invoke(Item.Value);
-                    return new ValueInfo()
-                    {
-                        Value = Item.Value,
-                        UpdateCode = Item.UpdateCode,
-                        Pos = Position,
-                        Key = KeysInfo.Keys[Position],
-                        Parent = this
-                    };
-                }
+                    return GetItemCore(Position, MakeCopy);
             }
         }
 
         private (ValueType Value, ulong UpdateCode) GetSecondaryIndexItem(int Position)
         {
+            if (_GetSecondaryIndexItem != null)
+                return _GetSecondaryIndexItem(Position);
+
             var Key = KeysInfo.Keys[Position];
             var Occurrence = 0;
 
@@ -95,24 +103,27 @@ namespace Monsajem_Incs.Database.Base
         {
             lock (this)
             {
-                if (Occurrence < 0)
-                    throw new ArgumentOutOfRangeException(nameof(Occurrence));
+                using (Run.UseBlock())
+                {
+                    if (Occurrence < 0)
+                        throw new ArgumentOutOfRangeException(nameof(Occurrence));
 
-                var Position = KeysInfo.Keys.BinarySearch(Key).Index;
-                if (Position < 0)
-                    throw new ArgumentOutOfRangeException(nameof(Key), Key, "Key Not Exist");
+                    var FirstPosition = LowerBound(Key);
+                    if (FirstPosition >= KeysInfo.Keys.Length ||
+                        KeysInfo.Keys[FirstPosition].CompareTo(Key) != 0)
+                        throw new ArgumentOutOfRangeException(nameof(Key), Key, "Key Not Exist");
 
-                while (Position > 0 &&
-                       KeysInfo.Keys[Position - 1].CompareTo(Key) == 0)
-                    Position--;
+                    if (Occurrence >= KeysInfo.Keys.Length - FirstPosition)
+                        throw new ArgumentOutOfRangeException(
+                            nameof(Occurrence), Occurrence, "There are fewer matching keys in the table.");
 
-                Position += Occurrence;
-                if (Position >= KeysInfo.Keys.Length ||
-                    KeysInfo.Keys[Position].CompareTo(Key) != 0)
-                    throw new ArgumentOutOfRangeException(
-                        nameof(Occurrence), Occurrence, "There are fewer matching keys in the table.");
+                    var Position = FirstPosition + Occurrence;
+                    if (KeysInfo.Keys[Position].CompareTo(Key) != 0)
+                        throw new ArgumentOutOfRangeException(
+                            nameof(Occurrence), Occurrence, "There are fewer matching keys in the table.");
 
-                return GetItem(Position);
+                    return GetItemCore(Position, MakeCopy: false);
+                }
             }
         }
 
@@ -122,19 +133,11 @@ namespace Monsajem_Incs.Database.Base
             {
                 using (Run.UseBlock())
                 {
-                    return GetItem(GetPosition(Key), MakeCopy);
-                }
-            }
-        }
+                    var Position = KeysInfo.Keys.BinarySearch(Key).Index;
+                    if (Position < 0)
+                        throw new ArgumentOutOfRangeException("Key", Key, "Key Not Exist");
 
-        public int GetPosition(KeyType Key)
-        {
-            lock (this)
-            {
-                using (Run.UseBlock())
-                {
-                    var Pos = KeysInfo.Keys.BinarySearch(Key).Index;
-                    return Pos > -1 ? Pos : throw new ArgumentOutOfRangeException("Key", Key, "Key Not Exist");
+                    return GetItemCore(Position, MakeCopy);
                 }
             }
         }
@@ -214,8 +217,8 @@ namespace Monsajem_Incs.Database.Base
                 }
                 else
                 {
-                    _ = Insert(Value);
-                    Result = this[Value].Value;
+                    var InsertedPosition = Insert(Value);
+                    Result = GetItem(InsertedPosition).Value;
                 }
 
                 return Result;
