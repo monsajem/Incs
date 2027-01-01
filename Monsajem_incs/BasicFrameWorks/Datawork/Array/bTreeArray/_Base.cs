@@ -97,6 +97,35 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
         private bool _CacheEnabled;
 
         /// <summary>
+        /// Notifies when insertion or deletion changes an adjacent sequence.
+        /// Before and Next are zero-based logical indexes after the operation.
+        /// A null index represents a missing node, matching the Tree array contract.
+        /// </summary>
+        public Action<(int? Before, int? Next)> ChangedNextSequence;
+
+        private void NotifyInsertedSequence(int Position)
+        {
+            ChangedNextSequence?.Invoke((
+                Position > 0 ? Position - 1 : (int?)null,
+                Position));
+        }
+
+        private void NotifyInsertedSequenceRange(int Start, int Count)
+        {
+            var Changed = ChangedNextSequence;
+            if (Changed == null)
+                return;
+
+            for (int i = 0; i < Count; i++)
+            {
+                var Position = Start + i;
+                Changed((
+                    Position > 0 ? Position - 1 : (int?)null,
+                    Position));
+            }
+        }
+
+        /// <summary>
         /// Enables or disables the array-wide positional cache.
         /// The cache is disabled by default. Disabling it releases all cached ranges.
         /// </summary>
@@ -243,6 +272,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             if (HasFollowingLeaf)
                 ShiftCachedStarts(LeafStart + OldLeafCount, 1);
             UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
+            NotifyInsertedSequence(Position);
         }
 
         private void InsertAtEnd(ValueType Value)
@@ -262,6 +292,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
 
             // Append has no cached suffix; only a previously warmed last leaf changes.
             UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
+            NotifyInsertedSequence(Length - 1);
         }
 
         private void IncrementRightmostPath(Node Child)
@@ -289,6 +320,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             {
                 var Snapshot = Values as ValueType[] ?? new List<ValueType>(Values).ToArray();
                 BuildFromArray(Snapshot, 0, Snapshot.Length);
+                NotifyInsertedSequenceRange(0, Snapshot.Length);
                 return;
             }
 
@@ -305,6 +337,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             if (From == 0 && Length == 0)
             {
                 BuildFromArray(Values, 0, Values.Length);
+                NotifyInsertedSequenceRange(0, Values.Length);
                 return;
             }
 
@@ -328,6 +361,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             if (From == 0 && Length == 0)
             {
                 BuildFromArray(Values, Values_From, ValuesLen);
+                NotifyInsertedSequenceRange(0, ValuesLen);
                 return;
             }
 
@@ -359,6 +393,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
                 var Snapshot = new ValueType[Count];
                 SourceArray.CopyTo(SourceIndex, Snapshot, 0, Count);
                 BuildFromArray(Snapshot, 0, Snapshot.Length);
+                NotifyInsertedSequenceRange(0, Snapshot.Length);
                 return;
             }
 
@@ -370,6 +405,7 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             if (Position < 0 || Position >= Length)
                 throw new ArgumentOutOfRangeException(nameof(Position));
 
+            var ChangedNextSequence = this.ChangedNextSequence;
             var (Leaf, LocalPosition) = FindLeaf(Position);
             var LeafStart = Position - LocalPosition;
             var OldLeafCount = Leaf.Items.Count;
@@ -382,19 +418,25 @@ namespace Monsajem_Incs.Collection.Array.BTreeBased
             if (ReferenceEquals(Leaf, _Root))
             {
                 UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
-                return;
             }
-
-            if (Leaf.Items.Count >= _MinimumOccupancy)
+            else if (Leaf.Items.Count >= _MinimumOccupancy)
             {
                 if (HasFollowingLeaf)
                     ShiftCachedStarts(LeafStart + OldLeafCount, -1);
                 UpdateCachedLeaf(LeafStart, Leaf, Leaf.Items.Count);
                 RefreshUpwards(Leaf.Parent);
-                return;
             }
+            else
+                RebalanceLeaf(Leaf, LeafStart, OldLeafCount);
 
-            RebalanceLeaf(Leaf, LeafStart, OldLeafCount);
+            if (ChangedNextSequence != null)
+            {
+                var Before = Position > 0 ? Position - 1 : (int?)null;
+                var Next = Before.HasValue && Position < Length
+                    ? Position
+                    : (int?)null;
+                ChangedNextSequence((Before, Next));
+            }
         }
 
         /// <summary>
