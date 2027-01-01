@@ -58,7 +58,8 @@ var spanBytes = destination.Slice(0, written).ToArray();
 var standaloneBytes = RuntimeSerializer.Serialize(value);
 var copy = RuntimeSerializer.Deserialize<MyType>(standaloneBytes);
 
-// No-copy output: keep the lease alive until the consumer has finished using it.
+// Lease-based output avoids the final ToArray copy. Keep the lease alive
+// until the consumer has finished using the memory.
 using (var serialized = RuntimeSerializer.SerializeOwned(value))
 {
     await stream.WriteAsync(serialized.Memory);
