@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 
 namespace Monsajem_Incs.Database.Base
 {
@@ -24,27 +25,152 @@ namespace Monsajem_Incs.Database.Base
             var Result = new Table<ValueType, NewKeyType>(
                 BasicActions, GetKey, new NewKeyType[0], BasicActions.Keys, IsUnique, false);
 
+            // Keep the secondary key and primary key together. Sorting by the
+            // pair reproduces the old duplicate-key order (primary-key order),
+            // while allowing a secondary lookup to reach the primary record
+            // with one binary search instead of scanning every stored value.
+            var IndexEntries = new Collection.Array.BTreeBased.Array<
+                (NewKeyType SecondaryKey, KeyType PrimaryKey)>
+            {
+                Comparer = Comparer<
+                    (NewKeyType SecondaryKey, KeyType PrimaryKey)>.Create((Left, Right) =>
+                {
+                    var Compare = Left.SecondaryKey.CompareTo(Right.SecondaryKey);
+                    return Compare != 0
+                        ? Compare
+                        : Left.PrimaryKey.CompareTo(Right.PrimaryKey);
+                })
+            };
+
             // Build the index for records that already exist.
             foreach (var Item in BasicActions.Items)
             {
-                var Key = GetKey(Item.Value);
-                if (IsUnique && Result.KeysInfo.Keys.BinarySearch(Key).Index >= 0)
+                var SecondaryKey = GetKey(Item.Value);
+                if (IsUnique && Result.KeysInfo.Keys.BinarySearch(SecondaryKey).Index >= 0)
                     throw new InvalidOperationException(
-                        $"The existing records contain duplicate secondary key '{Key}'.");
-                _ = Result.KeysInfo.Keys.BinaryInsert(Key);
+                        $"The existing records contain duplicate secondary key '{SecondaryKey}'.");
+
+                var PrimaryKey = this.GetKey(Item.Value);
+                _ = Result.KeysInfo.Keys.BinaryInsert(SecondaryKey);
+                _ = IndexEntries.BinaryInsert((SecondaryKey, PrimaryKey));
             }
+
+            // Both arrays must have exactly the same order. For duplicate
+            // secondary keys, IndexEntries orders records by their primary key.
+            var OrderedKeys = new NewKeyType[IndexEntries.Length];
+            for (int i = 0; i < OrderedKeys.Length; i++)
+                OrderedKeys[i] = IndexEntries[i].SecondaryKey;
+            Result.KeysInfo.Keys =
+                new Collection.Array.TreeBased.Array<NewKeyType>(OrderedKeys);
+
+            // Resolve an index position through its primary key. The primary
+            // key array and Items array share positions in the owning table.
+            Result._GetSecondaryIndexItem = (Position) =>
+            {
+                var PrimaryKey = IndexEntries[Position].PrimaryKey;
+                var PrimaryPosition = KeysInfo.Keys.BinarySearch(PrimaryKey).Index;
+                if (PrimaryPosition < 0)
+                    throw new InvalidOperationException(
+                        $"Secondary index is out of sync: primary key '{PrimaryKey}' was not found.");
+                return BasicActions.Items[PrimaryPosition];
+            };
 
             // The primary table runs every secondary index's security and
             // lifecycle handlers as part of its own insert/update/delete
-            // transaction, keeping all key arrays synchronized.
+            // transaction, keeping both the key and mapping arrays synchronized.
             SecurityEvents.MakeKeys += Result.SecurityEvents.MakeKeys;
             SecurityEvents.Inserting += Result.SecurityEvents.Inserting;
             SecurityEvents.Updating += Result.SecurityEvents.Updating;
             SecurityEvents.Deleting += Result.SecurityEvents.Deleting;
 
+            Result.SecurityEvents.Inserting += (Info) =>
+            {
+                var MyInfo = Info.Info[Result.KeyPos];
+                var Entry = (
+                    SecondaryKey: (NewKeyType)MyInfo.Key,
+                    PrimaryKey: (KeyType)Info.Info[0].Key);
+                var Place = IndexEntries.BinarySearch(Entry).Index;
+                if (Place >= 0)
+                    throw new InvalidOperationException(
+                        "A secondary index entry for this primary key already exists.");
+                MyInfo.Pos = ~Place;
+            };
+
+            Result.SecurityEvents.Deleting += (Info) =>
+            {
+                var MyInfo = Info.Info[Result.KeyPos];
+                var Entry = (
+                    SecondaryKey: (NewKeyType)MyInfo.Key,
+                    PrimaryKey: (KeyType)Info.Info[0].Key);
+                var Place = IndexEntries.BinarySearch(Entry).Index;
+                if (Place < 0)
+                    throw new InvalidOperationException(
+                        "Secondary index mapping is missing the record being deleted.");
+                MyInfo.Pos = Place;
+            };
+
+            Result.SecurityEvents.Updating += (Info) =>
+            {
+                var MyInfo = Info.Info[Result.KeyPos];
+                var OldEntry = (
+                    SecondaryKey: (NewKeyType)MyInfo.OldKey,
+                    PrimaryKey: (KeyType)Info.Info[0].OldKey);
+                var NewEntry = (
+                    SecondaryKey: (NewKeyType)MyInfo.Key,
+                    PrimaryKey: (KeyType)Info.Info[0].Key);
+
+                var OldPlace = IndexEntries.BinarySearch(OldEntry).Index;
+                if (OldPlace < 0)
+                    throw new InvalidOperationException(
+                        "Secondary index mapping is missing the record being updated.");
+
+                var NewPlace = IndexEntries.BinarySearch(NewEntry).Index;
+                if (NewPlace >= 0 && NewPlace != OldPlace)
+                    throw new InvalidOperationException(
+                        "Secondary index mapping already contains the updated record.");
+
+                MyInfo.OldPos = OldPlace;
+                MyInfo.Pos = NewPlace >= 0 ? NewPlace : ~NewPlace;
+            };
+
             Events.Inserted += Result.Events.Inserted;
             Events.Updated += Result.Events.Updated;
             Events.Deleted += Result.Events.Deleted;
+
+            Result.Events.Inserted += (Info) =>
+            {
+                var MyInfo = Info.Info[Result.KeyPos];
+                var Entry = (
+                    SecondaryKey: (NewKeyType)MyInfo.Key,
+                    PrimaryKey: (KeyType)Info.Info[0].Key);
+                IndexEntries.Insert(Entry, MyInfo.Pos);
+            };
+
+            Result.Events.Updated += (Info) =>
+            {
+                var MyInfo = Info.Info[Result.KeyPos];
+                var OldEntry = (
+                    SecondaryKey: (NewKeyType)MyInfo.OldKey,
+                    PrimaryKey: (KeyType)Info.Info[0].OldKey);
+                var NewEntry = (
+                    SecondaryKey: (NewKeyType)MyInfo.Key,
+                    PrimaryKey: (KeyType)Info.Info[0].Key);
+
+                if (IndexEntries.Comparer.Compare(OldEntry, NewEntry) == 0)
+                    return;
+
+                var NewPlace = MyInfo.Pos;
+                if (MyInfo.OldPos < NewPlace)
+                    NewPlace--;
+
+                IndexEntries.DeleteByPosition(MyInfo.OldPos);
+                IndexEntries.Insert(NewEntry, NewPlace);
+            };
+
+            Result.Events.Deleted += (Info) =>
+            {
+                IndexEntries.DeleteByPosition(Info.Info[Result.KeyPos].Pos);
+            };
             Result.Events.loading += (Value) => Events.loading?.Invoke(Value);
             Result.Events.Saving += (Value) => Events.Saving?.Invoke(Value);
 
