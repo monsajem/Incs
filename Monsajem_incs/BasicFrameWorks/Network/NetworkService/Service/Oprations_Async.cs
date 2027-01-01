@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Monsajem_Incs.Net.Base.Service
@@ -291,8 +292,16 @@ namespace Monsajem_Incs.Net.Base.Service
                         });
                         ReciveTask = ReciveQueue.AddToQueue(async () =>
                         {
-                            await Sync();
-                            return HaveResult ? await GetData<object>() : null;
+                            // Do not begin reading the response until this request's
+                            // address and argument payload have been written. The send
+                            // and receive queues remain independently pipelined across
+                            // calls, but each individual request is fully transmitted
+                            // before its matching response is consumed.
+                            await SendTask.ConfigureAwait(false);
+                            await Sync().ConfigureAwait(false);
+                            return HaveResult
+                                ? await GetData<object>().ConfigureAwait(false)
+                                : null;
                         });
                     }
                     await SendTask;
@@ -528,9 +537,25 @@ namespace Monsajem_Incs.Net.Base.Service
     {
         internal ClientSocket<AddressType> Client;
         public event Action<AddressType> Misstake;
+        // Sending and receiving are independent full-duplex streams. Keep each
+        // direction ordered while allowing one send and one receive concurrently.
+        private readonly SemaphoreSlim SendDataLock = new(1, 1);
+        private readonly SemaphoreSlim GetDataLock = new(1, 1);
 #if DEBUG
         private Func<OprationType, OprationType, Task> Parity;
-        private int Sequnce = 0;
+        private int SendSequnce = 0;
+        private int ReciveSequnce = 0;
+
+        private int GetSequence(OprationType operation) =>
+            operation == OprationType.SendData ? SendSequnce : ReciveSequnce;
+
+        private void AdvanceSequence(OprationType operation)
+        {
+            if (operation == OprationType.SendData)
+                SendSequnce++;
+            else
+                ReciveSequnce++;
+        }
 #endif
         private bool IsServer;
         public AsyncOprations(
@@ -570,26 +595,46 @@ namespace Monsajem_Incs.Net.Base.Service
 
         public async Task<t> SendData<t>(t Data)
         {
+            await SendDataLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
 #if DEBUG
-            await Parity(OprationType.SendData, OprationType.GetData);
+                await Parity(OprationType.SendData, OprationType.GetData)
+                    .ConfigureAwait(false);
 #endif
-            var DataSize = Data.SizeOf();
-            if (DataSize < 0)
-                await Client.SendPacket(Data.Serialize());
-            else
-                await Client.Send(Data.Serialize());
-            return Data;
+                var DataSize = Data.SizeOf();
+                if (DataSize < 0)
+                    await Client.SendPacket(Data.Serialize()).ConfigureAwait(false);
+                else
+                    await Client.Send(Data.Serialize()).ConfigureAwait(false);
+                return Data;
+            }
+            finally
+            {
+                SendDataLock.Release();
+            }
         }
 
         public async Task<t> GetData<t>()
         {
+            await GetDataLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
 #if DEBUG
-            await Parity(OprationType.GetData, OprationType.SendData);
+                await Parity(OprationType.GetData, OprationType.SendData)
+                    .ConfigureAwait(false);
 #endif
-            t Data = default;
-            var DataSize = Data.SizeOf();
-            Data = DataSize < 0 ? Deserialize<t>(await Client.RecivePacket()) : Deserialize<t>(await Client.Recive(DataSize));
-            return Data;
+                t Data = default;
+                var DataSize = Data.SizeOf();
+                Data = DataSize < 0
+                    ? Deserialize<t>(await Client.RecivePacket().ConfigureAwait(false))
+                    : Deserialize<t>(await Client.Recive(DataSize).ConfigureAwait(false));
+                return Data;
+            }
+            finally
+            {
+                GetDataLock.Release();
+            }
         }
 
         public async Task Stop()
@@ -612,10 +657,11 @@ namespace Monsajem_Incs.Net.Base.Service
             Console.WriteLine($"Net:{Client.Address} Sequence:{Sequnce}");
 #endif
 
-            Console.WriteLine($"[PARITY C] begin seq={Sequnce} op={ThisType} expected={ThatType}");
+            var sequence = GetSequence(ThisType);
+            Console.WriteLine($"[PARITY C] begin seq={sequence} op={ThisType} expected={ThatType}");
             await Client.Send(new byte[] { (byte)ThisType });
-            await Client.Send(BitConverter.GetBytes(Sequnce));
-            Console.WriteLine($"[PARITY C] sent seq={Sequnce}; waiting for peer");
+            await Client.Send(BitConverter.GetBytes(sequence));
+            Console.WriteLine($"[PARITY C] sent seq={sequence}; waiting for peer");
 
             OprationType Status = (OprationType)(await Client.Recive(1))[0];
             int CurrentSequnce = BitConverter.ToInt32(await Client.Recive(4), 0);
@@ -623,17 +669,17 @@ namespace Monsajem_Incs.Net.Base.Service
 
             if (Status == OprationType.Exeption)
                 throw (await Client.RecivePacket()).Deserialize<Exception>();
-            if (Sequnce != CurrentSequnce)
+            if (sequence != CurrentSequnce)
             {
                 var Address = Client.Address.ToString();
-                var ex = $"Wrong Sequnce On {Address}, This side is {Sequnce}" +
+                var ex = $"Wrong Sequnce On {Address}, This side is {sequence}" +
                                        $" but other side is {CurrentSequnce}";
                 Client.AddDebugInfo(ex);
                 await Client.Disconncet();
                 throw new InvalidOperationException(ex);
             }
 
-            Sequnce++;
+            AdvanceSequence(ThisType);
 
             if (Status != ThatType)
             {
@@ -655,26 +701,27 @@ namespace Monsajem_Incs.Net.Base.Service
             Console.WriteLine($"Net:{Client.Address} {ThisType.ToString()}   {ThatType.ToString()}");
             Console.WriteLine($"Net:{Client.Address} Sequence:{Sequnce}");
 #endif
-            Console.WriteLine($"[PARITY S] begin seq={Sequnce} op={ThisType} expected={ThatType}; waiting for peer");
+            var sequence = GetSequence(ThisType);
+            Console.WriteLine($"[PARITY S] begin seq={sequence} op={ThisType} expected={ThatType}; waiting for peer");
             OprationType Status = (OprationType)(await Client.Recive(1))[0];
             int CurrentSequnce = BitConverter.ToInt32(await Client.Recive(4), 0);
             Console.WriteLine($"[PARITY S] received seq={CurrentSequnce} op={Status}");
 
             await Client.Send(new byte[] { (byte)ThisType });
-            await Client.Send(BitConverter.GetBytes(Sequnce));
-            Console.WriteLine($"[PARITY S] sent seq={Sequnce} op={ThisType}");
+            await Client.Send(BitConverter.GetBytes(sequence));
+            Console.WriteLine($"[PARITY S] sent seq={sequence} op={ThisType}");
 
-            if (Sequnce != CurrentSequnce)
+            if (sequence != CurrentSequnce)
             {
                 var Address = Client.Address.ToString();
-                var ex = $"Wrong Sequnce On {Address}, This side is {Sequnce}" +
+                var ex = $"Wrong Sequnce On {Address}, This side is {sequence}" +
                                        $" but other side is {CurrentSequnce}";
                 Client.AddDebugInfo(ex);
                 await Client.Disconncet();
                 throw new InvalidOperationException(ex);
             }
 
-            Sequnce++;
+            AdvanceSequence(ThisType);
 
             if (Status != ThatType)
             {
