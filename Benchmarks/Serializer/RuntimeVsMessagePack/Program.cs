@@ -550,6 +550,12 @@ internal sealed class CodecAdapter<T>
 
         CollectGarbage();
         output.Add(RunReusableWriterSerialize(dataset, phase, expectedBuffer));
+
+        if (fixedSize <= 0)
+        {
+            CollectGarbage();
+            output.Add(RunOwnedBufferSerialize(dataset, phase, expectedBuffer));
+        }
     }
 
     private Measurement RunSpanSerialize(
@@ -629,6 +635,42 @@ internal sealed class CodecAdapter<T>
             dataset, phase, "Serialize", written, elapsedTicks,
             allocatedBytes, gen0Before, gen1Before, gen2Before,
             "RuntimeSerializer (Reusable Writer)");
+    }
+
+    private Measurement RunOwnedBufferSerialize(
+        string dataset,
+        string phase,
+        byte[] expectedBuffer)
+    {
+        using (var validation = RuntimeSerializer.SerializeOwned(_value))
+        {
+            if (!validation.Span.SequenceEqual(expectedBuffer))
+                throw new InvalidOperationException("RuntimeSerializer owned-buffer output differs from byte[] output.");
+        }
+
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var gen0Before = GC.CollectionCount(0);
+        var gen1Before = GC.CollectionCount(1);
+        var gen2Before = GC.CollectionCount(2);
+        var start = Stopwatch.GetTimestamp();
+        var written = 0;
+
+        for (var index = 0; index < BenchmarkCase<T>.Iterations; index++)
+        {
+            using var owned = RuntimeSerializer.SerializeOwned(_value);
+            written = owned.Length;
+        }
+
+        var elapsedTicks = Stopwatch.GetTimestamp() - start;
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        if (written != expectedBuffer.Length)
+            throw new InvalidOperationException("RuntimeSerializer owned-buffer output length changed during the measured pass.");
+
+        return CreateMeasurement(
+            dataset, phase, "Serialize", written, elapsedTicks,
+            allocatedBytes, gen0Before, gen1Before, gen2Before,
+            "RuntimeSerializer (Owned Buffer)");
     }
 
     private SerializePass RunSerialize(
