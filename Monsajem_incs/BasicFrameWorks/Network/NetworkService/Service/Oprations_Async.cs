@@ -616,14 +616,11 @@ namespace Monsajem_Incs.Net.Base.Service
 #endif
 
             var sequence = Sequnce;
-            Console.WriteLine($"[PARITY C] begin seq={sequence} op={ThisType} expected={ThatType}");
             await Client.Send(new byte[] { (byte)ThisType });
             await Client.Send(BitConverter.GetBytes(sequence));
-            Console.WriteLine($"[PARITY C] sent seq={sequence}; waiting for peer");
 
             OprationType Status = (OprationType)(await Client.Recive(1))[0];
             int CurrentSequnce = BitConverter.ToInt32(await Client.Recive(4), 0);
-            Console.WriteLine($"[PARITY C] received seq={CurrentSequnce} op={Status}");
 
             if (Status == OprationType.Exeption)
                 throw (await Client.RecivePacket()).Deserialize<Exception>();
@@ -660,14 +657,11 @@ namespace Monsajem_Incs.Net.Base.Service
             Console.WriteLine($"Net:{Client.Address} Sequence:{Sequnce}");
 #endif
             var sequence = Sequnce;
-            Console.WriteLine($"[PARITY S] begin seq={sequence} op={ThisType} expected={ThatType}; waiting for peer");
             OprationType Status = (OprationType)(await Client.Recive(1))[0];
             int CurrentSequnce = BitConverter.ToInt32(await Client.Recive(4), 0);
-            Console.WriteLine($"[PARITY S] received seq={CurrentSequnce} op={Status}");
 
             await Client.Send(new byte[] { (byte)ThisType });
             await Client.Send(BitConverter.GetBytes(sequence));
-            Console.WriteLine($"[PARITY S] sent seq={sequence} op={ThisType}");
 
             if (sequence != CurrentSequnce)
             {
