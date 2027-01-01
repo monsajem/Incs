@@ -73,11 +73,11 @@ namespace Monsajem_Incs.Collection
                 }
                 else
                 {
-                    var Data = c.Before.Value;
+                    var Data = Keys[c.Before.Value];
                     var Header = new DataHeader
                     {
                         DataLen = Data.Len,
-                        NextData = c.Next == null ? -1 : c.Next.Value.From
+                        NextData = c.Next == null ? -1 : Keys[c.Next.Value].From
                     };
                     var Stream = this.Stream;
                     _ = Stream.Seek(Data.From, System.IO.SeekOrigin.Begin);
