@@ -3,9 +3,6 @@ name: Legacy + RuntimeSerializer vs MessagePack benchmark
 # Manual-only by design. Do not add push, pull_request, or schedule triggers.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - perf/runtime-generated-dispatch
 
 permissions:
   contents: read
