@@ -294,6 +294,20 @@ namespace Monsajem_Incs.Serialization.Runtime
             Advance(bytes.Length);
         }
 
+        // Called only after the runtime serializer has verified that T contains
+        // no managed references. This writes the value directly into the
+        // destination buffer without creating a temporary Span or copying it.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void WriteRawStructMemory<T>(T value)
+        {
+            var size = Unsafe.SizeOf<T>();
+            if (_buffer.Length - _written < size)
+                EnsureCapacity(size);
+
+            Unsafe.WriteUnaligned(ref _buffer[_written], value);
+            _written += size;
+        }
+
         /// <summary>
         /// Copies unmanaged arrays directly from their source span into the
         /// writer. Little-endian systems need no intermediate byte array.
@@ -302,11 +316,30 @@ namespace Monsajem_Incs.Serialization.Runtime
         {
             if (values == null)
                 throw new ArgumentNullException(nameof(values));
-            if (values.Length == 0)
+
+            WriteUnmanagedSpan(values.AsSpan());
+        }
+
+        /// <summary>
+        /// Writes a List of unmanaged elements as one contiguous payload.
+        /// The list must not be modified while this method is executing.
+        /// </summary>
+        public void WriteUnmanagedList<T>(List<T> values) where T : unmanaged
+        {
+            if (values == null)
+                throw new ArgumentNullException(nameof(values));
+
+            WriteUnmanagedSpan(CollectionsMarshal.AsSpan(values));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void WriteUnmanagedSpan<T>(ReadOnlySpan<T> values) where T : unmanaged
+        {
+            if (values.IsEmpty)
                 return;
 
             var elementSize = Unsafe.SizeOf<T>();
-            var bytes = MemoryMarshal.AsBytes(values.AsSpan());
+            var bytes = MemoryMarshal.AsBytes(values);
 
             if (BitConverter.IsLittleEndian || elementSize == 1)
             {
@@ -328,6 +361,15 @@ namespace Monsajem_Incs.Serialization.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteNullReference() => WriteByte(0);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void WriteReferenceToken(byte marker, int id)
+        {
+            var span = GetSpan(5);
+            span[0] = marker;
+            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(1), id);
+            Advance(5);
+        }
+
         /// <summary>
         /// Writes a known-type reference token. Returns true only for the first
         /// occurrence, in which case the caller must write the object's body.
@@ -341,19 +383,20 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return false;
             }
 
-            var references = _references;
-            if (references != null && references.TryGetValue(value, out var existingId))
+            var references = _references ??=
+                new Dictionary<object, int>(ObjectReferenceComparer.Instance);
+            ref var referenceId = ref CollectionsMarshal.GetValueRefOrAddDefault(
+                references, value, out var exists);
+
+            if (exists)
             {
-                WriteByte(2);
-                WriteInt32(existingId);
+                WriteReferenceToken(2, referenceId);
                 return false;
             }
 
-            references ??= _references = new Dictionary<object, int>(ObjectReferenceComparer.Instance);
             var id = _nextReferenceId++;
-            references.Add(value, id);
-            WriteByte(1);
-            WriteInt32(id);
+            referenceId = id;
+            WriteReferenceToken(1, id);
             return true;
         }
 
@@ -370,19 +413,20 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return false;
             }
 
-            var references = _references;
-            if (references != null && references.TryGetValue(value, out var existingId))
+            var references = _references ??=
+                new Dictionary<object, int>(ObjectReferenceComparer.Instance);
+            ref var referenceId = ref CollectionsMarshal.GetValueRefOrAddDefault(
+                references, value, out var exists);
+
+            if (exists)
             {
-                WriteByte(2);
-                WriteInt32(existingId);
+                WriteReferenceToken(2, referenceId);
                 return false;
             }
 
-            references ??= _references = new Dictionary<object, int>(ObjectReferenceComparer.Instance);
             var id = _nextReferenceId++;
-            references.Add(value, id);
-            WriteByte(3);
-            WriteInt32(id);
+            referenceId = id;
+            WriteReferenceToken(3, id);
             return true;
         }
 

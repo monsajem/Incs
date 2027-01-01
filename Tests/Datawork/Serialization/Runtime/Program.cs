@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -94,6 +95,9 @@ internal static class Program
         TestScalarOffset();
         TestComplexOffsetAndWriterReuse();
         TestBulkArrayFastPath();
+        TestBulkListFastPath();
+        TestRawStructWriterWireFormat();
+        TestReferenceTokenWireFormat();
         TestRootShapes();
         TestStructFieldAccess();
         TestFixedScalarStruct();
@@ -154,6 +158,84 @@ internal static class Program
         var bytes = RuntimeSerializer.Serialize(values);
         var copy = RuntimeSerializer.Deserialize<int[]>(bytes);
         Assert(copy.SequenceEqual(values), "Bulk unmanaged-array serialization failed.");
+    }
+
+    private static void TestBulkListFastPath()
+    {
+        var values = Enumerable.Range(0, 256)
+            .Select(index => unchecked(index * 7919 - 1234567))
+            .ToList();
+
+        var actual = RuntimeSerializer.Serialize(values);
+        var expected = new byte[9 + values.Count * sizeof(int)];
+
+        // Root List<T> reference definition: marker (1), id (0), then count.
+        expected[0] = 1;
+        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(1, 4), 0);
+        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(5, 4), values.Count);
+        for (var index = 0; index < values.Count; index++)
+            BinaryPrimitives.WriteInt32LittleEndian(
+                expected.AsSpan(9 + index * sizeof(int), sizeof(int)),
+                values[index]);
+
+        Assert(actual.AsSpan().SequenceEqual(expected),
+            "Bulk List<T> output changed the existing wire format.");
+
+        var copy = RuntimeSerializer.Deserialize<List<int>>(actual);
+        Assert(copy.SequenceEqual(values), "Bulk unmanaged-list serialization failed.");
+    }
+
+    private static void TestRawStructWriterWireFormat()
+    {
+        var value = new RuntimeFixedScalarProbe
+        {
+            BooleanValue = true,
+            SByteValue = -17,
+            ByteValue = 231,
+            Int16Value = -1234,
+            UInt16Value = 45678,
+            CharValue = '\u03A9',
+            Int32Value = -1234567,
+            UInt32Value = 3456789012,
+            Int64Value = -1234567890123,
+            UInt64Value = 12345678901234567890,
+            SingleValue = 12.5f,
+            DoubleValue = -9876.125,
+            DecimalValue = 9876.54321m,
+            GuidValue = Guid.Parse("e5f63c42-3a82-4b91-a26f-7aee30c5ab71"),
+            DateTimeValue = new DateTime(2026, 12, 31, 12, 30, 0, DateTimeKind.Utc),
+            TimeSpanValue = TimeSpan.FromTicks(987654321),
+            EnumValue = RuntimeProbeEnum.Negative
+        };
+
+        var previousPath = new RuntimeWriter();
+        RuntimeStructMemory.Write(previousPath, value);
+
+        var directPath = new RuntimeWriter(initialCapacity: 1);
+        RuntimeStructMemory.WriteReferenceFree(directPath, value);
+
+        Assert(directPath.WrittenSpan.SequenceEqual(previousPath.WrittenSpan),
+            "Direct reference-free struct writing changed the raw-memory wire format.");
+    }
+
+    private static void TestReferenceTokenWireFormat()
+    {
+        var writer = new RuntimeWriter(initialCapacity: 1);
+        var value = new object();
+
+        Assert(writer.BeginReference(value), "A first reference must be marked as a definition.");
+        Assert(!writer.BeginReference(value), "A repeated reference must be marked as a reference.");
+
+        var expected = new byte[] { 1, 0, 0, 0, 0, 2, 0, 0, 0, 0 };
+        Assert(writer.WrittenSpan.SequenceEqual(expected),
+            "Combined reference-token writing changed the known-type wire format.");
+
+        writer.Reset();
+        var dynamicWriter = new RuntimeWriter(initialCapacity: 1);
+        Assert(dynamicWriter.BeginDynamicReference(new object()),
+            "A first dynamic reference must be marked as a definition.");
+        Assert(dynamicWriter.WrittenSpan.SequenceEqual(new byte[] { 3, 0, 0, 0, 0 }),
+            "Combined reference-token writing changed the dynamic-reference wire format.");
     }
 
     private static void TestRootShapes()

@@ -487,16 +487,32 @@ namespace Monsajem_Incs.Serialization.Runtime
                 else if (IsList(type))
                 {
                     var elementType = type.GetGenericArguments()[0];
+                    var count = NewInlineVariable("listCount");
                     var index = NewInlineVariable("listIndex");
                     var item = NewInlineVariable("listItem");
-                    code.Append("writer.WriteLength(").Append(value).AppendLine(".Count);");
+                    code.Append("var ").Append(count).Append(" = ").Append(value).AppendLine(".Count;");
+                    code.Append("writer.WriteLength(").Append(count).AppendLine(");");
+
+                    if (IsBulkArrayElement(elementType))
+                    {
+                        code.Append("if (").Append(count).AppendLine(" >= 32)");
+                        code.AppendLine("{");
+                        code.Append("writer.WriteUnmanagedList(").Append(value).AppendLine(");");
+                        code.AppendLine("}");
+                        code.AppendLine("else");
+                        code.AppendLine("{");
+                    }
+
                     code.Append("for (int ").Append(index).Append(" = 0; ").Append(index)
-                        .Append(" < ").Append(value).Append(".Count; ").Append(index).AppendLine("++)");
+                        .Append(" < ").Append(count).Append("; ").Append(index).AppendLine("++)");
                     code.AppendLine("{");
                     code.Append("var ").Append(item).Append(" = ").Append(value).Append("[")
                         .Append(index).AppendLine("];");
                     EmitCoreWriteInline(code, elementType, item, inlineStack);
                     code.AppendLine("}");
+
+                    if (IsBulkArrayElement(elementType))
+                        code.AppendLine("}");
                 }
                 else
                 {
@@ -876,12 +892,8 @@ namespace Monsajem_Incs.Serialization.Runtime
                 TypePlan plan,
                 string instance)
             {
-                var typeName = GetTypeName(plan.Type);
-                code.Append("writer.WriteRawBytes(global::System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref ")
-                    .Append("global::System.Runtime.CompilerServices.Unsafe.As<")
-                    .Append(typeName).Append(", byte>(ref ").Append(instance)
-                    .Append("), global::System.Runtime.CompilerServices.Unsafe.SizeOf<")
-                    .Append(typeName).AppendLine(">()));");
+                code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.WriteReferenceFree(writer, ")
+                    .Append(instance).AppendLine(");");
             }
 
             private void EmitRawStructReadFromReader(
@@ -1395,13 +1407,29 @@ namespace Monsajem_Incs.Serialization.Runtime
                 else if (IsList(type))
                 {
                     var elementType = type.GetGenericArguments()[0];
-                    code.AppendLine("writer.WriteLength(value.Count);");
-                    code.AppendLine("for (int i = 0; i < value.Count; i++)");
+                    var count = NewInlineVariable("listCount");
+                    code.Append("var ").Append(count).AppendLine(" = value.Count;");
+                    code.Append("writer.WriteLength(").Append(count).AppendLine(");");
+
+                    if (IsBulkArrayElement(elementType))
+                    {
+                        code.Append("if (").Append(count).AppendLine(" >= 32)");
+                        code.AppendLine("{");
+                        code.AppendLine("writer.WriteUnmanagedList(value);");
+                        code.AppendLine("}");
+                        code.AppendLine("else");
+                        code.AppendLine("{");
+                    }
+
+                    code.Append("for (int i = 0; i < ").Append(count).AppendLine("; i++)");
                     code.AppendLine("{");
                     var item = NewInlineVariable("listItem");
                     code.Append("var ").Append(item).AppendLine(" = value[i];");
                     EmitWriteInline(code, elementType, item, new HashSet<Type>());
                     code.AppendLine("}");
+
+                    if (IsBulkArrayElement(elementType))
+                        code.AppendLine("}");
                 }
                 else if (type.IsInterface || type.IsAbstract)
                 {

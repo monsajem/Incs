@@ -404,15 +404,16 @@ namespace Monsajem_Incs.Serialization.Runtime
             writer.WriteRawBytes(bytes);
         }
 
-        // Generic root serializers cannot express a struct constraint on T.
-        // The caller has already checked the cached reference-free predicate and
-        // validated the writer, so this is intentionally only the memory copy.
+        // This is called by generated serializers only for types that passed
+        // the reference-free type check during codec generation.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static void WriteReferenceFree<T>(RuntimeWriter writer, T value)
+        public static void WriteReferenceFree<T>(RuntimeWriter writer, T value)
         {
-            ref var firstByte = ref Unsafe.As<T, byte>(ref value);
-            writer.WriteRawBytes(
-                MemoryMarshal.CreateReadOnlySpan(ref firstByte, Unsafe.SizeOf<T>()));
+            if (writer == null)
+                throw new ArgumentNullException(nameof(writer));
+
+            EnsureReferenceFree<T>();
+            writer.WriteRawStructMemory(value);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
