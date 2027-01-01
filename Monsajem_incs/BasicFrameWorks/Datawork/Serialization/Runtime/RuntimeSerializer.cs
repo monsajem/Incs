@@ -192,7 +192,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
                 catch
                 {
-                    writer.Return(clearBufferOnDispose);
+                    writer.Return(
+                        clearWrittenBytes: false,
+                        clearEntireBuffer: clearBufferOnDispose);
                     throw;
                 }
             }
