@@ -83,7 +83,7 @@ namespace Monsajem_Incs.Net.Base.Service
         public async Task RunOnOtherSide(Func<IAsyncOprations, Task> Action)
         {
             _ = await SendData<byte>(6);
-            _ = await SendData<object>(Action);
+            _ = await SendData<Func<IAsyncOprations, Task>>(Action);
         }
         //7
         public async Task RunOnOtherSide<Data>(Func<IAsyncOprations, Data, Task> Action)
@@ -95,7 +95,7 @@ namespace Monsajem_Incs.Net.Base.Service
         public async Task RunOnOtherSide(Func<Task> Action)
         {
             _ = await SendData<byte>(8);
-            _ = await SendData<object>(Action);
+            _ = await SendData<Func<Task>>(Action);
         }
         //9
         public async Task RunOnOtherSide<Data>(Func<Data, Task> Action)
