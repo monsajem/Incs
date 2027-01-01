@@ -393,12 +393,29 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void Write<T>(RuntimeWriter writer, T value)
+        public static void Write<T>(RuntimeWriter writer, T value) where T : struct
         {
             if (writer == null)
                 throw new ArgumentNullException(nameof(writer));
 
             EnsureReferenceFree<T>();
+            var bytes = MemoryMarshal.AsBytes(
+                MemoryMarshal.CreateReadOnlySpan(ref value, 1));
+            writer.WriteRawBytes(bytes);
+        }
+
+        // Generic root serializers cannot express a struct constraint on T.
+        // This internal entry point is guarded by the cached eligibility test.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void WriteReferenceFree<T>(RuntimeWriter writer, T value)
+        {
+            if (writer == null)
+                throw new ArgumentNullException(nameof(writer));
+
+            if (!IsReferenceFree<T>())
+                throw new InvalidOperationException(
+                    "Raw struct serialization requires a reference-free value type.");
+
             ref var firstByte = ref Unsafe.As<T, byte>(ref value);
             writer.WriteRawBytes(
                 MemoryMarshal.CreateReadOnlySpan(ref firstByte, Unsafe.SizeOf<T>()));
@@ -415,9 +432,9 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void EnsureReferenceFree<T>()
+        private static void EnsureReferenceFree<T>() where T : struct
         {
-            if (!IsReferenceFree<T>())
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
                 throw new InvalidOperationException(
                     "Raw struct serialization cannot contain managed references.");
         }

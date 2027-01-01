@@ -65,7 +65,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             writer.ResetReferences();
             if (RuntimeStructMemory.IsReferenceFree<T>())
             {
-                RuntimeStructMemory.Write(writer, value);
+                RuntimeStructMemory.WriteReferenceFree(writer, value);
                 return;
             }
 
