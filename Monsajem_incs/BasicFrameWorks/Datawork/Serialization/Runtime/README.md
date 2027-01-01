@@ -110,6 +110,12 @@ non-zero-based arrays, open generic types, nested generic types and types that a
 not publicly visible are rejected during codec generation rather than silently
 producing incomplete data.
 
+Bulk-eligible primitive `List<T>` payloads with at least 32 elements are written and
+read as contiguous memory blocks. The reader sets the list count once and fills
+its backing storage directly, avoiding a per-element decode and `List.Add` loop.
+Smaller lists and element types that require individual codecs retain the typed
+element loop.
+
 Only `List<T>` has a built-in collection codec in this version. Dictionary
 comparer state and arbitrary collection internals are not serialized as collection
 semantics; add explicit codecs when those are required.
