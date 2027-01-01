@@ -128,6 +128,7 @@ internal static class Program
 
         var intArray = Enumerable.Range(0, 32).Select(index => index * 17 - 9).ToArray();
         var intList = Enumerable.Range(0, 32).Select(index => index * 31 + 7).ToList();
+        var largeIntList = Enumerable.Range(0, 64).Select(index => index * 31 + 7).ToList();
 
         var complex = new ComplexSample
         {
@@ -195,6 +196,17 @@ internal static class Program
             new BenchmarkCase<List<int>>(
                 "List<Int32> (32 items)",
                 intList,
+                value => value.Serialize(),
+                bytes => bytes.Deserialize<List<int>>(),
+                value => RuntimeSerializer.Serialize(value),
+                bytes => RuntimeSerializer.Deserialize<List<int>>(bytes),
+                value => MessagePackSerializer.Serialize(value),
+                bytes => MessagePackSerializer.Deserialize<List<int>>(bytes),
+                (left, right) => right != null && left.SequenceEqual(right)),
+
+            new BenchmarkCase<List<int>>(
+                "List<Int32> (64 items)",
+                largeIntList,
                 value => value.Serialize(),
                 bytes => bytes.Deserialize<List<int>>(),
                 value => RuntimeSerializer.Serialize(value),
