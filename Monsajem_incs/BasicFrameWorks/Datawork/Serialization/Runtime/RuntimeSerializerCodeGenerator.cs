@@ -1083,15 +1083,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.Append("var ").Append(flags).Append(" = ").Append(binary).Append("ReadInt32LittleEndian(")
                         .Append(buffer).Append(".Slice(").Append(offset + 12).AppendLine(", 4));");
                     code.Append("if ((").Append(flags).AppendLine(" & 0x7F00FFFF) != 0) throw new global::System.IO.InvalidDataException(\"Invalid Decimal flags.\");");
-                    code.Append("var ").Append(NewInlineVariable("decimalScaleCheck")).Append(" = (byte)((")
+                    var scale = NewInlineVariable("decimalScale");
+                    code.Append("var ").Append(scale).Append(" = (byte)((")
                         .Append(flags).AppendLine(" >> 16) & 0xFF);");
-                    var scaleName = "__decimalScale_" + _inlineVariableIndex.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
-                    // Use the just-emitted scale local by retrieving its deterministic generated name.
-                    var lastScale = "__decimalScaleCheck_" + (_inlineVariableIndex - 1).ToString(global::System.Globalization.CultureInfo.InvariantCulture);
-                    code.Append("if (").Append(lastScale).AppendLine(" > 28) throw new global::System.IO.InvalidDataException(\"Invalid Decimal scale.\");");
+                    code.Append("if (").Append(scale).AppendLine(" > 28) throw new global::System.IO.InvalidDataException(\"Invalid Decimal scale.\");");
                     code.Append(target).Append(" = new decimal(").Append(lo).Append(", ").Append(mid).Append(", ")
                         .Append(hi).Append(", (").Append(flags).Append(" & int.MinValue) != 0, ")
-                        .Append(lastScale).AppendLine(");");
+                        .Append(scale).AppendLine(");");
                 }
                 else if (type == typeof(Guid))
                     code.Append(target).Append(" = new global::System.Guid(").Append(slice).AppendLine(");");
