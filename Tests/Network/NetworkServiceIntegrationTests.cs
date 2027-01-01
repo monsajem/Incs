@@ -88,6 +88,7 @@ public sealed class NetworkServiceIntegrationTests
             IAsyncOprations client = new AsyncOprations<EndPoint>(clientSocket, IsServer: false);
             IAsyncOprations server = new AsyncOprations<EndPoint>(serverSocket, IsServer: true);
             var permissionChecks = 0;
+            var arithmetic = new RemoteArithmetic();
 
             var serverTask = Task.Run(() =>
                 server.RunRecivedAction<int>(
@@ -95,7 +96,7 @@ public sealed class NetworkServiceIntegrationTests
                     14));
 
             var result = await client
-                .RunOnOtherSide<int, int>(Triple)
+                .RunOnOtherSide<int, int>(arithmetic.Triple)
                 .WaitAsync(NetworkTestSupport.Timeout);
 
             await serverTask.WaitAsync(NetworkTestSupport.Timeout);
@@ -109,7 +110,6 @@ public sealed class NetworkServiceIntegrationTests
         }
     }
 
-    public static int Triple(int value) => value * 3;
 
     private static async Task<(TcpServerSocket Listener, TcpClientSocket Client, TcpClientSocket Server)> CreateTcpPair()
     {
@@ -145,4 +145,9 @@ public sealed class NetworkServiceIntegrationTests
         try { await server.Close(); } catch { }
         try { listener.ServerSocket.Close(); } catch { }
     }
+}
+
+public sealed class RemoteArithmetic
+{
+    public int Triple(int value) => value * 3;
 }
