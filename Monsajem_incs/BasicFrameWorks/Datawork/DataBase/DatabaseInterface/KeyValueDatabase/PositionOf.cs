@@ -50,6 +50,16 @@ namespace Monsajem_Incs.Database.Base
             }
         }
 
+        // Returns the exact key position, preserving the throwing behavior
+        // used by update tracking and existing callers.
+        public int GetPosition(KeyType Key)
+        {
+            var Position = PositionOf(Key);
+            return Position > -1
+                ? Position
+                : throw new ArgumentOutOfRangeException("Key", Key, "Key Not Exist");
+        }
+
         // Returns the first key whose value is >= Key, or -1 when none exists.
         public int PositionOfEqualOrAfter(KeyType Key)
         {
