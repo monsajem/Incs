@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
@@ -65,10 +64,7 @@ namespace Monsajem_Incs.Serialization.Runtime
             _written = 0;
 
             if (_buffer.Length > MaximumPooledCapacity)
-            {
-                ArrayPool<byte>.Shared.Return(_buffer);
-                _buffer = ArrayPool<byte>.Shared.Rent(InitialCapacity);
-            }
+                _buffer = new byte[InitialCapacity];
 
             _isLeased = false;
         }
@@ -115,7 +111,14 @@ namespace Monsajem_Incs.Serialization.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void ResetReferences()
         {
-            _references?.Clear();
+            if (_references != null)
+            {
+                if (_references.EnsureCapacity(0) > 256)
+                    _references = null;
+                else
+                    _references.Clear();
+            }
+
             _nextReferenceId = 0;
         }
 
