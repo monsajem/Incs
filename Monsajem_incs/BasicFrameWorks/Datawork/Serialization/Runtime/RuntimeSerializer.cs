@@ -18,6 +18,10 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new NotSupportedException(
                     "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
+            var fixedStructSerializer = Cache<T>.SerializeToArray;
+            if (fixedStructSerializer != null)
+                return fixedStructSerializer(value, TrustToType);
+
             var writer = new RuntimeWriter();
             Serialize(writer, value, TrustToType);
             return writer.ToArray();
@@ -57,6 +61,15 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
 
+            var fixedStructDeserializer = Cache<T>.DeserializeFromArray;
+            if (fixedStructDeserializer != null)
+            {
+                var fixedResult = fixedStructDeserializer(Data, 0, TrustToType, out var fixedPosition);
+                if (fixedPosition != Data.Length)
+                    throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
+                return fixedResult;
+            }
+
             var result = Cache<T>.Deserialize(Data, 0, TrustToType, out var position);
 
             if (position != Data.Length)
@@ -77,6 +90,14 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             if (Data == null)
                 throw new ArgumentNullException(nameof(Data));
+
+            var fixedStructDeserializer = Cache<T>.DeserializeFromArray;
+            if (fixedStructDeserializer != null)
+            {
+                var fixedResult = fixedStructDeserializer(Data, From, TrustToType, out var fixedPosition);
+                From = fixedPosition;
+                return fixedResult;
+            }
 
             var result = Cache<T>.Deserialize(Data, From, TrustToType, out var position);
 
@@ -100,6 +121,12 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             public static readonly RuntimeDeserialize<T> Deserialize =
                 (RuntimeDeserialize<T>)Codec.TypedDeserialize;
+
+            public static readonly RuntimeSerializeToArray<T> SerializeToArray =
+                Codec.TypedSerializeToArray as RuntimeSerializeToArray<T>;
+
+            public static readonly RuntimeDeserialize<T> DeserializeFromArray =
+                Codec.TypedDeserializeFromArray as RuntimeDeserialize<T>;
         }
 
         private static int GetFixedSize(Type type)
