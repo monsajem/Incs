@@ -125,7 +125,7 @@ public sealed class TcpSocketIntegrationTests
 
         try
         {
-            var endpoint = (IPEndPoint)listener.LocalEndPoint;
+            var endpoint = (IPEndPoint)listener.LocalEndpoint;
             var acceptTask = listener.AcceptTcpClientAsync();
 
             await socket.Connect(endpoint).WaitAsync(NetworkTestSupport.Timeout);
