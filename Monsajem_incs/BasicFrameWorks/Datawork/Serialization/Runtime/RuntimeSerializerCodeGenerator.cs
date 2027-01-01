@@ -90,6 +90,8 @@ namespace Monsajem_Incs.Serialization.Runtime
 
         private sealed class Generator
         {
+            private const int BulkCollectionThreshold = 32;
+
             private readonly Type _rootType;
             private readonly Dictionary<Type, TypePlan> _plansByType = new Dictionary<Type, TypePlan>();
             private readonly List<TypePlan> _plans = new List<TypePlan>();
@@ -495,7 +497,7 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                     if (IsBulkArrayElement(elementType))
                     {
-                        code.Append("if (").Append(count).AppendLine(" >= 32)");
+                        code.Append("if (").Append(count).Append(" >= ").Append(BulkCollectionThreshold).AppendLine(")");
                         code.AppendLine("{");
                         code.Append("writer.WriteUnmanagedList(").Append(value).AppendLine(");");
                         code.AppendLine("}");
@@ -719,6 +721,17 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.Append("var ").Append(length).AppendLine(" = reader.ReadLength();");
                     code.Append(value).Append(" = new ").Append(GetTypeName(type))
                         .Append("(").Append(length).AppendLine(");");
+
+                    if (IsBulkArrayElement(elementType))
+                    {
+                        code.Append("if (").Append(length).Append(" >= ").Append(BulkCollectionThreshold).AppendLine(")");
+                        code.AppendLine("{");
+                        code.Append("reader.ReadUnmanagedList(").Append(value).Append(", ").Append(length).AppendLine(");");
+                        code.AppendLine("}");
+                        code.AppendLine("else");
+                        code.AppendLine("{");
+                    }
+
                     code.Append("for (int ").Append(index).Append(" = 0; ").Append(index)
                         .Append(" < ").Append(length).Append("; ").Append(index).AppendLine("++)");
                     code.AppendLine("{");
@@ -727,6 +740,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                     EmitCoreReadInline(code, elementType, item, inlineStack);
                     code.Append(value).Append(".Add(").Append(item).AppendLine(");");
                     code.AppendLine("}");
+
+                    if (IsBulkArrayElement(elementType))
+                        code.AppendLine("}");
                 }
                 else
                 {
@@ -1413,7 +1429,7 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                     if (IsBulkArrayElement(elementType))
                     {
-                        code.Append("if (").Append(count).AppendLine(" >= 32)");
+                        code.Append("if (").Append(count).Append(" >= ").Append(BulkCollectionThreshold).AppendLine(")");
                         code.AppendLine("{");
                         code.AppendLine("writer.WriteUnmanagedList(value);");
                         code.AppendLine("}");
@@ -1498,6 +1514,17 @@ namespace Monsajem_Incs.Serialization.Runtime
                     code.AppendLine("var length = reader.ReadLength();");
                     code.Append("var value = new ").Append(typeName).AppendLine("(length);");
                     code.AppendLine("reader.RegisterReference(referenceId, value);");
+
+                    if (IsBulkArrayElement(elementType))
+                    {
+                        code.Append("if (length >= ").Append(BulkCollectionThreshold).AppendLine(")");
+                        code.AppendLine("{");
+                        code.AppendLine("reader.ReadUnmanagedList(value, length);");
+                        code.AppendLine("}");
+                        code.AppendLine("else");
+                        code.AppendLine("{");
+                    }
+
                     code.AppendLine("for (int i = 0; i < length; i++)");
                     code.AppendLine("{");
                     var item = NewInlineVariable("listItem");
@@ -1505,6 +1532,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                     EmitReadInline(code, elementType, item, new HashSet<Type>());
                     code.Append("value.Add(").Append(item).AppendLine(");");
                     code.AppendLine("}");
+
+                    if (IsBulkArrayElement(elementType))
+                        code.AppendLine("}");
                     code.AppendLine("return value;");
                 }
                 else if (type.IsClass && !type.IsAbstract)
