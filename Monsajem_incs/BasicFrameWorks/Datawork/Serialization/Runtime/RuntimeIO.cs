@@ -673,6 +673,27 @@ namespace Monsajem_Incs.Serialization.Runtime
                 ReverseElements(bytes, elementSize);
         }
 
+        /// <summary>
+        /// Fills a pre-sized unmanaged list directly from the input buffer.
+        /// The list's Count is set before exposing its backing storage as a span,
+        /// avoiding one scalar read and List.Add call per element.
+        /// </summary>
+        public void ReadUnmanagedList<T>(List<T> destination, int count) where T : unmanaged
+        {
+            if (destination == null)
+                throw new ArgumentNullException(nameof(destination));
+            if ((uint)count > (uint)MaxCollectionLength)
+                throw new InvalidDataException("Invalid collection length.");
+
+            CollectionsMarshal.SetCount(destination, count);
+            var elementSize = Unsafe.SizeOf<T>();
+            var bytes = MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(destination));
+            ReadRawBytes(bytes);
+
+            if (!BitConverter.IsLittleEndian && elementSize > 1)
+                ReverseElements(bytes, elementSize);
+        }
+
         private static void ReverseElements(Span<byte> bytes, int elementSize)
         {
             for (var offset = 0; offset < bytes.Length; offset += elementSize)
