@@ -80,8 +80,8 @@ reference scope. `Reset()` resets both the byte position and reference scope for
 low-level writer use. Both retain buffer and reference-table capacity. A capacity
 can be supplied to the constructor to avoid growth on the hot path.
 
-The Span overload is the fastest direct output path for fixed-layout value types
-that contain no managed references. It writes directly into caller-owned memory
+The Span overload is a direct-output path for fixed-layout value types that
+contain no managed references. It writes directly into caller-owned memory
 and returns the number of bytes written. It rejects classes, nullable values and
 structs containing managed references; use `RuntimeWriter` for those shapes.
 The byte-array-returning `RuntimeSerializer.Serialize` remains the convenience
