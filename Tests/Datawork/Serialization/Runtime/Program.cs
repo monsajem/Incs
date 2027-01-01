@@ -136,19 +136,8 @@ internal static class Program
         var nullCopy = RuntimeSerializer.Deserialize<int?>(RuntimeSerializer.Serialize<int?>(null));
         Assert(nullCopy == null, "Null nullable root round-trip failed.");
 
-        var nullableBytes = RuntimeSerializer.Serialize<int?>(nullable);
-        Assert(nullableBytes.Length == Unsafe.SizeOf<int?>(),
-            "Nullable value did not use its raw CLR size.");
-        Assert(nullableBytes.SequenceEqual(nullable.Serialize()),
-            "Nullable value raw bytes differ from Legacy.");
-        Assert(RuntimeSerializer.SizeOf<int?>() == Unsafe.SizeOf<int?>(),
-            "Nullable fixed size metadata does not match Unsafe.SizeOf<T>().");
-
-        var nullNullableBytes = RuntimeSerializer.Serialize<int?>(null);
-        Assert(nullNullableBytes.Length == Unsafe.SizeOf<int?>(),
-            "Null nullable value did not use its raw CLR size.");
-        Assert(nullNullableBytes.SequenceEqual(((int?)null).Serialize()),
-            "Null nullable raw bytes differ from Legacy.");
+        Assert(RuntimeSerializer.SizeOf<int?>() == -1,
+            "Nullable values must retain the dedicated nullable codec.");
 
 
         object exactObject = new object();

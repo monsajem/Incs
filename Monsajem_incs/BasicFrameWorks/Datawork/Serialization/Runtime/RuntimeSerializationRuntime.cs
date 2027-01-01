@@ -325,7 +325,9 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (type == null)
                 throw new ArgumentNullException(nameof(type));
 
-            if (!type.IsValueType || type.IsByRefLike)
+            if (!type.IsValueType ||
+                type.IsByRefLike ||
+                Nullable.GetUnderlyingType(type) != null)
                 return false;
 
             return !(bool)IsReferenceFreeMethod.MakeGenericMethod(type).Invoke(null, null);
@@ -339,11 +341,11 @@ namespace Monsajem_Incs.Serialization.Runtime
             return (int)SizeOfMethod.MakeGenericMethod(type).Invoke(null, null);
         }
 
-        private static int SizeOfGeneric<T>() =>
+        private static int SizeOfGeneric<T>() where T : struct =>
             Unsafe.SizeOf<T>();
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static byte[] ToArray<T>(T value)
+        public static byte[] ToArray<T>(T value) where T : struct
         {
             EnsureReferenceFree<T>();
             var size = Unsafe.SizeOf<T>();
@@ -358,7 +360,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static T Read<T>(byte[] data, int offset, out int position)
+        public static T Read<T>(byte[] data, int offset, out int position) where T : struct
         {
             if (data == null)
                 throw new ArgumentNullException(nameof(data));
@@ -374,20 +376,19 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static void Write<T>(RuntimeWriter writer, T value)
+        public static void Write<T>(RuntimeWriter writer, T value) where T : struct
         {
             if (writer == null)
                 throw new ArgumentNullException(nameof(writer));
 
             EnsureReferenceFree<T>();
-            var bytes = MemoryMarshal.CreateReadOnlySpan(
-                ref Unsafe.As<T, byte>(ref value),
-                Unsafe.SizeOf<T>());
+            var bytes = MemoryMarshal.AsBytes(
+                MemoryMarshal.CreateReadOnlySpan(ref value, 1));
             writer.WriteRawBytes(bytes);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static T Read<T>(RuntimeReader reader)
+        public static T Read<T>(RuntimeReader reader) where T : struct
         {
             if (reader == null)
                 throw new ArgumentNullException(nameof(reader));
@@ -397,7 +398,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void EnsureReferenceFree<T>()
+        private static void EnsureReferenceFree<T>() where T : struct
         {
             if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
                 throw new InvalidOperationException(
