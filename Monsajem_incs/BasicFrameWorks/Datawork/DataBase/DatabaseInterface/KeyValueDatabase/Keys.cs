@@ -75,14 +75,6 @@ namespace Monsajem_Incs.Database.Base
                 return BasicActions.Items[PrimaryPosition];
             };
 
-            // The primary table runs every secondary index's security and
-            // lifecycle handlers as part of its own insert/update/delete
-            // transaction, keeping both the key and mapping arrays synchronized.
-            SecurityEvents.MakeKeys += Result.SecurityEvents.MakeKeys;
-            SecurityEvents.Inserting += Result.SecurityEvents.Inserting;
-            SecurityEvents.Updating += Result.SecurityEvents.Updating;
-            SecurityEvents.Deleting += Result.SecurityEvents.Deleting;
-
             Result.SecurityEvents.Inserting += (Info) =>
             {
                 var MyInfo = Info.Info[Result.KeyPos];
@@ -133,10 +125,6 @@ namespace Monsajem_Incs.Database.Base
                 MyInfo.Pos = NewPlace >= 0 ? NewPlace : ~NewPlace;
             };
 
-            Events.Inserted += Result.Events.Inserted;
-            Events.Updated += Result.Events.Updated;
-            Events.Deleted += Result.Events.Deleted;
-
             Result.Events.Inserted += (Info) =>
             {
                 var MyInfo = Info.Info[Result.KeyPos];
@@ -171,6 +159,19 @@ namespace Monsajem_Incs.Database.Base
             {
                 IndexEntries.DeleteByPosition(Info.Info[Result.KeyPos].Pos);
             };
+
+            // Subscribe only after attaching the mapping handlers above.
+            // Events use multicast delegates, so registering the completed
+            // invocation lists ensures inserts/updates/deletes keep IndexEntries
+            // synchronized with the secondary key array.
+            SecurityEvents.MakeKeys += Result.SecurityEvents.MakeKeys;
+            SecurityEvents.Inserting += Result.SecurityEvents.Inserting;
+            SecurityEvents.Updating += Result.SecurityEvents.Updating;
+            SecurityEvents.Deleting += Result.SecurityEvents.Deleting;
+
+            Events.Inserted += Result.Events.Inserted;
+            Events.Updated += Result.Events.Updated;
+            Events.Deleted += Result.Events.Deleted;
             Result.Events.loading += (Value) => Events.loading?.Invoke(Value);
             Result.Events.Saving += (Value) => Events.Saving?.Invoke(Value);
 
