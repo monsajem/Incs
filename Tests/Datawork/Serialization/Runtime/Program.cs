@@ -135,6 +135,9 @@ internal static class Program
         Assert(nullableCopy == nullable, "Nullable value root round-trip failed.");
         var nullCopy = RuntimeSerializer.Deserialize<int?>(RuntimeSerializer.Serialize<int?>(null));
         Assert(nullCopy == null, "Null nullable root round-trip failed.");
+        Assert(RuntimeSerializer.SizeOf<int?>() == -1,
+            "Nullable values must retain their dedicated variable-size codec.");
+
 
         object exactObject = new object();
         var exactObjectCopy = RuntimeSerializer.Deserialize<object>(RuntimeSerializer.Serialize(exactObject));
