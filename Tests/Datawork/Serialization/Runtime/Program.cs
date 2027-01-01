@@ -97,6 +97,7 @@ internal static class Program
         TestRootShapes();
         TestStructFieldAccess();
         TestFixedScalarStruct();
+        TestCallerOwnedBuffers();
         TestManagedReferenceStructFallback();
         TestCyclicGraph();
         TestDynamicType();
@@ -265,6 +266,76 @@ internal static class Program
         Assert(first.Int32Value == original.Int32Value && second.DecimalValue == original.DecimalValue,
             "Offset-based raw struct deserialization failed.");
         Assert(offset == joined.Length, "Raw struct offset was not advanced correctly.");
+    }
+
+    private static void TestCallerOwnedBuffers()
+    {
+        var original = new RuntimeFixedScalarProbe
+        {
+            BooleanValue = true,
+            Int32Value = 123456789,
+            Int64Value = -987654321012345678L,
+            DecimalValue = 12345.6789m,
+            GuidValue = Guid.Parse("e5f63c42-3a82-4b91-a26f-7aee30c5ab71"),
+            EnumValue = RuntimeProbeEnum.Negative
+        };
+
+        var expected = RuntimeSerializer.Serialize(original);
+        Span<byte> destination = stackalloc byte[RuntimeSerializer.SizeOf<RuntimeFixedScalarProbe>()];
+
+        var written = RuntimeSerializer.Serialize(original, destination);
+        Assert(written == expected.Length, "Span serialization returned an incorrect byte count.");
+        Assert(destination.Slice(0, written).SequenceEqual(expected),
+            "Span serialization differs from the byte-array API.");
+
+        var spanCopy = RuntimeSerializer.Deserialize<RuntimeFixedScalarProbe>(
+            destination.Slice(0, written).ToArray());
+        Assert(spanCopy.Int32Value == original.Int32Value &&
+               spanCopy.DecimalValue == original.DecimalValue &&
+               spanCopy.GuidValue == original.GuidValue,
+            "Span-serialized data did not round-trip.");
+
+        var shortDestinationRejected = false;
+        try
+        {
+            RuntimeSerializer.Serialize(original, destination.Slice(0, written - 1));
+        }
+        catch (ArgumentException)
+        {
+            shortDestinationRejected = true;
+        }
+        Assert(shortDestinationRejected, "Span serialization accepted an undersized destination.");
+
+        var managedReferenceRejected = false;
+        try
+        {
+            RuntimeSerializer.Serialize(
+                new RuntimeManagedReferenceProbe { Text = "not raw", Number = 17 },
+                new byte[64]);
+        }
+        catch (NotSupportedException)
+        {
+            managedReferenceRejected = true;
+        }
+        Assert(managedReferenceRejected,
+            "Span serialization must reject structs containing managed references.");
+
+        var writer = new RuntimeWriter(initialCapacity: expected.Length);
+        Assert(writer.Capacity == expected.Length, "RuntimeWriter did not honor its initial capacity.");
+
+        RuntimeSerializer.Serialize(writer, original);
+        Assert(writer.WrittenCount == expected.Length, "RuntimeWriter reported an incorrect written count.");
+        Assert(writer.WrittenSpan.SequenceEqual(expected), "RuntimeWriter written span differs from byte-array output.");
+        Assert(writer.WrittenMemory.Span.SequenceEqual(expected), "RuntimeWriter written memory differs from byte-array output.");
+
+        var retainedCapacity = writer.Capacity;
+        writer.Reset();
+        Assert(writer.WrittenCount == 0, "RuntimeWriter.Reset did not clear the written length.");
+        Assert(writer.Capacity == retainedCapacity, "RuntimeWriter.Reset discarded its buffer.");
+
+        RuntimeSerializer.Serialize(writer, original);
+        Assert(writer.WrittenSpan.SequenceEqual(expected),
+            "RuntimeWriter did not correctly reuse its buffer after Reset.");
     }
 
     private static void TestManagedReferenceStructFallback()

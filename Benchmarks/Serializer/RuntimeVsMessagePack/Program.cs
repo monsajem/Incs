@@ -323,12 +323,37 @@ internal static class Program
         }
 
         builder.AppendLine();
+        builder.AppendLine("## RuntimeSerializer output API comparison (hot)");
+        builder.AppendLine();
+        builder.AppendLine("| Dataset | API | ns/op | Allocated (B/op) | GC 0/1/2 |");
+        builder.AppendLine("|---|---|---:|---:|---:|");
+
+        foreach (var row in rows.Where(row =>
+                     row.Phase == "Hot" &&
+                     row.Operation == "Serialize" &&
+                     (row.Serializer == "RuntimeSerializer" ||
+                      row.Serializer == "RuntimeSerializer (Span)" ||
+                      row.Serializer == "RuntimeSerializer (Reusable Writer)")))
+        {
+            var api = row.Serializer == "RuntimeSerializer"
+                ? "byte[] return"
+                : row.Serializer == "RuntimeSerializer (Span)"
+                    ? "caller-owned Span"
+                    : "reusable RuntimeWriter";
+
+            builder.AppendLine(
+                $"| {EscapeTable(row.Dataset)} | {api} | {row.NanosecondsPerOperation:N2} | " +
+                $"{row.AllocatedBytesPerOperation:N2} | {row.Gen0Collections}/{row.Gen1Collections}/{row.Gen2Collections} |");
+        }
+
+        builder.AppendLine();
         builder.AppendLine("## Measurement method");
         builder.AppendLine();
         builder.AppendLine($"- Every one of the three serializers, dataset and operation executes exactly {BenchmarkCase<int>.Iterations:N0} loop iterations in the warm-up phase and another {BenchmarkCase<int>.Iterations:N0} iterations in the hot phase.");
         builder.AppendLine("- The warm-up phase includes first-use initialization for all three serializers; RuntimeSerializer additionally compiles its type plan with Roslyn. MessagePack's annotated formatters are generated at build time.");
         builder.AppendLine("- The measured loops retain only the last output/value; exact round-trip validation runs after the timer stops, avoiding per-iteration checksum work.");
         builder.AppendLine("- The hot phase runs after the warm-up pass. Serialize and Deserialize are measured separately using the same prebuilt input value and each serializer's own encoded bytes.");
+        builder.AppendLine("- RuntimeSerializer additionally measures caller-owned Span output for fixed-size reference-free values and a preallocated reusable RuntimeWriter for every dataset. Buffer construction and one prewarming write are outside each measured loop.");
         builder.AppendLine("- Setup, correctness checks, explicit full garbage collections and report generation are outside measured intervals. Normal GC activity caused by the loop remains included.");
         builder.AppendLine("- The same datasets are tested by all three serializers. Serializer execution order rotates between datasets to reduce systematic order bias.");
         builder.AppendLine("- Payload sizes are reported separately because the three serializers use different wire formats.");
@@ -474,6 +499,8 @@ internal sealed class CodecAdapter<T>
         if (!_equivalent(_value, deserialized.LastValue))
             throw new InvalidOperationException(
                 _serializerName + " failed warm-up round-trip validation for " + dataset + ".");
+
+        RunAdditionalRuntimeOutputPaths(output, dataset, "Warm-up", serialized.LastBuffer);
     }
 
     public void RunHot(List<Measurement> output, string dataset)
@@ -489,6 +516,107 @@ internal sealed class CodecAdapter<T>
         if (!_equivalent(_value, deserialized.LastValue))
             throw new InvalidOperationException(
                 _serializerName + " failed hot round-trip validation for " + dataset + ".");
+
+        RunAdditionalRuntimeOutputPaths(output, dataset, "Hot", serialized.LastBuffer);
+    }
+
+    private void RunAdditionalRuntimeOutputPaths(
+        List<Measurement> output,
+        string dataset,
+        string phase,
+        byte[] expectedBuffer)
+    {
+        if (_serializerName != "RuntimeSerializer")
+            return;
+
+        var fixedSize = RuntimeSerializer.SizeOf<T>();
+        if (fixedSize > 0)
+        {
+            CollectGarbage();
+            output.Add(RunSpanSerialize(dataset, phase, expectedBuffer, fixedSize));
+        }
+
+        CollectGarbage();
+        output.Add(RunReusableWriterSerialize(dataset, phase, expectedBuffer));
+    }
+
+    private Measurement RunSpanSerialize(
+        string dataset,
+        string phase,
+        byte[] expectedBuffer,
+        int size)
+    {
+        var destination = new byte[size];
+        Func<T, byte[], int> serialize =
+            static (value, buffer) => RuntimeSerializer.Serialize(value, buffer.AsSpan());
+
+        var written = serialize(_value, destination);
+        if (written != expectedBuffer.Length ||
+            !destination.AsSpan(0, written).SequenceEqual(expectedBuffer))
+            throw new InvalidOperationException("RuntimeSerializer Span output differs from byte[] output.");
+
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var gen0Before = GC.CollectionCount(0);
+        var gen1Before = GC.CollectionCount(1);
+        var gen2Before = GC.CollectionCount(2);
+        var start = Stopwatch.GetTimestamp();
+
+        for (var index = 0; index < BenchmarkCase<T>.Iterations; index++)
+            written = serialize(_value, destination);
+
+        var elapsedTicks = Stopwatch.GetTimestamp() - start;
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        if (written != expectedBuffer.Length ||
+            !destination.AsSpan(0, written).SequenceEqual(expectedBuffer))
+            throw new InvalidOperationException("RuntimeSerializer Span output changed during the measured pass.");
+
+        GC.KeepAlive(destination);
+        return CreateMeasurement(
+            dataset, phase, "Serialize", written, elapsedTicks,
+            allocatedBytes, gen0Before, gen1Before, gen2Before,
+            "RuntimeSerializer (Span)");
+    }
+
+    private Measurement RunReusableWriterSerialize(
+        string dataset,
+        string phase,
+        byte[] expectedBuffer)
+    {
+        var writer = new RuntimeWriter(Math.Max(64, expectedBuffer.Length));
+        Action<RuntimeWriter, T> serialize =
+            static (target, value) => RuntimeSerializer.Serialize(target, value);
+
+        serialize(writer, _value);
+        if (!writer.WrittenSpan.SequenceEqual(expectedBuffer))
+            throw new InvalidOperationException("RuntimeSerializer RuntimeWriter output differs from byte[] output.");
+
+        writer.Reset();
+
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var gen0Before = GC.CollectionCount(0);
+        var gen1Before = GC.CollectionCount(1);
+        var gen2Before = GC.CollectionCount(2);
+        var start = Stopwatch.GetTimestamp();
+
+        for (var index = 0; index < BenchmarkCase<T>.Iterations; index++)
+        {
+            writer.Reset();
+            serialize(writer, _value);
+        }
+
+        var elapsedTicks = Stopwatch.GetTimestamp() - start;
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        var written = writer.WrittenCount;
+
+        if (!writer.WrittenSpan.SequenceEqual(expectedBuffer))
+            throw new InvalidOperationException("RuntimeSerializer RuntimeWriter output changed during the measured pass.");
+
+        GC.KeepAlive(writer);
+        return CreateMeasurement(
+            dataset, phase, "Serialize", written, elapsedTicks,
+            allocatedBytes, gen0Before, gen1Before, gen2Before,
+            "RuntimeSerializer (Reusable Writer)");
     }
 
     private SerializePass RunSerialize(
@@ -562,7 +690,8 @@ internal sealed class CodecAdapter<T>
         long allocatedBytes,
         int gen0Before,
         int gen1Before,
-        int gen2Before)
+        int gen2Before,
+        string serializerName = null)
     {
         var elapsedMilliseconds = elapsedTicks * 1000d / Stopwatch.Frequency;
         var elapsedNanoseconds = elapsedTicks * 1_000_000_000d / Stopwatch.Frequency;
@@ -570,7 +699,7 @@ internal sealed class CodecAdapter<T>
         return new Measurement
         {
             Dataset = dataset,
-            Serializer = _serializerName,
+            Serializer = serializerName ?? _serializerName,
             Phase = phase,
             Operation = operation,
             Iterations = BenchmarkCase<T>.Iterations,

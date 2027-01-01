@@ -42,10 +42,17 @@ their statically known element types are preserved through those loops.
 ```csharp
 using Monsajem_Incs.Serialization.Runtime;
 
-var writer = new RuntimeWriter();
+var writer = new RuntimeWriter(initialCapacity: 4096);
 RuntimeSerializer.Serialize(writer, firstValue);
+ReadOnlySpan<byte> payload = writer.WrittenSpan;
+// Consume payload before resetting or writing to the writer again.
+writer.Reset();
 RuntimeSerializer.Serialize(writer, secondValue);
-var bytes = writer.ToArray();
+
+// Fast path for a fixed-layout value type without managed references:
+Span<byte> destination = stackalloc byte[RuntimeSerializer.SizeOf<MyStruct>()];
+int written = RuntimeSerializer.Serialize(value, destination);
+var spanBytes = destination.Slice(0, written).ToArray();
 
 // Convenience API when one standalone byte[] is needed:
 var standaloneBytes = RuntimeSerializer.Serialize(value);
@@ -65,8 +72,18 @@ The generated `Serialize` method accepts a `RuntimeWriter` and returns
 through nested values and runtime-polymorphic codecs. Every call through the
 public writer overload starts a fresh reference-ID scope while preserving the
 writer's existing byte buffer, so independent root values can be appended safely.
-Call `ToArray()` only once when the final byte array is required. The byte-array-returning `RuntimeSerializer.Serialize`
-is a convenience wrapper around that API. The `SerializeRuntime` and
+`WrittenSpan` and `WrittenMemory` expose the current payload without copying.
+Their views remain valid only until the writer is reset, written to, or its buffer
+grows. `Reset()` resets the byte position and reference scope while retaining
+buffer and reference-table capacity. A capacity can be supplied to the constructor
+to avoid growth on the hot path.
+
+The Span overload is the fastest direct output path for fixed-layout value types
+that contain no managed references. It writes directly into caller-owned memory
+and returns the number of bytes written. It rejects classes, nullable values and
+structs containing managed references; use `RuntimeWriter` for those shapes.
+The byte-array-returning `RuntimeSerializer.Serialize` remains the convenience
+API when a standalone owned array is required. The `SerializeRuntime` and
 `DeserializeRuntime` extension methods are also available to avoid colliding
 with the legacy extensions.
 

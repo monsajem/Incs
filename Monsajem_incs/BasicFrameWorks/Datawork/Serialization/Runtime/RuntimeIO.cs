@@ -11,17 +11,57 @@ namespace Monsajem_Incs.Serialization.Runtime
     public sealed class RuntimeWriter
     {
         private const int InitialCapacity = 64;
-        private const int MaximumPooledCapacity = 64 * 1024;
 
         [ThreadStatic]
         private static RuntimeWriter _threadWriter;
 
-        private byte[] _buffer = new byte[InitialCapacity];
+        private byte[] _buffer;
         private int _written;
         private Dictionary<object, int> _references;
         private int _nextReferenceId;
         private bool _isPooled;
         private bool _isLeased;
+
+        public RuntimeWriter() : this(InitialCapacity)
+        {
+        }
+
+        /// <summary>
+        /// Creates a writer with a preallocated buffer.
+        /// </summary>
+        public RuntimeWriter(int initialCapacity)
+        {
+            if (initialCapacity < 1)
+                throw new ArgumentOutOfRangeException(nameof(initialCapacity));
+
+            _buffer = new byte[initialCapacity];
+        }
+
+        public int WrittenCount => _written;
+
+        public int Capacity => _buffer.Length;
+
+        /// <summary>
+        /// Read-only view of the written bytes. It remains valid only until the
+        /// writer is reset, written to, or its buffer grows.
+        /// </summary>
+        public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
+
+        /// <summary>
+        /// Read-only memory view of the written bytes. It remains valid only
+        /// until the writer is reset, written to, or its buffer grows.
+        /// </summary>
+        public ReadOnlyMemory<byte> WrittenMemory => _buffer.AsMemory(0, _written);
+
+        /// <summary>
+        /// Resets the written payload and reference scope while retaining the
+        /// current buffer and reference-table capacities. Written bytes are not cleared.
+        /// </summary>
+        public void Reset()
+        {
+            _written = 0;
+            ResetReferences();
+        }
 
         /// <summary>
         /// Acquires one writer per thread for one-shot Serialize calls.
@@ -62,9 +102,6 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (_written > 0)
                 Array.Clear(_buffer, 0, _written);
             _written = 0;
-
-            if (_buffer.Length > MaximumPooledCapacity)
-                _buffer = new byte[InitialCapacity];
 
             _isLeased = false;
         }
@@ -111,14 +148,7 @@ namespace Monsajem_Incs.Serialization.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void ResetReferences()
         {
-            if (_references != null)
-            {
-                if (_references.EnsureCapacity(0) > 256)
-                    _references = null;
-                else
-                    _references.Clear();
-            }
-
+            _references?.Clear();
             _nextReferenceId = 0;
         }
 
