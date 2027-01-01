@@ -495,6 +495,17 @@ internal static class Program
             Assert(afterFailure.Span.SequenceEqual(expected),
                 "A failed owned serialization corrupted the writer pool.");
         }
+
+        ReadOnlyMemory<byte> clearedMemory;
+        using (var clearOnDispose = RuntimeSerializer.SerializeOwned(
+            original,
+            ClearBufferOnDispose: true))
+        {
+            clearedMemory = clearOnDispose.Memory;
+        }
+
+        foreach (var value in clearedMemory.Span)
+            Assert(value == 0, "ClearBufferOnDispose did not clear the serialized payload.");
     }
 
     private static void TestManagedReferenceStructFallback()
