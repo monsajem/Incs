@@ -259,7 +259,9 @@ internal static class Program
         Assert(table.GetItem(table.GetPosition(11)).Value.Name == "updated-directory-record",
             "DirectoryTable did not restore the updated record.");
 
-        table.Delete(11);
+        // Delete(ValueType) is unambiguous when KeyType is int because
+        // Delete(int) also represents a position-based overload.
+        table.Delete(new DatabaseRow { Id = 11 });
         Assert(!table.IsExist(11), "DirectoryTable did not delete the requested record.");
     }
 
@@ -284,6 +286,11 @@ internal static class Program
 
             table.Update(table.GetPosition(23), row => row.Name = "updated-key-value-record");
         }
+
+        // TableFinder keeps an in-process registry; remove the closed test table
+        // before recreating the same persisted table name in this process.
+        Assert(TableFinder.RemoveTable("key-value-table"),
+            "TableFinder did not release the closed key-value table registration.");
 
         using var reopened = new Monsajem_Incs.Database.KeyValue.DirBased.Table<DatabaseRow, int>(
             directory,
