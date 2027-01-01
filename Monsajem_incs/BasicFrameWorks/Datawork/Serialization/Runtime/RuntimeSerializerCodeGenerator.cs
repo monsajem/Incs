@@ -911,7 +911,7 @@ namespace Monsajem_Incs.Serialization.Runtime
                 code.AppendLine("{");
                 code.AppendLine("if (data == null) throw new global::System.ArgumentNullException(nameof(data));");
                 code.AppendLine("var size = global::System.Runtime.CompilerServices.Unsafe.SizeOf<T>();");
-                code.AppendLine("if ((uint)offset > (uint)data.Length || data.Length - offset < size) throw new global::System.IO.InvalidDataException(\\"Serialized input ended unexpectedly.\\");");
+                code.AppendLine("if ((uint)offset > (uint)data.Length || data.Length - offset < size) throw new global::System.IO.InvalidDataException(\"Serialized input ended unexpectedly.\");");
                 code.AppendLine("var value = global::System.Runtime.CompilerServices.Unsafe.ReadUnaligned<T>(ref data[offset]);");
                 code.AppendLine("position = offset + size;");
                 code.AppendLine("return value;");
