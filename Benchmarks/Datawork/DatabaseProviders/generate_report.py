@@ -32,6 +32,8 @@ PROVIDERS = [
      REPO + "/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs"),
     ("cdn-table", "CDNTable", "In-memory DataRegister in this benchmark",
      REPO + "/blob/main/Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs"),
+    ("lite-db", "LiteDB", "Embedded single-file BSON database (LiteDB 5.0.21)",
+     "https://github.com/litedb-org/LiteDB"),
 ]
 CSV_FIELDS = [
     "provider_id", "provider", "operation", "status", "run_status", "count", "measured_actions",
@@ -222,7 +224,7 @@ def main():
         "> **Workflow run:** " + ("[" + run_id + "](" + REPO + "/actions/runs/" + run_id + ")"
                                   if run_id != "local" else "not dispatched yet"),
         "> **Run note:** " + note, "", "---", "", "## Overview", "",
-        "This benchmark compares five Monsajem_Incs database providers. For each provider and dataset size, "
+        "This benchmark compares five Monsajem_Incs providers and LiteDB 5.0.21 as an external embedded-database baseline. For each provider and dataset size, "
         "the runner attempts to prepare exactly Count records. If initial seeding reaches the five-minute "
         "limit, that provider/count run is recorded as PreparationTimedOut and skipped. A successfully "
         "prepared table then receives four measured stages in this order: FindItem, Update, Insert, Delete. "
@@ -260,7 +262,7 @@ def main():
             run_passed, run_failed, run_timed_out, run_incomplete, run_missing),
         "- **Execution:** manual dispatch only; one Windows runner; one process at a time; no parallel provider/count tests. Initial seeding is limited to five minutes per provider/count pair.",
         "", "---", "", "## Benchmark Record Schema", "",
-        "The tested type is the benchmark's own BenchmarkRecord class (not a Person entity):",
+        "The benchmark uses one logical record schema (not a Person entity). Monsajem providers use BenchmarkRecord; LiteDB stores the same fields in a BsonDocument:",
         "", fence + "csharp",
         "private sealed class BenchmarkRecord",
         "{",
@@ -270,6 +272,7 @@ def main():
         fence, "",
         "- Id: sparse, even integer key: 0, 2, 4, ... 2 × (Count - 1).",
         "- Payload: same fixed-length initial string for seeded rows; Update and Insert use different contents of exactly the same length.",
+        "- LiteDB stores the integer Id directly in the primary _id field using BsonDocument; explicit _id values preserve key 0.",
         "- Insert adds 20 odd IDs, each positioned between seeded even IDs in one of 20 distributed regions.",
         "- Delete removes 20 different seeded even-key rows, leaving the final row count equal to the original Count.",
         "", "## Provider Implementations", "",
@@ -430,6 +433,7 @@ def main():
         "- KeyValue.WebStorageBased.Table is not executed here because it requires browser WebAssembly DOM Storage.",
         "- DatabaseInterface is the shared table API, not a standalone storage provider.",
         "- CDNTable uses an in-memory DataRegister in this benchmark; no network/CDN throughput is measured.",
+        "- LiteDB is tested as an embedded single-file database using stable LiteDB 5.0.21 and Direct connection mode.",
         "- Compare reports only when runner image, runtime, commit, record shape, operation, and Count are comparable.",
         "",
     ])
