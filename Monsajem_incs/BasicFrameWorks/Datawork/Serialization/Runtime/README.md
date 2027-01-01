@@ -58,6 +58,12 @@ var spanBytes = destination.Slice(0, written).ToArray();
 var standaloneBytes = RuntimeSerializer.Serialize(value);
 var copy = RuntimeSerializer.Deserialize<MyType>(standaloneBytes);
 
+// No-copy output: keep the lease alive until the consumer has finished using it.
+using (var serialized = RuntimeSerializer.SerializeOwned(value))
+{
+    await stream.WriteAsync(serialized.Memory);
+}
+
 // Read one value from a larger buffer:
 var offset = 0;
 var first = RuntimeSerializer.Deserialize<int>(buffer, ref offset);
@@ -85,9 +91,16 @@ contain no managed references. It writes directly into caller-owned memory
 and returns the number of bytes written. It rejects classes, nullable values and
 structs containing managed references; use `RuntimeWriter` for those shapes.
 The byte-array-returning `RuntimeSerializer.Serialize` remains the convenience
-API when a standalone owned array is required. The `SerializeRuntime` and
-`DeserializeRuntime` extension methods are also available to avoid colliding
-with the legacy extensions.
+API when a standalone owned array is required. For reference-aware values,
+`SerializeOwned` returns a disposable `RuntimeSerializedBuffer` whose `Memory`
+and `Span` directly expose the final writer buffer, avoiding the intermediate
+`ToArray()` allocation and copy. The lease must remain alive until the consumer
+has finished using the memory; its views become invalid after disposal. Buffer
+contents are not cleared on disposal by default to avoid an extra full-buffer
+pass; pass `ClearBufferOnDispose: true` when clearing is required. Reference-free
+value types still use one direct write into their final owned byte array.
+The `SerializeRuntime` and `DeserializeRuntime` extension methods are also
+available to avoid colliding with the legacy extensions.
 
 ## Included type shapes
 
