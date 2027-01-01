@@ -51,9 +51,19 @@ namespace Monsajem_Incs.Serialization.Runtime
             var readValue = (RuntimeReadValue)
                 generatedType.GetMethod("ReadValueAdapter", flags).CreateDelegate(typeof(RuntimeReadValue));
 
+            Delegate fixedStructSerialize = null;
+            Delegate fixedStructDeserialize = null;
+            if (generator.HasRawStructMemoryFastPath)
+            {
+                fixedStructSerialize = generatedType.GetMethod("SerializeToArray", flags)
+                    .CreateDelegate(typeof(RuntimeSerializeToArray<>).MakeGenericType(rootType));
+                fixedStructDeserialize = generatedType.GetMethod("DeserializeFromArray", flags)
+                    .CreateDelegate(typeof(RuntimeDeserialize<>).MakeGenericType(rootType));
+            }
+
             return new RuntimeCompiledCodec(
                 legacySerialize, legacyDeserialize, legacyTypedSerialize, serialize, deserialize,
-                writeBody, readNew, readValue);
+                writeBody, readNew, readValue, fixedStructSerialize, fixedStructDeserialize);
         }
 
         private static Delegate CreateLegacyTypedSerialize(Type rootType, Delegate serialize)
@@ -93,6 +103,9 @@ namespace Monsajem_Incs.Serialization.Runtime
             }
 
             public string GeneratedTypeName { get; }
+
+            public bool HasRawStructMemoryFastPath =>
+                CanUseRawStructMemory(_plansByType[_rootType]);
 
             public Type[] ReferencedTypes
             {
@@ -135,6 +148,8 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                 EmitFieldAccessors(code);
                 EmitCoreMethods(code, _plansByType[_rootType]);
+                if (HasRawStructMemoryFastPath)
+                    EmitRawStructArrayMethods(code, _plansByType[_rootType]);
                 EmitEntryPoints(code);
 
                 foreach (var plan in _plans)
@@ -495,6 +510,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string instance,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(plan.Type))
+                {
+                    EmitRawStructWriteToWriter(code, plan, instance);
+                    return;
+                }
+
                 var serializable = FindSerializableInterface(plan.Type);
                 if (serializable != null)
                 {
@@ -515,6 +536,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                     }
 
                     EmitCoreWriteInline(code, dataType, data, inlineStack);
+                    return;
+                }
+
+                if (plan.Type.IsValueType && CanUseRawStructMemory(plan))
+                {
+                    EmitRawStructWriteToWriter(code, plan, instance);
                     return;
                 }
 
@@ -542,6 +569,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string value,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(type))
+                {
+                    code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Write<")
+                        .Append(GetTypeName(type)).Append(">(writer, ").Append(value).AppendLine(");");
+                    return;
+                }
+
                 if (IsScalar(type))
                 {
                     EmitWriteScalar(code, type, value);
@@ -690,6 +724,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string instance,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(plan.Type))
+                {
+                    EmitRawStructReadFromReader(code, plan, instance);
+                    return;
+                }
+
                 var serializable = FindSerializableInterface(plan.Type);
                 if (serializable != null)
                 {
@@ -710,6 +750,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                             .Append(instance).Append(").SetData(").Append(data).AppendLine(");");
                     }
 
+                    return;
+                }
+
+                if (plan.Type.IsValueType && CanUseRawStructMemory(plan))
+                {
+                    EmitRawStructReadFromReader(code, plan, instance);
                     return;
                 }
 
@@ -738,6 +784,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string target,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(type))
+                {
+                    code.Append(target).Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<")
+                        .Append(GetTypeName(type)).AppendLine(">(reader);");
+                    return;
+                }
+
                 if (IsScalar(type))
                 {
                     code.Append(target).Append(" = ").Append(GetReadScalarExpression(type)).AppendLine(";");
@@ -810,6 +863,61 @@ namespace Monsajem_Incs.Serialization.Runtime
                 }
             }
 
+
+            private static bool CanUseRawStructMemory(TypePlan plan) =>
+                CanUseRawStructMemory(plan.Type);
+
+            private static bool CanUseRawStructMemory(Type type) =>
+                global::System.Nullable.GetUnderlyingType(type) == null &&
+                global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.IsReferenceFree(type);
+
+            private void EmitRawStructWriteToWriter(
+                StringBuilder code,
+                TypePlan plan,
+                string instance)
+            {
+                var typeName = GetTypeName(plan.Type);
+                code.Append("writer.WriteRawBytes(global::System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref ")
+                    .Append("global::System.Runtime.CompilerServices.Unsafe.As<")
+                    .Append(typeName).Append(", byte>(ref ").Append(instance)
+                    .Append("), global::System.Runtime.CompilerServices.Unsafe.SizeOf<")
+                    .Append(typeName).AppendLine(">()));");
+            }
+
+            private void EmitRawStructReadFromReader(
+                StringBuilder code,
+                TypePlan plan,
+                string instance)
+            {
+                var typeName = GetTypeName(plan.Type);
+                code.Append("reader.ReadRawBytes(global::System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref ")
+                    .Append("global::System.Runtime.CompilerServices.Unsafe.As<")
+                    .Append(typeName).Append(", byte>(ref ").Append(instance)
+                    .Append("), global::System.Runtime.CompilerServices.Unsafe.SizeOf<")
+                    .Append(typeName).AppendLine(">()));");
+            }
+
+            private void EmitRawStructArrayMethods(StringBuilder code, TypePlan plan)
+            {
+                code.AppendLine("public static byte[] SerializeToArray(T value, global::System.Action<global::System.Type> trustToType)");
+                code.AppendLine("{");
+                code.AppendLine("var size = global::System.Runtime.CompilerServices.Unsafe.SizeOf<T>();");
+                code.AppendLine("var result = new byte[size];");
+                code.AppendLine("global::System.Runtime.CompilerServices.Unsafe.As<byte, T>(ref result[0]) = value;");
+                code.AppendLine("return result;");
+                code.AppendLine("}");
+
+                code.AppendLine("public static T DeserializeFromArray(byte[] data, int offset, global::System.Action<global::System.Type> trustToType, out int position)");
+                code.AppendLine("{");
+                code.AppendLine("if (data == null) throw new global::System.ArgumentNullException(nameof(data));");
+                code.AppendLine("var size = global::System.Runtime.CompilerServices.Unsafe.SizeOf<T>();");
+                code.AppendLine("if ((uint)offset > (uint)data.Length || data.Length - offset < size) throw new global::System.IO.InvalidDataException(\"Serialized input ended unexpectedly.\");");
+                code.AppendLine("var value = global::System.Runtime.CompilerServices.Unsafe.ReadUnaligned<T>(ref data[offset]);");
+                code.AppendLine("position = offset + size;");
+                code.AppendLine("return value;");
+                code.AppendLine("}");
+            }
+
             private void EmitEntryPoints(StringBuilder code)
             {
                 var root = _plansByType[_rootType];
@@ -822,10 +930,17 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                 code.AppendLine("public static T Deserialize(byte[] data, int offset, global::System.Action<global::System.Type> trustToType, out int position)");
                 code.AppendLine("{");
-                code.AppendLine("var reader = new global::Monsajem_Incs.Serialization.Runtime.RuntimeReader(data, offset);");
+                code.AppendLine("var reader = global::Monsajem_Incs.Serialization.Runtime.RuntimeReader.Rent(data, offset);");
+                code.AppendLine("try");
+                code.AppendLine("{");
                 code.Append("var value = Read_").Append(root.Id).AppendLine("(reader, trustToType);");
                 code.AppendLine("position = reader.Position;");
                 code.AppendLine("return value;");
+                code.AppendLine("}");
+                code.AppendLine("finally");
+                code.AppendLine("{");
+                code.AppendLine("reader.Return();");
+                code.AppendLine("}");
                 code.AppendLine("}");
 
                 code.AppendLine("public static void SerializeObject(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, T value, global::System.Action<global::System.Type> trustToType)");
@@ -908,7 +1023,11 @@ namespace Monsajem_Incs.Serialization.Runtime
                         .Append(typeName).AppendLine(">(ref __source);");
                 }
 
-                if (type == typeof(string))
+                if (CanUseRawStructMemory(type))
+                {
+                    EmitRawStructWriteToWriter(code, plan, "value");
+                }
+                else                 if (type == typeof(string))
                 {
                     code.AppendLine("if (value == null) { writer.WriteNullReference(); return; }");
                     code.AppendLine("if (!writer.BeginReference(value)) return;");
@@ -1040,7 +1159,15 @@ namespace Monsajem_Incs.Serialization.Runtime
                     .AppendLine("(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
 
-                if (type == typeof(string))
+                if (CanUseRawStructMemory(type))
+                {
+                    if (isRoot)
+                        code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<T>(reader);");
+                    else
+                        code.Append("return global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<")
+                            .Append(typeName).AppendLine(">(reader);");
+                }
+                else                 if (type == typeof(string))
                 {
                     code.AppendLine("var token = reader.ReadReferenceToken();");
                     code.AppendLine("switch (token.Kind)");
@@ -1212,7 +1339,11 @@ namespace Monsajem_Incs.Serialization.Runtime
                     .AppendLine(" value, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
 
-                if (type == typeof(string))
+                if (CanUseRawStructMemory(type))
+                {
+                    EmitRawStructWriteToWriter(code, plan, "value");
+                }
+                else if (type == typeof(string))
                 {
                     code.AppendLine("writer.WriteString(value);");
                 }
@@ -1448,6 +1579,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string instance,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(plan.Type))
+                {
+                    EmitRawStructWriteToWriter(code, plan, instance);
+                    return;
+                }
+
                 var serializable = FindSerializableInterface(plan.Type);
                 if (serializable != null)
                 {
@@ -1467,6 +1604,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                             .AppendLine(").GetData();");
                     }
                     EmitWriteInline(code, dataType, data, inlineStack);
+                    return;
+                }
+
+                if (plan.Type.IsValueType && CanUseRawStructMemory(plan))
+                {
+                    EmitRawStructWriteToWriter(code, plan, instance);
                     return;
                 }
 
@@ -1514,6 +1657,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string value,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(type))
+                {
+                    code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Write<")
+                        .Append(GetTypeName(type)).Append(">(writer, ").Append(value).AppendLine(");");
+                    return;
+                }
+
                 if (IsScalar(type))
                 {
                     EmitWriteScalar(code, type, value);
@@ -1580,6 +1730,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string target,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(type))
+                {
+                    code.Append(target).Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<")
+                        .Append(GetTypeName(type)).AppendLine(">(reader);");
+                    return;
+                }
+
                 if (IsScalar(type))
                 {
                     code.Append(target).Append(" = ").Append(GetReadScalarExpression(type)).AppendLine(";");
@@ -1637,6 +1794,10 @@ namespace Monsajem_Incs.Serialization.Runtime
                             EmitReadInline(code, dataType, data, inlineStack);
                             code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.SetData(ref ")
                                 .Append(target).Append(", ").Append(data).AppendLine(");");
+                        }
+                        else if (CanUseRawStructMemory(type))
+                        {
+                            EmitRawStructReadFromReader(code, _plansByType[type], target);
                         }
                         else if (typeof(IWhenCanSerialize).IsAssignableFrom(type))
                         {

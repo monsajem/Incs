@@ -2,7 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace Monsajem_Incs.Serialization.Runtime
@@ -20,6 +22,7 @@ namespace Monsajem_Incs.Serialization.Runtime
     }
 
     public delegate void RuntimeSerialize<T>(RuntimeWriter writer, T value, Action<Type> trustToType);
+    public delegate byte[] RuntimeSerializeToArray<T>(T value, Action<Type> trustToType);
     public delegate void RuntimeWriteBody(RuntimeWriter writer, object instance, Action<Type> trustToType);
     public delegate object RuntimeReadNew(RuntimeReader reader, int referenceId, Action<Type> trustToType);
     public delegate object RuntimeReadValue(RuntimeReader reader, Action<Type> trustToType);
@@ -44,7 +47,9 @@ namespace Monsajem_Incs.Serialization.Runtime
             Delegate typedDeserialize,
             RuntimeWriteBody writeBody,
             RuntimeReadNew readNew,
-            RuntimeReadValue readValue)
+            RuntimeReadValue readValue,
+            Delegate typedSerializeToArray,
+            Delegate typedDeserializeFromArray)
         {
             Serialize = serialize;
             Deserialize = deserialize;
@@ -54,6 +59,8 @@ namespace Monsajem_Incs.Serialization.Runtime
             WriteBody = writeBody;
             ReadNew = readNew;
             ReadValue = readValue;
+            TypedSerializeToArray = typedSerializeToArray;
+            TypedDeserializeFromArray = typedDeserializeFromArray;
         }
 
         /// <summary>
@@ -88,6 +95,18 @@ namespace Monsajem_Incs.Serialization.Runtime
         public RuntimeWriteBody WriteBody { get; }
         public RuntimeReadNew ReadNew { get; }
         public RuntimeReadValue ReadValue { get; }
+
+        /// <summary>
+        /// Direct exact-size byte-array path for flat scalar structs. Null when
+        /// the root shape requires the general reference-aware writer.
+        /// </summary>
+        public Delegate TypedSerializeToArray { get; }
+
+        /// <summary>
+        /// Direct offset-aware byte-array reader for flat scalar structs.
+        /// Null when the root shape requires the general reader.
+        /// </summary>
+        public Delegate TypedDeserializeFromArray { get; }
     }
 
     /// <summary>
@@ -282,4 +301,138 @@ namespace Monsajem_Incs.Serialization.Runtime
                 : codec.ReadValue(reader, trustToType);
         }
     }
+
+    /// <summary>
+    /// Legacy-compatible raw CLR-memory operations for value types that contain
+    /// no managed references. The bytes include the complete CLR layout/padding.
+    /// </summary>
+    public static class RuntimeStructMemory
+    {
+        // Resolve this once per closed T without constructing a RuntimeCompiledCodec.
+        // RuntimeHelpers.IsReferenceOrContainsReferences<T>() is a runtime intrinsic,
+        // so no reflection or generated-code compilation is needed on this path.
+        private static class ReferenceFreeCache<T>
+        {
+            public static readonly bool Value =
+                typeof(T).IsValueType &&
+                !typeof(T).IsByRefLike &&
+                Nullable.GetUnderlyingType(typeof(T)) == null &&
+                !RuntimeHelpers.IsReferenceOrContainsReferences<T>();
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool IsReferenceFree<T>() => ReferenceFreeCache<T>.Value;
+
+        // Keep reflection metadata lazy: fixed-layout generic paths must not
+        // initialize reflection state merely to test their eligibility.
+        private static class ReflectionCache
+        {
+            public static readonly MethodInfo IsReferenceFreeMethod =
+                typeof(RuntimeHelpers).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                    .Single(method =>
+                        method.Name == nameof(RuntimeHelpers.IsReferenceOrContainsReferences) &&
+                        method.IsGenericMethodDefinition &&
+                        method.GetParameters().Length == 0);
+
+            public static readonly MethodInfo SizeOfMethod =
+                typeof(RuntimeStructMemory).GetMethod(
+                    nameof(SizeOfGeneric),
+                    BindingFlags.NonPublic | BindingFlags.Static);
+        }
+
+        public static bool IsReferenceFree(Type type)
+        {
+            if (type == null)
+                throw new ArgumentNullException(nameof(type));
+
+            if (!type.IsValueType ||
+                type.IsByRefLike ||
+                Nullable.GetUnderlyingType(type) != null)
+                return false;
+
+            return !(bool)ReflectionCache.IsReferenceFreeMethod.MakeGenericMethod(type).Invoke(null, null);
+        }
+
+        public static int SizeOf(Type type)
+        {
+            if (!IsReferenceFree(type))
+                return -1;
+
+            return (int)ReflectionCache.SizeOfMethod.MakeGenericMethod(type).Invoke(null, null);
+        }
+
+        private static int SizeOfGeneric<T>() where T : struct =>
+            Unsafe.SizeOf<T>();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static byte[] ToArray<T>(T value) where T : struct
+        {
+            EnsureReferenceFree<T>();
+            var size = Unsafe.SizeOf<T>();
+            var result = new byte[size];
+
+            Unsafe.As<byte, T>(ref result[0]) = value;
+
+            return result;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T Read<T>(byte[] data, int offset, out int position) where T : struct
+        {
+            if (data == null)
+                throw new ArgumentNullException(nameof(data));
+
+            EnsureReferenceFree<T>();
+            var size = Unsafe.SizeOf<T>();
+            if ((uint)offset > (uint)data.Length || data.Length - offset < size)
+                throw new InvalidDataException("Serialized input ended unexpectedly.");
+
+            var value = Unsafe.ReadUnaligned<T>(ref data[offset]);
+            position = offset + size;
+            return value;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Write<T>(RuntimeWriter writer, T value) where T : struct
+        {
+            if (writer == null)
+                throw new ArgumentNullException(nameof(writer));
+
+            EnsureReferenceFree<T>();
+            var bytes = MemoryMarshal.AsBytes(
+                MemoryMarshal.CreateReadOnlySpan(ref value, 1));
+            writer.WriteRawBytes(bytes);
+        }
+
+        // Generic root serializers cannot express a struct constraint on T.
+        // The caller has already checked the cached reference-free predicate and
+        // validated the writer, so this is intentionally only the memory copy.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void WriteReferenceFree<T>(RuntimeWriter writer, T value)
+        {
+            ref var firstByte = ref Unsafe.As<T, byte>(ref value);
+            writer.WriteRawBytes(
+                MemoryMarshal.CreateReadOnlySpan(ref firstByte, Unsafe.SizeOf<T>()));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T Read<T>(RuntimeReader reader) where T : struct
+        {
+            if (reader == null)
+                throw new ArgumentNullException(nameof(reader));
+
+            EnsureReferenceFree<T>();
+            return reader.ReadRawStruct<T>();
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void EnsureReferenceFree<T>() where T : struct
+        {
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+                throw new InvalidOperationException(
+                    "Raw struct serialization cannot contain managed references.");
+        }
+    }
+
+
 }

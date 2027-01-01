@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
@@ -11,27 +10,124 @@ namespace Monsajem_Incs.Serialization.Runtime
 {
     public sealed class RuntimeWriter
     {
-        private readonly ArrayBufferWriter<byte> _buffer = new ArrayBufferWriter<byte>();
-        // Most scalar payloads contain no references. Allocate this table lazily
-        // so primitive and flat value-type operations do not pay for it.
+        private const int InitialCapacity = 64;
+        private const int MaximumPooledCapacity = 64 * 1024;
+
+        [ThreadStatic]
+        private static RuntimeWriter _threadWriter;
+
+        private byte[] _buffer = new byte[InitialCapacity];
+        private int _written;
         private Dictionary<object, int> _references;
         private int _nextReferenceId;
+        private bool _isPooled;
+        private bool _isLeased;
+
+        /// <summary>
+        /// Acquires one writer per thread for one-shot Serialize calls.
+        /// A reentrant call receives a temporary writer rather than corrupting
+        /// the writer currently used by the outer serialization operation.
+        /// </summary>
+        internal static RuntimeWriter Rent()
+        {
+            var writer = _threadWriter;
+            if (writer == null)
+            {
+                writer = new RuntimeWriter
+                {
+                    _isPooled = true,
+                    _isLeased = true
+                };
+                _threadWriter = writer;
+                return writer;
+            }
+
+            if (writer._isLeased)
+                return new RuntimeWriter();
+
+            writer._isLeased = true;
+            return writer;
+        }
+
+        /// <summary>
+        /// Returns a one-shot writer to its thread-local cache. The written
+        /// bytes are cleared before reuse and oversized buffers are discarded.
+        /// </summary>
+        internal void Return()
+        {
+            if (!_isPooled || !_isLeased)
+                return;
+
+            ResetReferences();
+            if (_written > 0)
+                Array.Clear(_buffer, 0, _written);
+            _written = 0;
+
+            if (_buffer.Length > MaximumPooledCapacity)
+                _buffer = new byte[InitialCapacity];
+
+            _isLeased = false;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private Span<byte> GetSpan(int sizeHint)
+        {
+            if (sizeHint < 0)
+                throw new ArgumentOutOfRangeException(nameof(sizeHint));
+
+            if (sizeHint == 0)
+                sizeHint = 1;
+
+            if (_buffer.Length - _written < sizeHint)
+                EnsureCapacity(sizeHint);
+
+            return _buffer.AsSpan(_written);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void Advance(int count)
+        {
+            if ((uint)count > (uint)(_buffer.Length - _written))
+                throw new ArgumentOutOfRangeException(nameof(count));
+
+            _written += count;
+        }
+
+        private void EnsureCapacity(int sizeHint)
+        {
+            var required = (long)_written + sizeHint;
+            if (required > int.MaxValue)
+                throw new InvalidOperationException("Serialized payload is too large.");
+
+            var doubled = _buffer.Length <= int.MaxValue / 2
+                ? _buffer.Length * 2
+                : int.MaxValue;
+            var newSize = (int)Math.Max(required, doubled);
+            Array.Resize(ref _buffer, newSize);
+        }
 
         // A writer may contain multiple independent root values. Keep the byte
         // buffer, but start a fresh reference-ID scope for each root value.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void ResetReferences()
         {
-            _references?.Clear();
+            if (_references != null)
+            {
+                if (_references.EnsureCapacity(0) > 256)
+                    _references = null;
+                else
+                    _references.Clear();
+            }
+
             _nextReferenceId = 0;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteByte(byte value)
         {
-            var span = _buffer.GetSpan(1);
+            var span = GetSpan(1);
             span[0] = value;
-            _buffer.Advance(1);
+            Advance(1);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -40,53 +136,54 @@ namespace Monsajem_Incs.Serialization.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteInt16(short value)
         {
-            var span = _buffer.GetSpan(2);
+            var span = GetSpan(2);
             BinaryPrimitives.WriteInt16LittleEndian(span, value);
-            _buffer.Advance(2);
+            Advance(2);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteUInt16(ushort value)
         {
-            var span = _buffer.GetSpan(2);
+            var span = GetSpan(2);
             BinaryPrimitives.WriteUInt16LittleEndian(span, value);
-            _buffer.Advance(2);
+            Advance(2);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteInt32(int value)
         {
-            var span = _buffer.GetSpan(4);
+            var span = GetSpan(4);
             BinaryPrimitives.WriteInt32LittleEndian(span, value);
-            _buffer.Advance(4);
+            Advance(4);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteUInt32(uint value)
         {
-            var span = _buffer.GetSpan(4);
+            var span = GetSpan(4);
             BinaryPrimitives.WriteUInt32LittleEndian(span, value);
-            _buffer.Advance(4);
+            Advance(4);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteInt64(long value)
         {
-            var span = _buffer.GetSpan(8);
+            var span = GetSpan(8);
             BinaryPrimitives.WriteInt64LittleEndian(span, value);
-            _buffer.Advance(8);
+            Advance(8);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteUInt64(ulong value)
         {
-            var span = _buffer.GetSpan(8);
+            var span = GetSpan(8);
             BinaryPrimitives.WriteUInt64LittleEndian(span, value);
-            _buffer.Advance(8);
+            Advance(8);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteSingle(float value) => WriteInt32(BitConverter.SingleToInt32Bits(value));
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteDouble(double value) => WriteInt64(BitConverter.DoubleToInt64Bits(value));
 
@@ -95,30 +192,35 @@ namespace Monsajem_Incs.Serialization.Runtime
         {
             Span<int> bits = stackalloc int[4];
             decimal.GetBits(value, bits);
-            WriteInt32(bits[0]);
-            WriteInt32(bits[1]);
-            WriteInt32(bits[2]);
-            WriteInt32(bits[3]);
+            var span = GetSpan(16);
+            BinaryPrimitives.WriteInt32LittleEndian(span, bits[0]);
+            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(4), bits[1]);
+            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(8), bits[2]);
+            BinaryPrimitives.WriteInt32LittleEndian(span.Slice(12), bits[3]);
+            Advance(16);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteGuid(Guid value)
         {
-            Span<byte> bytes = stackalloc byte[16];
-            value.TryWriteBytes(bytes);
-            WriteRawBytes(bytes);
+            var span = GetSpan(16);
+            value.TryWriteBytes(span);
+            Advance(16);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteDateTime(DateTime value) => WriteInt64(value.ToBinary());
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteTimeSpan(TimeSpan value) => WriteInt64(value.Ticks);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteDateTimeOffset(DateTimeOffset value)
         {
-            WriteInt64(value.Ticks);
-            WriteInt64(value.Offset.Ticks);
+            var span = GetSpan(16);
+            BinaryPrimitives.WriteInt64LittleEndian(span, value.Ticks);
+            BinaryPrimitives.WriteInt64LittleEndian(span.Slice(8), value.Offset.Ticks);
+            Advance(16);
         }
 
         public void WriteString(string value)
@@ -129,16 +231,14 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return;
             }
 
-            // Write directly into the writer's span. This avoids allocating a
-            // temporary byte[] for every string field.
             var byteCount = Encoding.UTF8.GetByteCount(value);
             WriteInt32(byteCount);
             if (byteCount == 0)
                 return;
 
-            var destination = _buffer.GetSpan(byteCount);
+            var destination = GetSpan(byteCount);
             var written = Encoding.UTF8.GetBytes(value.AsSpan(), destination);
-            _buffer.Advance(written);
+            Advance(written);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -150,14 +250,13 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (bytes.Length == 0)
                 return;
 
-            bytes.CopyTo(_buffer.GetSpan(bytes.Length));
-            _buffer.Advance(bytes.Length);
+            bytes.CopyTo(GetSpan(bytes.Length));
+            Advance(bytes.Length);
         }
 
         /// <summary>
-        /// Writes a blittable primitive array in one contiguous copy.
-        /// The legacy serializer's array reader is reused for the memory copy;
-        /// the wire representation remains little-endian on every platform.
+        /// Copies unmanaged arrays directly from their source span into the
+        /// writer. Little-endian systems need no intermediate byte array.
         /// </summary>
         public void WriteUnmanagedArray<T>(T[] values) where T : unmanaged
         {
@@ -167,16 +266,23 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return;
 
             var elementSize = Unsafe.SizeOf<T>();
-            var bytes = global::Monsajem_Incs.Serialization.Serialization
-                .ReadBytesOfArray_T<T>((values, elementSize));
+            var bytes = MemoryMarshal.AsBytes(values.AsSpan());
 
-            if (!BitConverter.IsLittleEndian && elementSize > 1)
+            if (BitConverter.IsLittleEndian || elementSize == 1)
             {
-                for (var offset = 0; offset < bytes.Length; offset += elementSize)
-                    Array.Reverse(bytes, offset, elementSize);
+                WriteRawBytes(bytes);
+                return;
             }
 
-            WriteRawBytes(bytes);
+            var destination = GetSpan(bytes.Length);
+            for (var offset = 0; offset < bytes.Length; offset += elementSize)
+            {
+                var elementEnd = offset + elementSize - 1;
+                for (var index = 0; index < elementSize; index++)
+                    destination[offset + index] = bytes[elementEnd - index];
+            }
+
+            Advance(bytes.Length);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -244,7 +350,13 @@ namespace Monsajem_Incs.Serialization.Runtime
         public void WriteDynamicValueHeader() => WriteByte(4);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public byte[] ToArray() => _buffer.WrittenSpan.ToArray();
+        public byte[] ToArray()
+        {
+            var result = new byte[_written];
+            if (_written > 0)
+                Buffer.BlockCopy(_buffer, 0, result, 0, _written);
+            return result;
+        }
 
         private sealed class ObjectReferenceComparer : IEqualityComparer<object>
         {
@@ -255,7 +367,6 @@ namespace Monsajem_Incs.Serialization.Runtime
             public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
         }
     }
-
     public readonly struct RuntimeReferenceToken
     {
         public RuntimeReferenceToken(byte kind, int id)
@@ -271,9 +382,14 @@ namespace Monsajem_Incs.Serialization.Runtime
     public sealed class RuntimeReader
     {
         private const int MaxCollectionLength = 100_000_000;
-        private readonly byte[] _data;
+        [ThreadStatic]
+        private static RuntimeReader _threadReader;
+
+        private byte[] _data;
         // Value-only payloads do not need an object-reference table.
         private Dictionary<int, object> _references;
+        private bool _isPooled;
+        private bool _isLeased;
 
         public RuntimeReader(byte[] data, int offset = 0)
         {
@@ -282,6 +398,60 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new ArgumentOutOfRangeException(nameof(offset));
 
             Position = offset;
+        }
+
+        /// <summary>
+        /// Reuses one reader per thread for generated root deserialization.
+        /// Reentrant deserialization receives a temporary reader.
+        /// </summary>
+        public static RuntimeReader Rent(byte[] data, int offset = 0)
+        {
+            if (data == null)
+                throw new ArgumentNullException(nameof(data));
+            if ((uint)offset > (uint)data.Length)
+                throw new ArgumentOutOfRangeException(nameof(offset));
+
+            var reader = _threadReader;
+            if (reader == null)
+            {
+                reader = new RuntimeReader(data, offset)
+                {
+                    _isPooled = true,
+                    _isLeased = true
+                };
+                _threadReader = reader;
+                return reader;
+            }
+
+            if (reader._isLeased)
+                return new RuntimeReader(data, offset);
+
+            reader._data = data;
+            reader.Position = offset;
+            reader._isLeased = true;
+            return reader;
+        }
+
+        /// <summary>
+        /// Releases the thread-local reader and drops the reference to the input
+        /// buffer so a completed operation cannot keep a large payload alive.
+        /// </summary>
+        public void Return()
+        {
+            if (!_isPooled || !_isLeased)
+                return;
+
+            if (_references != null)
+            {
+                if (_references.EnsureCapacity(0) > 256)
+                    _references = null;
+                else
+                    _references.Clear();
+            }
+
+            _data = Array.Empty<byte>();
+            Position = 0;
+            _isLeased = false;
         }
 
         public int Position { get; private set; }
@@ -296,6 +466,17 @@ namespace Monsajem_Incs.Serialization.Runtime
             var result = new ReadOnlySpan<byte>(_data, Position, length);
             Position += length;
             return result;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal T ReadRawStruct<T>() where T : struct
+        {
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+                throw new InvalidOperationException(
+                    "Raw struct deserialization cannot contain managed references.");
+
+            var bytes = Take(Unsafe.SizeOf<T>());
+            return Unsafe.ReadUnaligned<T>(ref Unsafe.AsRef(in bytes[0]));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -329,10 +510,11 @@ namespace Monsajem_Incs.Serialization.Runtime
 
         public decimal ReadDecimal()
         {
-            var lo = ReadInt32();
-            var mid = ReadInt32();
-            var hi = ReadInt32();
-            var flags = ReadInt32();
+            var bytes = Take(16);
+            var lo = BinaryPrimitives.ReadInt32LittleEndian(bytes);
+            var mid = BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(4));
+            var hi = BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(8));
+            var flags = BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(12));
 
             // Decimal reserves all flag bits except the sign bit and the
             // scale byte. Reject malformed values instead of silently masking
@@ -355,10 +537,12 @@ namespace Monsajem_Incs.Serialization.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public TimeSpan ReadTimeSpan() => TimeSpan.FromTicks(ReadInt64());
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public DateTimeOffset ReadDateTimeOffset()
         {
-            var ticks = ReadInt64();
-            var offsetTicks = ReadInt64();
+            var bytes = Take(16);
+            var ticks = BinaryPrimitives.ReadInt64LittleEndian(bytes);
+            var offsetTicks = BinaryPrimitives.ReadInt64LittleEndian(bytes.Slice(8));
             return new DateTimeOffset(ticks, TimeSpan.FromTicks(offsetTicks));
         }
 
@@ -444,10 +628,8 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new InvalidDataException("Invalid object-reference registration.");
 
             var references = _references ??= new Dictionary<int, object>();
-            if (references.ContainsKey(id))
+            if (!references.TryAdd(id, value))
                 throw new InvalidDataException("Duplicate object-reference identifier.");
-
-            references.Add(id, value);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
