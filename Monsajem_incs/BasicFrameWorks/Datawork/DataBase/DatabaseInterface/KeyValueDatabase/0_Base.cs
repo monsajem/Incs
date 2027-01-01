@@ -39,7 +39,7 @@ namespace Monsajem_Incs.Database.Base
         public Func<ValueType, KeyType> GetKey;
 
         [Serialization.NonSerialized]
-        private Func<int, (ValueType Value, ulong UpdateCode)> _GetSecondaryIndexItem;
+        internal Func<int, (ValueType Value, ulong UpdateCode)> _GetSecondaryIndexItem;
         public KeyInfo KeysInfo = new();
 
         [Serialization.NonSerialized]
