@@ -11,6 +11,7 @@ This suite compares the concrete database table providers in Monsajem_Incs.
 | keyvalue-dirbased | KeyValue.DirBased.Table | [DirBased.cs](../../../Monsajem_incs/BasicFrameWorks/Datawork/DataBase/KeyValueDB/DirBased.cs) |
 | stream-table | StreamTable | [StreamTable.cs](../../../Monsajem_incs/BasicFrameWorks/Datawork/DataBase/StreamDB/StreamTable.cs) |
 | cdn-table | CDNTable | [CDN.cs](../../../Monsajem_incs/BasicFrameWorks/Datawork/DataBase/CDN/CDN.cs) |
+| lite-db | LiteDB 5.0.21 | [LiteDB project](https://github.com/litedb-org/LiteDB) |
 
 The browser-only KeyValue.WebStorageBased.Table is excluded because it needs a browser WebAssembly DOM Storage instance. DatabaseInterface is the shared table API, not a standalone storage provider.
 
@@ -26,7 +27,7 @@ The browser-only KeyValue.WebStorageBased.Table is excluded because it needs a b
 
 ## Dataset sizes and operation sequence
 
-There are five providers and five initial dataset sizes (100, 1,000, 10,000, 100,000, 1,000,000). This produces **25 provider/count runs** and **100 measured operation stages**.
+There are six providers (five Monsajem providers plus LiteDB 5.0.21) and five initial dataset sizes (100, 1,000, 10,000, 100,000, 1,000,000). This produces **30 provider/count runs** and **120 measured operation stages**.
 
 For each provider/count pair:
 
@@ -55,6 +56,8 @@ All providers store the same benchmark class:
 - Payload: a fixed-length string. Initial, updated, and inserted payloads have the same length so Update does not change the stored value size.
 - Insert uses odd keys positioned between the seeded even keys.
 - The tested type is BenchmarkRecord, not a Person entity. This is an explicit, fixed benchmark workload.
+- LiteDB maps the same public fields through BsonMapper.IncludeFields, uses Id as the primary _id, and disables automatic ID generation so key 0 remains unchanged.
+- LiteDB runs against a fresh file in Direct mode. Insert, update, and delete each use the regular collection API; multiple actions are not batched into one transaction.
 
 ## Sampling and distribution
 
@@ -99,6 +102,7 @@ Allocation and GC counter deltas are captured per action. Managed allocations on
 - The browser-only KeyValue.WebStorageBased.Table is excluded because it requires browser WebAssembly DOM Storage.
 - DatabaseInterface is the shared table API, not a standalone storage provider.
 - CDNTable uses an in-memory DataRegister in this benchmark; no network/CDN throughput is measured.
+- LiteDB is an external embedded-database baseline, pinned to stable version 5.0.21. Its built-in primary key index is used; no additional application index is created.
 - A separate warm-up table is used before the measured table. Warm-up and dataset preparation are excluded from Action Time.
 - The workload uses already-open tables; it does not measure process startup or cold-start storage latency.
 
