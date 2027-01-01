@@ -447,8 +447,16 @@ internal static class Program
     private static async Task TraceTaskCompletion(string name, Task task)
     {
         Console.WriteLine("[TCP WAIT] " + name + " started.");
-        await task.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
-        Console.WriteLine("[TCP WAIT] " + name + " completed.");
+        try
+        {
+            await task.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+            Console.WriteLine("[TCP WAIT] " + name + " completed.");
+        }
+        catch (Exception error)
+        {
+            Console.WriteLine("[TCP WAIT] " + name + " failed: " + error);
+            throw;
+        }
     }
 
     private static void Assert(bool condition, string message)
