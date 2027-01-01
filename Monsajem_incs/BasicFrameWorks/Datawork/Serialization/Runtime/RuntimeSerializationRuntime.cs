@@ -20,6 +20,7 @@ namespace Monsajem_Incs.Serialization.Runtime
     }
 
     public delegate void RuntimeSerialize<T>(RuntimeWriter writer, T value, Action<Type> trustToType);
+    public delegate byte[] RuntimeSerializeToArray<T>(T value, Action<Type> trustToType);
     public delegate void RuntimeWriteBody(RuntimeWriter writer, object instance, Action<Type> trustToType);
     public delegate object RuntimeReadNew(RuntimeReader reader, int referenceId, Action<Type> trustToType);
     public delegate object RuntimeReadValue(RuntimeReader reader, Action<Type> trustToType);
@@ -44,7 +45,9 @@ namespace Monsajem_Incs.Serialization.Runtime
             Delegate typedDeserialize,
             RuntimeWriteBody writeBody,
             RuntimeReadNew readNew,
-            RuntimeReadValue readValue)
+            RuntimeReadValue readValue,
+            Delegate typedSerializeToArray,
+            Delegate typedDeserializeFromArray)
         {
             Serialize = serialize;
             Deserialize = deserialize;
@@ -54,6 +57,8 @@ namespace Monsajem_Incs.Serialization.Runtime
             WriteBody = writeBody;
             ReadNew = readNew;
             ReadValue = readValue;
+            TypedSerializeToArray = typedSerializeToArray;
+            TypedDeserializeFromArray = typedDeserializeFromArray;
         }
 
         /// <summary>
@@ -88,6 +93,18 @@ namespace Monsajem_Incs.Serialization.Runtime
         public RuntimeWriteBody WriteBody { get; }
         public RuntimeReadNew ReadNew { get; }
         public RuntimeReadValue ReadValue { get; }
+
+        /// <summary>
+        /// Direct exact-size byte-array path for flat scalar structs. Null when
+        /// the root shape requires the general reference-aware writer.
+        /// </summary>
+        public Delegate TypedSerializeToArray { get; }
+
+        /// <summary>
+        /// Direct offset-aware byte-array reader for flat scalar structs.
+        /// Null when the root shape requires the general reader.
+        /// </summary>
+        public Delegate TypedDeserializeFromArray { get; }
     }
 
     /// <summary>
