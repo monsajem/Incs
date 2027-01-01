@@ -616,9 +616,9 @@ internal static class Program
         {
             _database = new LiteDatabase(
                 $"Filename={Path.GetFullPath(filePath)};Connection=Direct");
-            // BsonDocument lets the benchmark preserve integer key 0 exactly;
-            // AutoId.None prevents LiteDB from replacing a missing/empty ID.
-            _records = _database.GetCollection("records", BsonAutoId.None);
+            // Every inserted BsonDocument supplies _id explicitly, including integer key 0.
+            // LiteDB therefore does not need to generate an automatic ID for this collection.
+            _records = _database.GetCollection("records");
         }
 
         public int Count => _records.Count();
