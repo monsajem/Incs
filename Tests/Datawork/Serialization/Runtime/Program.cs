@@ -162,27 +162,31 @@ internal static class Program
 
     private static void TestBulkListFastPath()
     {
-        var values = Enumerable.Range(0, 256)
-            .Select(index => unchecked(index * 7919 - 1234567))
-            .ToList();
+        foreach (var count in new[] { 31, 32, 33, 256 })
+        {
+            var values = Enumerable.Range(0, count)
+                .Select(index => unchecked(index * 7919 - 1234567))
+                .ToList();
 
-        var actual = RuntimeSerializer.Serialize(values);
-        var expected = new byte[9 + values.Count * sizeof(int)];
+            var actual = RuntimeSerializer.Serialize(values);
+            var expected = new byte[9 + values.Count * sizeof(int)];
 
-        // Root List<T> reference definition: marker (1), id (0), then count.
-        expected[0] = 1;
-        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(1, 4), 0);
-        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(5, 4), values.Count);
-        for (var index = 0; index < values.Count; index++)
-            BinaryPrimitives.WriteInt32LittleEndian(
-                expected.AsSpan(9 + index * sizeof(int), sizeof(int)),
-                values[index]);
+            // Root List<T> reference definition: marker (1), id (0), then count.
+            expected[0] = 1;
+            BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(1, 4), 0);
+            BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(5, 4), values.Count);
+            for (var index = 0; index < values.Count; index++)
+                BinaryPrimitives.WriteInt32LittleEndian(
+                    expected.AsSpan(9 + index * sizeof(int), sizeof(int)),
+                    values[index]);
 
-        Assert(actual.AsSpan().SequenceEqual(expected),
-            "Bulk List<T> output changed the existing wire format.");
+            Assert(actual.AsSpan().SequenceEqual(expected),
+                "Bulk List<T> output changed the existing wire format.");
 
-        var copy = RuntimeSerializer.Deserialize<List<int>>(actual);
-        Assert(copy.SequenceEqual(values), "Bulk unmanaged-list serialization failed.");
+            var copy = RuntimeSerializer.Deserialize<List<int>>(actual);
+            Assert(copy.SequenceEqual(values),
+                $"Bulk unmanaged-list round-trip failed for {count} items.");
+        }
     }
 
     private static void TestRawStructWriterWireFormat()
@@ -462,7 +466,9 @@ internal static class Program
         {
             Id = 1,
             Name = "گره اول",
-            Values = new List<int> { 2, 3, 5, 7 },
+            Values = Enumerable.Range(0, 256)
+                .Select(index => unchecked(index * 7919 - 1234567))
+                .ToList(),
             Raw = new byte[] { 10, 20, 30 },
             Payload = new RuntimePayload { Text = "داده", Amount = 12.5m },
             Fixed = new RuntimeFixedScalarProbe { Int32Value = 314159, DecimalValue = 2.718281828m }
@@ -485,7 +491,7 @@ internal static class Program
         Assert(copy.Name == "گره اول", "UTF-8 string was not restored.");
         Assert(copy.Next.Id == 2, "Nested object was not restored.");
         Assert(ReferenceEquals(copy, copy.Next.Next), "Cycle/reference identity was not preserved.");
-        Assert(copy.Values.SequenceEqual(new[] { 2, 3, 5, 7 }), "List values were not restored.");
+        Assert(copy.Values.SequenceEqual(first.Values), "Nested bulk-list values were not restored.");
         Assert(copy.Raw.SequenceEqual(new byte[] { 10, 20, 30 }), "Byte array was not restored.");
         Assert(copy.Fixed.Int32Value == 314159 && copy.Fixed.DecimalValue == 2.718281828m,
             "Nested raw struct field was not restored.");
