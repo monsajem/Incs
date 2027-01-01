@@ -325,7 +325,9 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (type == null)
                 throw new ArgumentNullException(nameof(type));
 
-            if (!type.IsValueType || type.IsByRefLike)
+            if (!type.IsValueType ||
+                type.IsByRefLike ||
+                Nullable.GetUnderlyingType(type) != null)
                 return false;
 
             return !(bool)IsReferenceFreeMethod.MakeGenericMethod(type).Invoke(null, null);
