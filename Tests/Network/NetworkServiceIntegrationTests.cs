@@ -86,7 +86,7 @@ public sealed class NetworkServiceIntegrationTests
         try
         {
             IAsyncOprations client = new AsyncOprations<EndPoint>(clientSocket, IsServer: false);
-            IAsyncOprations server = new AsyncOprations<EndPoint>(serverSocket, IsServer: true);
+            IAsyncOprations server = new SyncOprations<EndPoint>(serverSocket, IsServer: true);
             var permissionChecks = 0;
             using var dispatchSignals = new SemaphoreSlim(0);
             var arithmetic = new RemoteArithmetic();
