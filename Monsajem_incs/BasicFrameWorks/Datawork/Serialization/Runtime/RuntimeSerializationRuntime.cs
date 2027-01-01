@@ -412,7 +412,10 @@ namespace Monsajem_Incs.Serialization.Runtime
             if (writer == null)
                 throw new ArgumentNullException(nameof(writer));
 
-            EnsureReferenceFree<T>();
+            if (!IsReferenceFree<T>())
+                throw new InvalidOperationException(
+                    "Raw struct serialization requires a non-nullable value type without managed references.");
+
             writer.WriteRawStructMemory(value);
         }
 
