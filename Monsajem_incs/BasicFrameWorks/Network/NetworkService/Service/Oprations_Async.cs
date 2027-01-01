@@ -246,8 +246,9 @@ namespace Monsajem_Incs.Net.Base.Service
         {
             var Fields = GetRemoteFields<t>();
             var Service = new Service<byte>(this);
-            var SendQueue = new Async.AsyncTaskQueue();
-            var ReciveQueue = new Async.AsyncTaskQueue();
+            // The wire protocol has no request IDs: a request and its response
+            // must stay together in FIFO order on this connection.
+            var RemoteQueue = new Async.AsyncTaskQueue();
 
             Func<byte, object[], bool, Task<object>> Request = null;
             byte Address = 0;
@@ -281,32 +282,16 @@ namespace Monsajem_Incs.Net.Base.Service
                        object[] inputs,
                        bool HaveResult) =>
                 {
-                    Task SendTask;
-                    Task<object> ReciveTask;
-                    lock (Service)
+                    return await RemoteQueue.AddToQueue(async () =>
                     {
-                        SendTask = SendQueue.AddToQueue(async () =>
-                        {
-                            await Service.Request(Address);
-                            _ = await SendData(inputs);
-                        });
-                        ReciveTask = ReciveQueue.AddToQueue(async () =>
-                        {
-                            // Do not begin reading the response until this request's
-                            // address and argument payload have been written. The send
-                            // and receive queues remain independently pipelined across
-                            // calls, but each individual request is fully transmitted
-                            // before its matching response is consumed.
-                            await SendTask.ConfigureAwait(false);
-                            await Sync().ConfigureAwait(false);
-                            return HaveResult
-                                ? await GetData<object>().ConfigureAwait(false)
-                                : null;
-                        });
-                    }
-                    await SendTask;
-                    return await ReciveTask;
-                }; ;
+                        await Service.Request(Address).ConfigureAwait(false);
+                        _ = await SendData(inputs).ConfigureAwait(false);
+                        await Sync().ConfigureAwait(false);
+                        return HaveResult
+                            ? await GetData<object>().ConfigureAwait(false)
+                            : null;
+                    }).ConfigureAwait(false);
+                };
                 for (int i = 0; i < Fields.RemoteFields.Length; i++)
                 {
                     var Field = Fields.RemoteFields[i];
@@ -450,7 +435,11 @@ namespace Monsajem_Incs.Net.Base.Service
                     object Result = null;
                     Exception Ex = null;
 
-                    var Q = TaskQueue.AddToQueue(async () =>
+                    // Do not read the next request address while the response
+                    // for this request is still being written. This protocol has no
+                    // request IDs, so concurrent read/response operations can consume
+                    // each other's parity and payload frames.
+                    await TaskQueue.AddToQueue(async () =>
                     {
                         try
                         {
@@ -463,7 +452,7 @@ namespace Monsajem_Incs.Net.Base.Service
                         await Sync(Ex);
                         if (HaveResult)
                             _ = await SendData(Result);
-                    });
+                    }).ConfigureAwait(false);
                 };
                 for (int i = 0; i < Fields.RemoteFields.Length; i++)
                     AddService(Fields.RemoteFields[i]);
@@ -537,25 +526,11 @@ namespace Monsajem_Incs.Net.Base.Service
     {
         internal ClientSocket<AddressType> Client;
         public event Action<AddressType> Misstake;
-        // Sending and receiving are independent full-duplex streams. Keep each
-        // direction ordered while allowing one send and one receive concurrently.
-        private readonly SemaphoreSlim SendDataLock = new(1, 1);
-        private readonly SemaphoreSlim GetDataLock = new(1, 1);
 #if DEBUG
         private Func<OprationType, OprationType, Task> Parity;
-        private int SendSequnce = 0;
-        private int ReciveSequnce = 0;
-
-        private int GetSequence(OprationType operation) =>
-            operation == OprationType.SendData ? SendSequnce : ReciveSequnce;
-
-        private void AdvanceSequence(OprationType operation)
-        {
-            if (operation == OprationType.SendData)
-                SendSequnce++;
-            else
-                ReciveSequnce++;
-        }
+        // Parity is one ordered operation stream for this connection. Requests
+        // are serialized above because the wire format does not carry request IDs.
+        private int Sequnce = 0;
 #endif
         private bool IsServer;
         public AsyncOprations(
@@ -595,46 +570,30 @@ namespace Monsajem_Incs.Net.Base.Service
 
         public async Task<t> SendData<t>(t Data)
         {
-            await SendDataLock.WaitAsync().ConfigureAwait(false);
-            try
-            {
 #if DEBUG
-                await Parity(OprationType.SendData, OprationType.GetData)
-                    .ConfigureAwait(false);
+            await Parity(OprationType.SendData, OprationType.GetData)
+                .ConfigureAwait(false);
 #endif
-                var DataSize = Data.SizeOf();
-                if (DataSize < 0)
-                    await Client.SendPacket(Data.Serialize()).ConfigureAwait(false);
-                else
-                    await Client.Send(Data.Serialize()).ConfigureAwait(false);
-                return Data;
-            }
-            finally
-            {
-                SendDataLock.Release();
-            }
+            var DataSize = Data.SizeOf();
+            if (DataSize < 0)
+                await Client.SendPacket(Data.Serialize()).ConfigureAwait(false);
+            else
+                await Client.Send(Data.Serialize()).ConfigureAwait(false);
+            return Data;
         }
 
         public async Task<t> GetData<t>()
         {
-            await GetDataLock.WaitAsync().ConfigureAwait(false);
-            try
-            {
 #if DEBUG
-                await Parity(OprationType.GetData, OprationType.SendData)
-                    .ConfigureAwait(false);
+            await Parity(OprationType.GetData, OprationType.SendData)
+                .ConfigureAwait(false);
 #endif
-                t Data = default;
-                var DataSize = Data.SizeOf();
-                Data = DataSize < 0
-                    ? Deserialize<t>(await Client.RecivePacket().ConfigureAwait(false))
-                    : Deserialize<t>(await Client.Recive(DataSize).ConfigureAwait(false));
-                return Data;
-            }
-            finally
-            {
-                GetDataLock.Release();
-            }
+            t Data = default;
+            var DataSize = Data.SizeOf();
+            Data = DataSize < 0
+                ? Deserialize<t>(await Client.RecivePacket().ConfigureAwait(false))
+                : Deserialize<t>(await Client.Recive(DataSize).ConfigureAwait(false));
+            return Data;
         }
 
         public async Task Stop()
@@ -657,7 +616,7 @@ namespace Monsajem_Incs.Net.Base.Service
             Console.WriteLine($"Net:{Client.Address} SendSequence:{SendSequnce} ReceiveSequence:{ReciveSequnce}");
 #endif
 
-            var sequence = GetSequence(ThisType);
+            var sequence = Sequnce;
             Console.WriteLine($"[PARITY C] begin seq={sequence} op={ThisType} expected={ThatType}");
             await Client.Send(new byte[] { (byte)ThisType });
             await Client.Send(BitConverter.GetBytes(sequence));
@@ -679,7 +638,7 @@ namespace Monsajem_Incs.Net.Base.Service
                 throw new InvalidOperationException(ex);
             }
 
-            AdvanceSequence(ThisType);
+            Sequnce++;
 
             if (Status != ThatType)
             {
@@ -701,7 +660,7 @@ namespace Monsajem_Incs.Net.Base.Service
             Console.WriteLine($"Net:{Client.Address} {ThisType.ToString()}   {ThatType.ToString()}");
             Console.WriteLine($"Net:{Client.Address} SendSequence:{SendSequnce} ReceiveSequence:{ReciveSequnce}");
 #endif
-            var sequence = GetSequence(ThisType);
+            var sequence = Sequnce;
             Console.WriteLine($"[PARITY S] begin seq={sequence} op={ThisType} expected={ThatType}; waiting for peer");
             OprationType Status = (OprationType)(await Client.Recive(1))[0];
             int CurrentSequnce = BitConverter.ToInt32(await Client.Recive(4), 0);
@@ -721,7 +680,7 @@ namespace Monsajem_Incs.Net.Base.Service
                 throw new InvalidOperationException(ex);
             }
 
-            AdvanceSequence(ThisType);
+            Sequnce++;
 
             if (Status != ThatType)
             {
