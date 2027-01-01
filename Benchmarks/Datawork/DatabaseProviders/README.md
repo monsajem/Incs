@@ -56,7 +56,7 @@ All providers store the same benchmark class:
 - Payload: a fixed-length string. Initial, updated, and inserted payloads have the same length so Update does not change the stored value size.
 - Insert uses odd keys positioned between the seeded even keys.
 - The tested type is BenchmarkRecord, not a Person entity. This is an explicit, fixed benchmark workload.
-- LiteDB maps the same public fields through BsonMapper.IncludeFields, uses Id as the primary _id, and disables automatic ID generation so key 0 remains unchanged.
+- LiteDB writes the integer Id directly to the primary _id field using BsonDocument; BsonAutoId.None preserves key 0.
 - LiteDB runs against a fresh file in Direct mode. Insert, update, and delete each use the regular collection API; multiple actions are not batched into one transaction.
 
 ## Sampling and distribution
