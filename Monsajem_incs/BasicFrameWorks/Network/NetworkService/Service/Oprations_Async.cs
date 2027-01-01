@@ -108,14 +108,14 @@ namespace Monsajem_Incs.Net.Base.Service
         {
             _ = await SendData<byte>(10);
             _ = await SendData<Delegate>(Func);
-            return await GetData<Result>();
+            return (Result)await GetData<object>();
         }
         //11
         public async Task<Result> RunOnOtherSide<Result, Data>(Func<Data, Task<Result>> Func)
         {
             _ = await SendData<byte>(11);
             _ = await SendData<Delegate>(Func);
-            return await GetData<Result>();
+            return (Result)await GetData<object>();
         }
         public Task RunRecivedAction(
             Action<Delegate> Permition = null)
