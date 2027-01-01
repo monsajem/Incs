@@ -24,6 +24,9 @@ internal static class SecondaryIndexTests
         Check.Equal("x", byGroup[0].Key);
         Check.Equal("c", byGroup[0].Value.Id);
         Check.Equal("d", byGroup[1].Value.Id);
+        Check.Equal(0, byGroup.PositionOfEqualOrAfter("x"));
+        Check.Equal(2, byGroup.PositionOfAfter("x"));
+        Check.Equal(1, byGroup.PositionOfEqualOrBefore("x"));
 
         table.Insert(R("e", "x"));
         Check.SequenceEqual(new[] { "c", "d", "e", "a", "b" },
@@ -36,6 +39,14 @@ internal static class SecondaryIndexTests
         table.Delete("a");
         Check.SequenceEqual(new[] { "c", "e", "b", "d" },
             byGroup.Select(item => item.Value.Id).ToArray());
+
+        // Moving a primary key must also reorder rows within a duplicate
+        // secondary-key group, even though the secondary key itself is stable.
+        table.Update("e", row => row.Id = "bb");
+        Check.SequenceEqual(new[] { "bb", "c", "b", "d" },
+            byGroup.Select(item => item.Value.Id).ToArray());
+        Check.Equal("bb", byGroup[0].Value.Id);
+        Check.Equal("c", byGroup[1].Value.Id);
 
         Check.Throws<NotSupportedException>(() => byGroup.Insert(R("read-only", "x")));
         Check.Throws<NotSupportedException>(() => byGroup.Update("x", row => row.Name = "not allowed"));

@@ -28,21 +28,12 @@ namespace Monsajem_Incs.Database.Base
             private Table<ValueType, KeyType> Parent;
             private KeyType[] Keys;
             private int Position = -1;
+            private int Occurrence;
 
 
             public ValueInfo Current
             {
-                get
-                {
-                    var Occurrence = 0;
-                    for (int i = Position - 1; i >= 0; i--)
-                    {
-                        if (Keys[i].CompareTo(Keys[Position]) != 0)
-                            break;
-                        Occurrence++;
-                    }
-                    return Parent.GetItemAtKeyOccurrence(Keys[Position], Occurrence);
-                }
+                get => Parent.GetItemAtKeyOccurrence(Keys[Position], Occurrence);
             }
 
             object IEnumerator.Current => Current;
@@ -53,13 +44,24 @@ namespace Monsajem_Incs.Database.Base
 
             public bool MoveNext()
             {
+                var PreviousPosition = Position;
                 Position++;
-                return Position < Keys.Length;
+                if (Position >= Keys.Length)
+                    return false;
+
+                if (PreviousPosition >= 0 &&
+                    Keys[PreviousPosition].CompareTo(Keys[Position]) == 0)
+                    Occurrence++;
+                else
+                    Occurrence = 0;
+
+                return true;
             }
 
             public void Reset()
             {
                 Position = -1;
+                Occurrence = 0;
             }
         }
     }
