@@ -102,7 +102,7 @@ namespace Monsajem_Incs.Serialization.Runtime
 
         /// <summary>
         /// Returns a one-shot writer to its thread-local cache. Written bytes
-        /// are cleared before reuse; buffer and reference-table capacities are retained.
+        /// can be cleared before reuse; buffer and reference-table capacities are retained.
         /// </summary>
         internal void Return(bool clearWrittenBytes = true)
         {
