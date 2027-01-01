@@ -53,11 +53,11 @@ namespace Monsajem_Incs.Database.Base
         {
             this.UpdateCode = UpdateCode;
             UpdateCode.Load();
-            var UpdateCodes = new Collection.Array.TreeBased.Array<UpdateAble<KeyType>>
+            var UpdateCodes = new Collection.Array.BTreeBased.Array<UpdateAble<KeyType>>
             {
                 Comparer = UpdateAble<KeyType>.CompareCode
             };
-            var UpdateKeys = new Collection.Array.TreeBased.Array<UpdateAble<KeyType>>
+            var UpdateKeys = new Collection.Array.BTreeBased.Array<UpdateAble<KeyType>>
             {
                 Comparer = UpdateAble<KeyType>.CompareKey
             };
