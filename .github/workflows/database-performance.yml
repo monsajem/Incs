@@ -67,7 +67,7 @@ jobs:
       - name: Run each provider/count once, sequentially
         shell: pwsh
         run: |
-          $providerIds = @("array-table", "directory-table", "keyvalue-dirbased", "stream-table", "cdn-table")
+          $providerIds = @("array-table", "directory-table", "keyvalue-dirbased", "stream-table", "cdn-table", "lite-db")
           $recordCounts = @(100, 1000, 10000, 100000, 1000000)
           $dll = Join-Path $env:GITHUB_WORKSPACE "Benchmarks\Datawork\DatabaseProviders\bin\Release\net11.0\DatabaseProviders.dll"
           $resultsDir = Join-Path $env:GITHUB_WORKSPACE "benchmark-results"
