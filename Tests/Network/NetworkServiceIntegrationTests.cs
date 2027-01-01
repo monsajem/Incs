@@ -90,19 +90,29 @@ public sealed class NetworkServiceIntegrationTests
             var permissionChecks = 0;
             var arithmetic = new RemoteArithmetic();
 
-            var serverTask = Task.Run(() =>
-                server.RunRecivedAction<int>(
+            var serverTask = Task.Run(async () =>
+            {
+                await server.RunRecivedAction<int>(
                     _ => Interlocked.Increment(ref permissionChecks),
-                    14));
+                    14);
+                await server.RunRecivedAction<int>(
+                    _ => Interlocked.Increment(ref permissionChecks),
+                    14);
+            });
 
-            var result = await client
+            var instanceResult = await client
                 .RunOnOtherSide<int, int>(arithmetic.Triple)
+                .WaitAsync(NetworkTestSupport.Timeout);
+
+            var staticResult = await client
+                .RunOnOtherSide<int, int>(StaticRemoteArithmetic.AddForty)
                 .WaitAsync(NetworkTestSupport.Timeout);
 
             await serverTask.WaitAsync(NetworkTestSupport.Timeout);
 
-            Assert.Equal(42, result);
-            Assert.Equal(1, permissionChecks);
+            Assert.Equal(42, instanceResult);
+            Assert.Equal(54, staticResult);
+            Assert.Equal(2, permissionChecks);
         }
         finally
         {
@@ -150,4 +160,9 @@ public sealed class NetworkServiceIntegrationTests
 public sealed class RemoteArithmetic
 {
     public int Triple(int value) => value * 3;
+}
+
+public static class StaticRemoteArithmetic
+{
+    public static int AddForty(int value) => value + 40;
 }
