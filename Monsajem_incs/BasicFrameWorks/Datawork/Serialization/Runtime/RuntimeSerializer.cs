@@ -14,124 +14,36 @@ namespace Monsajem_Incs.Serialization.Runtime
         public static byte[] Serialize<T>(
             T value,
             Action<Type> TrustToType = null,
-            Action<MethodInfo> TrustToMethod = null)
-        {
-            if (TrustToMethod != null)
-                throw new NotSupportedException(
-                    "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
-
-            // Flat reference-free value types need no generated codec. Keep this
-            // path independent from Cache<T>, whose initialization compiles the
-            // full generated codec with Roslyn.
-            if (RuntimeStructMemory.IsReferenceFree<T>())
-            {
-                // Keep the copy in this generic method so the JIT sees the exact
-                // operation at the call site. This matches the legacy fixed-size path.
-                var size = Unsafe.SizeOf<T>();
-                var result = new byte[size];
-                Unsafe.As<byte, T>(ref result[0]) = value;
-                return result;
-            }
-
-            return SerializeToWriterFallback(value, TrustToType);
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static byte[] SerializeToWriterFallback<T>(T value, Action<Type> trustToType)
-        {
-            var writer = new RuntimeWriter();
-            Serialize(writer, value, trustToType);
-            return writer.ToArray();
-        }
+            Action<MethodInfo> TrustToMethod = null) =>
+            Cache<T>.Serialize(value, TrustToType, TrustToMethod);
 
         /// <summary>
         /// Writes one value into an existing writer. No byte array is created and
         /// the same writer is passed through every nested and polymorphic codec.
         /// Multiple values may be appended to one writer.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static void Serialize<T>(
             RuntimeWriter writer,
             T value,
             Action<Type> TrustToType = null,
-            Action<MethodInfo> TrustToMethod = null)
-        {
-            if (writer == null)
-                throw new ArgumentNullException(nameof(writer));
-
-            if (TrustToMethod != null)
-                throw new NotSupportedException(
-                    "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
-
-            writer.ResetReferences();
-            if (RuntimeStructMemory.IsReferenceFree<T>())
-            {
-                RuntimeStructMemory.WriteReferenceFree(writer, value);
-                return;
-            }
-
-            Cache<T>.Serialize(writer, value, TrustToType);
-        }
+            Action<MethodInfo> TrustToMethod = null) =>
+            Cache<T>.Serialize(writer, value, TrustToType, TrustToMethod);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static T Deserialize<T>(
             byte[] Data,
             Action<Type> TrustToType = null,
-            Action<MethodInfo> TrustToMethod = null)
-        {
-            if (TrustToMethod != null)
-                throw new NotSupportedException(
-                    "The runtime serializer does not deserialize delegates or methods. TrustToMethod is not used.");
-
-            if (Data == null)
-                throw new ArgumentNullException(nameof(Data));
-
-            if (RuntimeStructMemory.IsReferenceFree<T>())
-            {
-                var size = Unsafe.SizeOf<T>();
-                if (Data.Length < size)
-                    throw new System.IO.InvalidDataException("Serialized input ended unexpectedly.");
-
-                var fixedResult = Unsafe.ReadUnaligned<T>(ref Data[0]);
-                if (size != Data.Length)
-                    throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
-                return fixedResult;
-            }
-
-            var result = Cache<T>.Deserialize(Data, 0, TrustToType, out var position);
-            if (position != Data.Length)
-                throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
-            return result;
-        }
+            Action<MethodInfo> TrustToMethod = null) =>
+            Cache<T>.Deserialize(Data, TrustToType, TrustToMethod);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
         public static T Deserialize<T>(
             byte[] Data,
             ref int From,
             Action<Type> TrustToType = null,
-            Action<MethodInfo> TrustToMethod = null)
-        {
-            if (TrustToMethod != null)
-                throw new NotSupportedException(
-                    "The runtime serializer does not deserialize delegates or methods. TrustToMethod is not used.");
-
-            if (Data == null)
-                throw new ArgumentNullException(nameof(Data));
-
-            if (RuntimeStructMemory.IsReferenceFree<T>())
-            {
-                var size = Unsafe.SizeOf<T>();
-                if ((uint)From > (uint)Data.Length || Data.Length - From < size)
-                    throw new System.IO.InvalidDataException("Serialized input ended unexpectedly.");
-
-                var fixedResult = Unsafe.ReadUnaligned<T>(ref Data[From]);
-                From += size;
-                return fixedResult;
-            }
-
-            var result = Cache<T>.Deserialize(Data, From, TrustToType, out var position);
-            From = position;
-            return result;
-        }
+            Action<MethodInfo> TrustToMethod = null) =>
+            Cache<T>.Deserialize(Data, ref From, TrustToType, TrustToMethod);
 
         /// <summary>
         /// Returns a fixed serialized size for scalar types; -1 means variable size.
@@ -139,25 +51,145 @@ namespace Monsajem_Incs.Serialization.Runtime
         /// </summary>
         public static int SizeOf<T>() => GetFixedSize(typeof(T));
 
+        /// <summary>
+        /// The first hop from every public generic API is into this closed generic
+        /// cache. Its methods are JIT-compiled for T, so value-type paths can be
+        /// specialized and inlined before any generated-code delegate is involved.
+        /// The generated codec is held in a nested cache and is initialized only
+        /// when the non-raw fallback is actually needed.
+        /// </summary>
         private static class Cache<T>
         {
-            private static readonly RuntimeCompiledCodec Codec =
-                RuntimeSerializationRuntime.GetCodec(typeof(T));
+            private static readonly bool IsReferenceFree =
+                RuntimeStructMemory.IsReferenceFree<T>();
 
-            public static readonly RuntimeSerialize<T> Serialize =
-                (RuntimeSerialize<T>)Codec.TypedSerializeToWriter;
+            private static class Generated
+            {
+                private static readonly RuntimeCompiledCodec Codec =
+                    RuntimeSerializationRuntime.GetCodec(typeof(T));
 
-            public static readonly RuntimeDeserialize<T> Deserialize =
-                (RuntimeDeserialize<T>)Codec.TypedDeserialize;
+                public static readonly RuntimeSerialize<T> Serialize =
+                    (RuntimeSerialize<T>)Codec.TypedSerializeToWriter;
 
-            public static readonly RuntimeSerializeToArray<T> SerializeToArray =
-                Codec.TypedSerializeToArray as RuntimeSerializeToArray<T>;
+                public static readonly RuntimeDeserialize<T> Deserialize =
+                    (RuntimeDeserialize<T>)Codec.TypedDeserialize;
+            }
 
-            public static readonly RuntimeDeserialize<T> DeserializeFromArray =
-                Codec.TypedDeserializeFromArray as RuntimeDeserialize<T>;
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            public static byte[] Serialize(
+                T value,
+                Action<Type> trustToType,
+                Action<MethodInfo> trustToMethod)
+            {
+                if (trustToMethod != null)
+                    throw new NotSupportedException(
+                        "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
 
-            public static readonly bool HasRawStructMemoryFastPath =
-                SerializeToArray != null && DeserializeFromArray != null;
+                if (IsReferenceFree)
+                {
+                    // This closed generic method is specialized by the JIT for T.
+                    var size = Unsafe.SizeOf<T>();
+                    var result = new byte[size];
+                    Unsafe.As<byte, T>(ref result[0]) = value;
+                    return result;
+                }
+
+                return SerializeGenerated(value, trustToType);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static byte[] SerializeGenerated(T value, Action<Type> trustToType)
+            {
+                var writer = new RuntimeWriter();
+                writer.ResetReferences();
+                Generated.Serialize(writer, value, trustToType);
+                return writer.ToArray();
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            public static void Serialize(
+                RuntimeWriter writer,
+                T value,
+                Action<Type> trustToType,
+                Action<MethodInfo> trustToMethod)
+            {
+                if (writer == null)
+                    throw new ArgumentNullException(nameof(writer));
+
+                if (trustToMethod != null)
+                    throw new NotSupportedException(
+                        "The runtime serializer does not serialize delegates or methods. TrustToMethod is not used.");
+
+                writer.ResetReferences();
+                if (IsReferenceFree)
+                {
+                    RuntimeStructMemory.WriteReferenceFree(writer, value);
+                    return;
+                }
+
+                Generated.Serialize(writer, value, trustToType);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            public static T Deserialize(
+                byte[] data,
+                Action<Type> trustToType,
+                Action<MethodInfo> trustToMethod)
+            {
+                if (trustToMethod != null)
+                    throw new NotSupportedException(
+                        "The runtime serializer does not deserialize delegates or methods. TrustToMethod is not used.");
+
+                if (data == null)
+                    throw new ArgumentNullException(nameof(data));
+
+                if (IsReferenceFree)
+                {
+                    var size = Unsafe.SizeOf<T>();
+                    if (data.Length < size)
+                        throw new System.IO.InvalidDataException("Serialized input ended unexpectedly.");
+
+                    var value = Unsafe.ReadUnaligned<T>(ref data[0]);
+                    if (size != data.Length)
+                        throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
+                    return value;
+                }
+
+                var result = Generated.Deserialize(data, 0, trustToType, out var position);
+                if (position != data.Length)
+                    throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
+                return result;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+            public static T Deserialize(
+                byte[] data,
+                ref int from,
+                Action<Type> trustToType,
+                Action<MethodInfo> trustToMethod)
+            {
+                if (trustToMethod != null)
+                    throw new NotSupportedException(
+                        "The runtime serializer does not deserialize delegates or methods. TrustToMethod is not used.");
+
+                if (data == null)
+                    throw new ArgumentNullException(nameof(data));
+
+                if (IsReferenceFree)
+                {
+                    var size = Unsafe.SizeOf<T>();
+                    if ((uint)from > (uint)data.Length || data.Length - from < size)
+                        throw new System.IO.InvalidDataException("Serialized input ended unexpectedly.");
+
+                    var value = Unsafe.ReadUnaligned<T>(ref data[from]);
+                    from += size;
+                    return value;
+                }
+
+                var result = Generated.Deserialize(data, from, trustToType, out var position);
+                from = position;
+                return result;
+            }
         }
 
         private static int GetFixedSize(Type type)
