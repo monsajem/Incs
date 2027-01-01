@@ -29,28 +29,31 @@ namespace Monsajem_Incs.Database.Base
             // pair reproduces the old duplicate-key order (primary-key order),
             // while allowing a secondary lookup to reach the primary record
             // with one binary search instead of scanning every stored value.
+            var EntryComparer = Comparer<
+                (NewKeyType SecondaryKey, KeyType PrimaryKey)>.Create((Left, Right) =>
+            {
+                var Compare = Left.SecondaryKey.CompareTo(Right.SecondaryKey);
+                return Compare != 0
+                    ? Compare
+                    : Left.PrimaryKey.CompareTo(Right.PrimaryKey);
+            });
             var IndexEntries = new Collection.Array.BTreeBased.Array<
                 (NewKeyType SecondaryKey, KeyType PrimaryKey)>
             {
-                Comparer = Comparer<
-                    (NewKeyType SecondaryKey, KeyType PrimaryKey)>.Create((Left, Right) =>
-                {
-                    var Compare = Left.SecondaryKey.CompareTo(Right.SecondaryKey);
-                    return Compare != 0
-                        ? Compare
-                        : Left.PrimaryKey.CompareTo(Right.PrimaryKey);
-                })
+                Comparer = EntryComparer
             };
 
-            // Build the index for records that already exist.
-            foreach (var Item in BasicActions.Items)
+            // The primary table's key array and item array are position-aligned.
+            // Read the primary key directly instead of invoking GetKey a second time.
+            for (int ItemPosition = 0; ItemPosition < BasicActions.Items.Length; ItemPosition++)
             {
+                var Item = BasicActions.Items[ItemPosition];
                 var SecondaryKey = GetKey(Item.Value);
                 if (IsUnique && Result.KeysInfo.Keys.BinarySearch(SecondaryKey).Index >= 0)
                     throw new InvalidOperationException(
                         $"The existing records contain duplicate secondary key '{SecondaryKey}'.");
 
-                var PrimaryKey = this.GetKey(Item.Value);
+                var PrimaryKey = KeysInfo.Keys[ItemPosition];
                 _ = Result.KeysInfo.Keys.BinaryInsert(SecondaryKey);
                 _ = IndexEntries.BinaryInsert((SecondaryKey, PrimaryKey));
             }
@@ -144,7 +147,7 @@ namespace Monsajem_Incs.Database.Base
                     SecondaryKey: (NewKeyType)MyInfo.Key,
                     PrimaryKey: (KeyType)Info.Info[0].Key);
 
-                if (IndexEntries.Comparer.Compare(OldEntry, NewEntry) == 0)
+                if (EntryComparer.Compare(OldEntry, NewEntry) == 0)
                     return;
 
                 var NewPlace = MyInfo.Pos;
