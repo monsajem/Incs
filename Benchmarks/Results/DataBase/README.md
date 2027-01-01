@@ -6,7 +6,7 @@ The workflow runs 30 provider/count processes on one Windows runner and one proc
 
 The benchmark seeds even record keys, inserts 20 odd-key records between existing keys at distributed positions, and deletes 20 different seeded even-key records. It verifies the final row count matches the initial Count.
 
-There is no per-test two-minute timeout. The workflow has a 360-minute job-level ceiling. Each operation reports best/worst Action Time, actions/s, and Job Done (Count × Action Time); Job Done is an extrapolated estimate.
+Initial dataset preparation has a five-minute limit per provider/count pair. Measured operation stages have no per-test timeout; the workflow has a 360-minute job-level ceiling. Each operation reports best/worst Action Time, actions/s, and Job Done (Count × Action Time); Job Done is an extrapolated estimate.
 
 The provider set includes ArrayTable, DirectoryTable, KeyValue.DirBased.Table, StreamTable, CDNTable, and LiteDB 5.0.21.
 
