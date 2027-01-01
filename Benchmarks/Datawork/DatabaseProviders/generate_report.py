@@ -272,7 +272,7 @@ def main():
         fence, "",
         "- Id: sparse, even integer key: 0, 2, 4, ... 2 × (Count - 1).",
         "- Payload: same fixed-length initial string for seeded rows; Update and Insert use different contents of exactly the same length.",
-        "- LiteDB maps the same public fields through BsonMapper.IncludeFields and maps Id to the primary _id; automatic ID generation is disabled to preserve key 0.",
+        "- LiteDB stores the integer Id directly in the primary _id field using BsonDocument; BsonAutoId.None preserves key 0.",
         "- Insert adds 20 odd IDs, each positioned between seeded even IDs in one of 20 distributed regions.",
         "- Delete removes 20 different seeded even-key rows, leaving the final row count equal to the original Count.",
         "", "## Provider Implementations", "",
