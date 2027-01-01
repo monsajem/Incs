@@ -153,6 +153,35 @@ public sealed class TcpSocketIntegrationTests
     }
 
     [Fact]
+    public async Task Negative_packet_length_is_rejected()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var socket = new TcpClientSocket();
+        TcpClient? peer = null;
+
+        try
+        {
+            var acceptTask = listener.AcceptTcpClientAsync();
+            await socket.Connect((IPEndPoint)listener.LocalEndpoint)
+                .WaitAsync(NetworkTestSupport.Timeout);
+
+            peer = await acceptTask.WaitAsync(NetworkTestSupport.Timeout);
+            await peer.GetStream().WriteAsync(BitConverter.GetBytes(-1));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                async () => await socket.RecivePacket().WaitAsync(NetworkTestSupport.Timeout));
+        }
+        finally
+        {
+            peer?.Dispose();
+            await socket.Close();
+            listener.Stop();
+        }
+    }
+
+    [Fact]
     public async Task Remote_close_is_reported_as_socket_closed()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
