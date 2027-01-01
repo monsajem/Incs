@@ -102,6 +102,7 @@ internal static class Program
         TestStructFieldAccess();
         TestFixedScalarStruct();
         TestCallerOwnedBuffers();
+        TestOwnedSerializedBuffer();
         TestManagedReferenceStructFallback();
         TestCyclicGraph();
         TestDynamicType();
@@ -422,6 +423,78 @@ internal static class Program
         RuntimeSerializer.Serialize(writer, original);
         Assert(writer.WrittenSpan.SequenceEqual(expected),
             "RuntimeWriter did not correctly reuse its buffer after Reset.");
+    }
+
+    private static void TestOwnedSerializedBuffer()
+    {
+        var original = new RuntimeNode
+        {
+            Id = 812,
+            Name = "owned output",
+            Values = Enumerable.Range(0, 128).Select(index => index * 17 - 9).ToList(),
+            Raw = new byte[] { 9, 8, 7, 6 },
+            Payload = new RuntimePayload { Text = "direct memory", Amount = 12.75m }
+        };
+
+        var expected = RuntimeSerializer.Serialize(original);
+        RuntimeSerializedBuffer owned = RuntimeSerializer.SerializeOwned(original);
+
+        Assert(owned.Length == expected.Length,
+            "Owned serialized buffer reported an incorrect length.");
+        Assert(owned.Span.SequenceEqual(expected),
+            "Owned serialized buffer differs from the byte-array output.");
+        Assert(owned.Memory.Span.SequenceEqual(expected),
+            "Owned serialized memory differs from the byte-array output.");
+
+        owned.Dispose();
+        var disposedReadRejected = false;
+        try
+        {
+            _ = owned.Memory;
+        }
+        catch (ObjectDisposedException)
+        {
+            disposedReadRejected = true;
+        }
+        Assert(disposedReadRejected,
+            "Owned serialized memory remained accessible through its lease after disposal.");
+
+        // Disposing one lease must make its pooled writer available for the next request.
+        using (var next = RuntimeSerializer.SerializeOwned(original))
+        {
+            Assert(next.Span.SequenceEqual(expected),
+                "The writer pool was not reset correctly after an owned-buffer lease.");
+        }
+
+        var fixedValue = new RuntimeFixedScalarProbe
+        {
+            Int32Value = 987654,
+            DecimalValue = 456.125m,
+            GuidValue = Guid.Parse("e5f63c42-3a82-4b91-a26f-7aee30c5ab71")
+        };
+        var fixedExpected = RuntimeSerializer.Serialize(fixedValue);
+        using (var fixedOwned = RuntimeSerializer.SerializeOwned(fixedValue))
+        {
+            Assert(fixedOwned.Span.SequenceEqual(fixedExpected),
+                "Owned serialization changed the reference-free struct wire format.");
+        }
+
+        var rejected = false;
+        try
+        {
+            RuntimeSerializer.SerializeOwned(original, _ => throw new InvalidOperationException("trust callback"));
+        }
+        catch (InvalidOperationException)
+        {
+            rejected = true;
+        }
+        Assert(rejected, "Owned serialization did not propagate a type-trust callback failure.");
+
+        using (var afterFailure = RuntimeSerializer.SerializeOwned(original))
+        {
+            Assert(afterFailure.Span.SequenceEqual(expected),
+                "A failed owned serialization corrupted the writer pool.");
+        }
     }
 
     private static void TestManagedReferenceStructFallback()
