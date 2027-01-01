@@ -23,7 +23,15 @@ namespace Monsajem_Incs.Serialization.Runtime
             // The generated codec establishes this eligibility once per T. Avoid
             // invoking its per-type array delegate on every raw-memory operation.
             if (Cache<T>.HasRawStructMemoryFastPath)
-                return RuntimeStructMemory.ToArrayReferenceFree(value);
+            {
+                // The codec has already proven that T is a non-nullable,
+                // reference-free value type. Keep the copy in this generic
+                // method so the JIT sees the exact operation at the call site.
+                var size = Unsafe.SizeOf<T>();
+                var result = new byte[size];
+                Unsafe.As<byte, T>(ref result[0]) = value;
+                return result;
+            }
 
             return SerializeToWriterFallback(value, TrustToType);
         }
@@ -73,8 +81,12 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             if (Cache<T>.HasRawStructMemoryFastPath)
             {
-                var fixedResult = RuntimeStructMemory.ReadReferenceFree<T>(Data, 0, out var fixedPosition);
-                if (fixedPosition != Data.Length)
+                var size = Unsafe.SizeOf<T>();
+                if (Data.Length < size)
+                    throw new System.IO.InvalidDataException("Serialized input ended unexpectedly.");
+
+                var fixedResult = Unsafe.ReadUnaligned<T>(ref Data[0]);
+                if (size != Data.Length)
                     throw new System.IO.InvalidDataException("Serialized payload contains trailing bytes.");
                 return fixedResult;
             }
@@ -101,8 +113,12 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             if (Cache<T>.HasRawStructMemoryFastPath)
             {
-                var fixedResult = RuntimeStructMemory.ReadReferenceFree<T>(Data, From, out var fixedPosition);
-                From = fixedPosition;
+                var size = Unsafe.SizeOf<T>();
+                if ((uint)From > (uint)Data.Length || Data.Length - From < size)
+                    throw new System.IO.InvalidDataException("Serialized input ended unexpectedly.");
+
+                var fixedResult = Unsafe.ReadUnaligned<T>(ref Data[From]);
+                From += size;
                 return fixedResult;
             }
 
