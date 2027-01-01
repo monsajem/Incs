@@ -98,7 +98,8 @@ and `Span` directly expose the final writer buffer, avoiding the intermediate
 `ToArray()` allocation and copy. The lease must remain alive until the consumer
 has finished using the memory; its views become invalid after disposal. Buffer
 contents are not cleared on disposal by default to avoid an extra full-buffer
-pass; pass `ClearBufferOnDispose: true` when clearing is required. Reference-free
+pass; pass `ClearBufferOnDispose: true` to clear the writer's full capacity.
+Reference-free
 value types still use one direct write into their final owned byte array.
 The `SerializeRuntime` and `DeserializeRuntime` extension methods are also
 available to avoid colliding with the legacy extensions.
