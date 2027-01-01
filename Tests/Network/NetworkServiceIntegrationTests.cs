@@ -104,60 +104,75 @@ public sealed class NetworkServiceIntegrationTests
             });
 
             // 0: Action<ISyncOprations>
-            await client.RunOnOtherSide(
-                (Action<ISyncOprations>)RemoteDelegateHandlers.AcceptOperations);
+            await RunRemoteCall("0: Action<ISyncOprations>", () =>
+                client.RunOnOtherSide(
+                    (Action<ISyncOprations>)RemoteDelegateHandlers.AcceptOperations));
 
             // 1: Action<ISyncOprations, Data>
-            await client.RunOnOtherSide<int>(
-                (Action<ISyncOprations, int>)RemoteDelegateHandlers.AcceptOperationsAndData);
+            await RunRemoteCall("1: Action<ISyncOprations, Data>", () =>
+                client.RunOnOtherSide<int>(
+                    (Action<ISyncOprations, int>)RemoteDelegateHandlers.AcceptOperationsAndData));
 
             // 2: Action
-            await client.RunOnOtherSide(
-                (Action)RemoteDelegateHandlers.Accept);
+            await RunRemoteCall("2: Action", () =>
+                client.RunOnOtherSide(
+                    (Action)RemoteDelegateHandlers.Accept));
 
             // 3: Action<Data>
-            await client.RunOnOtherSide<int>(
-                (Action<int>)RemoteDelegateHandlers.AcceptData);
+            await RunRemoteCall("3: Action<Data>", () =>
+                client.RunOnOtherSide<int>(
+                    (Action<int>)RemoteDelegateHandlers.AcceptData));
 
             // 4: Func<Result>
             Assert.Equal(
                 42,
-                await client.RunOnOtherSide<int>(
-                    (Func<int>)RemoteDelegateHandlers.ReturnFortyTwo));
+                await RunRemoteCall("4: Func<Result>", () =>
+                    client.RunOnOtherSide<int>(
+                        (Func<int>)RemoteDelegateHandlers.ReturnFortyTwo)));
 
             // 5: Func<Data, Result> (instance and static method targets)
-            Assert.Equal(42, await client.RunOnOtherSide<int, int>(arithmetic.Triple));
+            Assert.Equal(
+                42,
+                await RunRemoteCall("5a: instance Func<Data, Result>", () =>
+                    client.RunOnOtherSide<int, int>(arithmetic.Triple)));
             Assert.Equal(
                 54,
-                await client.RunOnOtherSide<int, int>(StaticRemoteArithmetic.AddForty));
+                await RunRemoteCall("5b: static Func<Data, Result>", () =>
+                    client.RunOnOtherSide<int, int>(StaticRemoteArithmetic.AddForty)));
 
             // 6: Func<IAsyncOprations, Task>
-            await client.RunOnOtherSide(
-                (Func<IAsyncOprations, Task>)RemoteDelegateHandlers.AcceptAsyncOperations);
+            await RunRemoteCall("6: Func<IAsyncOprations, Task>", () =>
+                client.RunOnOtherSide(
+                    (Func<IAsyncOprations, Task>)RemoteDelegateHandlers.AcceptAsyncOperations));
 
             // 7: Func<IAsyncOprations, Data, Task>
-            await client.RunOnOtherSide<int>(
-                (Func<IAsyncOprations, int, Task>)RemoteDelegateHandlers.AcceptAsyncOperationsAndData);
+            await RunRemoteCall("7: Func<IAsyncOprations, Data, Task>", () =>
+                client.RunOnOtherSide<int>(
+                    (Func<IAsyncOprations, int, Task>)RemoteDelegateHandlers.AcceptAsyncOperationsAndData));
 
             // 8: Func<Task>
-            await client.RunOnOtherSide(
-                (Func<Task>)RemoteDelegateHandlers.AcceptAsync);
+            await RunRemoteCall("8: Func<Task>", () =>
+                client.RunOnOtherSide(
+                    (Func<Task>)RemoteDelegateHandlers.AcceptAsync));
 
             // 9: Func<Data, Task>
-            await client.RunOnOtherSide<int>(
-                (Func<int, Task>)RemoteDelegateHandlers.AcceptAsyncData);
+            await RunRemoteCall("9: Func<Data, Task>", () =>
+                client.RunOnOtherSide<int>(
+                    (Func<int, Task>)RemoteDelegateHandlers.AcceptAsyncData));
 
             // 10: Func<Task<Result>>
             Assert.Equal(
                 7,
-                await client.RunOnOtherSide<int>(
-                    (Func<Task<int>>)RemoteDelegateHandlers.ReturnAsync));
+                await RunRemoteCall("10: Func<Task<Result>>", () =>
+                    client.RunOnOtherSide<int>(
+                        (Func<Task<int>>)RemoteDelegateHandlers.ReturnAsync)));
 
             // 11: Func<Data, Task<Result>>
             Assert.Equal(
                 16,
-                await client.RunOnOtherSide<int, int>(
-                    (Func<int, Task<int>>)RemoteDelegateHandlers.ReturnAsyncWithData));
+                await RunRemoteCall("11: Func<Data, Task<Result>>", () =>
+                    client.RunOnOtherSide<int, int>(
+                        (Func<int, Task<int>>)RemoteDelegateHandlers.ReturnAsyncWithData)));
 
             await serverTask.WaitAsync(NetworkTestSupport.Timeout);
             Assert.Equal(13, permissionChecks);
@@ -165,6 +180,34 @@ public sealed class NetworkServiceIntegrationTests
         finally
         {
             await CloseTcpPair(listener, clientSocket, serverSocket);
+        }
+    }
+
+    private static async Task RunRemoteCall(string name, Func<Task> call)
+    {
+        try
+        {
+            await call().WaitAsync(NetworkTestSupport.Timeout);
+        }
+        catch (Exception exception)
+        {
+            throw new InvalidOperationException(
+                $"Remote delegate request '{name}' failed.",
+                exception);
+        }
+    }
+
+    private static async Task<T> RunRemoteCall<T>(string name, Func<Task<T>> call)
+    {
+        try
+        {
+            return await call().WaitAsync(NetworkTestSupport.Timeout);
+        }
+        catch (Exception exception)
+        {
+            throw new InvalidOperationException(
+                $"Remote delegate request '{name}' failed.",
+                exception);
         }
     }
 
