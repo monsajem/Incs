@@ -19,9 +19,10 @@ independent from the legacy format.
    and writes fields declared by that type only; it does not walk base classes.
 5. The root serialize and deserialize entry points are strongly typed. Value-type
    roots therefore do not pass through `object` and are not boxed.
-6. Scalar, enum, nullable and nested value-type operations are emitted directly
-   into their containing generated method. Their normal field traversal does not
-   dispatch through a per-field object delegate or a boxed value.
+6. Value types that contain no managed references use one raw CLR-memory copy.
+   Their complete in-memory representation, including padding bytes, is written
+   without field traversal or numeric conversion. Structs containing managed
+   references retain field-wise serialization.
 7. Private fields use cached typed IL accessors. Mutable private struct fields use
    by-reference accessors so the containing struct remains unboxed. Reflection is
    retained for readonly fields, where the runtime requires the special path.
@@ -54,7 +55,8 @@ var copy = RuntimeSerializer.Deserialize<MyType>(standaloneBytes);
 var offset = 0;
 var first = RuntimeSerializer.Deserialize<int>(buffer, ref offset);
 
-// Fixed size for scalar types; -1 for variable-size representations:
+// Fixed size for scalars and reference-free value types; -1 for variable-size
+// or managed-reference-containing representations:
 var size = RuntimeSerializer.SizeOf<int>();
 ```
 
@@ -95,11 +97,21 @@ semantics; add explicit codecs when those are required.
 
 ## Wire format and security
 
-The wire format is new and is not compatible with bytes created by the legacy
-serializer. Scalar values use explicit little-endian encodings rather than raw CLR
-memory copies. Strings are length-prefixed UTF-8. Reference tokens distinguish
-nulls, new known-type references, back-references and runtime-polymorphic
-definitions. String references participate in identity tracking as well.
+The wire format is not generally compatible with bytes created by the legacy
+serializer because object/reference framing and strings remain Runtime-specific.
+Value types that contain no managed references are encoded exactly like Legacy:
+one raw copy of the complete CLR memory layout, including padding. This is
+platform-, runtime-layout- and endianness-dependent; it is not a portable schema.
+Structs containing managed references remain field-encoded so that GC object
+references are never copied as raw pointer values. Strings are length-prefixed
+UTF-8. Reference tokens distinguish nulls, new known-type references,
+back-references and runtime-polymorphic definitions. String references
+participate in identity tracking as well.
+
+Raw struct serialization also includes CLR padding bytes. Applications handling
+untrusted inputs or sensitive data should consider that padding may contain
+uninitialized bytes and that the serialized representation is tied to the exact
+CLR layout used to create it.
 
 Deserialization validates buffer boundaries, reference identifiers, collection
 lengths and runtime assignability. Runtime type names are resolved only for

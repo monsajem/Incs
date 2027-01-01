@@ -2,7 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace Monsajem_Incs.Serialization.Runtime
@@ -299,4 +301,108 @@ namespace Monsajem_Incs.Serialization.Runtime
                 : codec.ReadValue(reader, trustToType);
         }
     }
+
+    /// <summary>
+    /// Legacy-compatible raw CLR-memory operations for value types that contain
+    /// no managed references. The bytes include the complete CLR layout/padding.
+    /// </summary>
+    public static class RuntimeStructMemory
+    {
+        private static readonly MethodInfo IsReferenceFreeMethod =
+            typeof(RuntimeHelpers).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Single(method =>
+                    method.Name == nameof(RuntimeHelpers.IsReferenceOrContainsReferences) &&
+                    method.IsGenericMethodDefinition &&
+                    method.GetParameters().Length == 0);
+
+        private static readonly MethodInfo SizeOfMethod =
+            typeof(RuntimeStructMemory).GetMethod(
+                nameof(SizeOfGeneric),
+                BindingFlags.NonPublic | BindingFlags.Static);
+
+        public static bool IsReferenceFree(Type type)
+        {
+            if (type == null)
+                throw new ArgumentNullException(nameof(type));
+
+            if (!type.IsValueType || type.IsByRefLike)
+                return false;
+
+            return !(bool)IsReferenceFreeMethod.MakeGenericMethod(type).Invoke(null, null);
+        }
+
+        public static int SizeOf(Type type)
+        {
+            if (!IsReferenceFree(type))
+                return -1;
+
+            return (int)SizeOfMethod.MakeGenericMethod(type).Invoke(null, null);
+        }
+
+        private static int SizeOfGeneric<T>() where T : struct =>
+            Unsafe.SizeOf<T>();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static byte[] ToArray<T>(T value) where T : struct
+        {
+            EnsureReferenceFree<T>();
+            var size = Unsafe.SizeOf<T>();
+            var result = new byte[size];
+
+            Unsafe.CopyBlockUnaligned(
+                ref result[0],
+                ref Unsafe.As<T, byte>(ref value),
+                (uint)size);
+
+            return result;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T Read<T>(byte[] data, int offset, out int position) where T : struct
+        {
+            if (data == null)
+                throw new ArgumentNullException(nameof(data));
+
+            EnsureReferenceFree<T>();
+            var size = Unsafe.SizeOf<T>();
+            if ((uint)offset > (uint)data.Length || data.Length - offset < size)
+                throw new InvalidDataException("Serialized input ended unexpectedly.");
+
+            var value = Unsafe.ReadUnaligned<T>(ref data[offset]);
+            position = offset + size;
+            return value;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Write<T>(RuntimeWriter writer, T value) where T : struct
+        {
+            if (writer == null)
+                throw new ArgumentNullException(nameof(writer));
+
+            EnsureReferenceFree<T>();
+            var bytes = MemoryMarshal.AsBytes(
+                MemoryMarshal.CreateReadOnlySpan(ref value, 1));
+            writer.WriteRawBytes(bytes);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T Read<T>(RuntimeReader reader) where T : struct
+        {
+            if (reader == null)
+                throw new ArgumentNullException(nameof(reader));
+
+            EnsureReferenceFree<T>();
+            return reader.ReadRawStruct<T>();
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void EnsureReferenceFree<T>() where T : struct
+        {
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+                throw new InvalidOperationException(
+                    "Raw struct serialization cannot contain managed references.");
+        }
+    }
+
+
 }

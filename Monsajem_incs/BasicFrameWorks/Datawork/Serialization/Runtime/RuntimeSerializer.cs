@@ -145,6 +145,8 @@ namespace Monsajem_Incs.Serialization.Runtime
                 return 8;
             if (type == typeof(Guid) || type == typeof(decimal) || type == typeof(DateTimeOffset))
                 return 16;
+            if (type.IsValueType)
+                return RuntimeStructMemory.SizeOf(type);
             return -1;
         }
     }

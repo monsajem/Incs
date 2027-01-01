@@ -53,7 +53,7 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             Delegate fixedStructSerialize = null;
             Delegate fixedStructDeserialize = null;
-            if (generator.HasFixedScalarStructFastPath)
+            if (generator.HasRawStructMemoryFastPath)
             {
                 fixedStructSerialize = generatedType.GetMethod("SerializeToArray", flags)
                     .CreateDelegate(typeof(RuntimeSerializeToArray<>).MakeGenericType(rootType));
@@ -104,8 +104,8 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             public string GeneratedTypeName { get; }
 
-            public bool HasFixedScalarStructFastPath =>
-                CanUseFixedScalarStruct(_plansByType[_rootType]);
+            public bool HasRawStructMemoryFastPath =>
+                CanUseRawStructMemory(_plansByType[_rootType]);
 
             public Type[] ReferencedTypes
             {
@@ -148,8 +148,8 @@ namespace Monsajem_Incs.Serialization.Runtime
 
                 EmitFieldAccessors(code);
                 EmitCoreMethods(code, _plansByType[_rootType]);
-                if (HasFixedScalarStructFastPath)
-                    EmitFixedScalarStructArrayMethods(code, _plansByType[_rootType]);
+                if (HasRawStructMemoryFastPath)
+                    EmitRawStructArrayMethods(code, _plansByType[_rootType]);
                 EmitEntryPoints(code);
 
                 foreach (var plan in _plans)
@@ -510,6 +510,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string instance,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(plan.Type))
+                {
+                    EmitRawStructWriteToWriter(code, plan, instance);
+                    return;
+                }
+
                 var serializable = FindSerializableInterface(plan.Type);
                 if (serializable != null)
                 {
@@ -533,9 +539,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                     return;
                 }
 
-                if (plan.Type.IsValueType && CanUseFixedScalarStruct(plan))
+                if (plan.Type.IsValueType && CanUseRawStructMemory(plan))
                 {
-                    EmitFixedScalarStructWriteToWriter(code, plan, instance);
+                    EmitRawStructWriteToWriter(code, plan, instance);
                     return;
                 }
 
@@ -563,6 +569,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string value,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(type))
+                {
+                    code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Write<")
+                        .Append(GetTypeName(type)).Append(">(writer, ").Append(value).AppendLine(");");
+                    return;
+                }
+
                 if (IsScalar(type))
                 {
                     EmitWriteScalar(code, type, value);
@@ -711,6 +724,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string instance,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(plan.Type))
+                {
+                    EmitRawStructReadFromReader(code, plan, instance);
+                    return;
+                }
+
                 var serializable = FindSerializableInterface(plan.Type);
                 if (serializable != null)
                 {
@@ -734,9 +753,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                     return;
                 }
 
-                if (plan.Type.IsValueType && CanUseFixedScalarStruct(plan))
+                if (plan.Type.IsValueType && CanUseRawStructMemory(plan))
                 {
-                    EmitFixedScalarStructReadFromReader(code, plan, instance);
+                    EmitRawStructReadFromReader(code, plan, instance);
                     return;
                 }
 
@@ -765,6 +784,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string target,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(type))
+                {
+                    code.Append(target).Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<")
+                        .Append(GetTypeName(type)).AppendLine(">(reader);");
+                    return;
+                }
+
                 if (IsScalar(type))
                 {
                     code.Append(target).Append(" = ").Append(GetReadScalarExpression(type)).AppendLine(";");
@@ -838,444 +864,42 @@ namespace Monsajem_Incs.Serialization.Runtime
             }
 
 
-            private static int GetFixedScalarWireSize(Type type)
-            {
-                if (type.IsEnum)
-                    return GetFixedScalarWireSize(Enum.GetUnderlyingType(type));
+            private static bool CanUseRawStructMemory(TypePlan plan) =>
+                CanUseRawStructMemory(plan.Type);
 
-                if (type == typeof(bool) || type == typeof(byte) || type == typeof(sbyte))
-                    return 1;
-                if (type == typeof(short) || type == typeof(ushort) || type == typeof(char))
-                    return 2;
-                if (type == typeof(int) || type == typeof(uint) || type == typeof(float))
-                    return 4;
-                if (type == typeof(long) || type == typeof(ulong) || type == typeof(double) ||
-                    type == typeof(DateTime) || type == typeof(TimeSpan))
-                    return 8;
-                if (type == typeof(decimal) || type == typeof(Guid) || type == typeof(DateTimeOffset))
-                    return 16;
+            private static bool CanUseRawStructMemory(Type type) =>
+                global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.IsReferenceFree(type);
 
-                return -1;
-            }
-
-            private static bool CanUseFixedScalarStruct(TypePlan plan)
-            {
-                if (!plan.Type.IsValueType ||
-                    plan.Fields.Count == 0 ||
-                    FindSerializableInterface(plan.Type) != null ||
-                    typeof(IWhenCanSerialize).IsAssignableFrom(plan.Type) ||
-                    typeof(IAfterDeserialize).IsAssignableFrom(plan.Type) ||
-                    typeof(IPreSerialize).IsAssignableFrom(plan.Type))
-                    return false;
-
-                foreach (var field in plan.Fields)
-                {
-                    if (GetFixedScalarWireSize(field.Field.FieldType) < 0)
-                        return false;
-                }
-
-                return true;
-            }
-
-
-            private void EmitFixedScalarStructWriteToWriter(
+            private void EmitRawStructWriteToWriter(
                 StringBuilder code,
                 TypePlan plan,
                 string instance)
             {
-                code.Append("WriteFixedScalarStruct_").Append(plan.Id)
-                    .Append("(writer, ").Append(instance).AppendLine(");");
+                code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Write<")
+                    .Append(GetTypeName(plan.Type)).Append(">(writer, ").Append(instance).AppendLine(");");
             }
 
-            private void EmitFixedScalarStructReadFromReader(
+            private void EmitRawStructReadFromReader(
                 StringBuilder code,
                 TypePlan plan,
                 string instance)
             {
-                code.Append(instance).Append(" = ReadFixedScalarStruct_")
-                    .Append(plan.Id).AppendLine("(reader);");
+                code.Append(instance)
+                    .Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<")
+                    .Append(GetTypeName(plan.Type)).AppendLine(">(reader);");
             }
 
-
-            private void EmitFixedScalarStructMethods(StringBuilder code, TypePlan plan)
+            private void EmitRawStructArrayMethods(StringBuilder code, TypePlan plan)
             {
-                var typeName = GetTypeName(plan.Type);
-                var size = plan.Fields.Sum(field => GetFixedScalarWireSize(field.Field.FieldType));
-
-                code.Append("private static void WriteFixedScalarStruct_").Append(plan.Id)
-                    .Append("(global::Monsajem_Incs.Serialization.Runtime.RuntimeWriter writer, ")
-                    .Append(typeName).AppendLine(" value)");
-                code.AppendLine("{");
-                var writeBuffer = NewInlineVariable("fixedStructBytes");
-                code.Append("global::System.Span<byte> ").Append(writeBuffer)
-                    .Append(" = stackalloc byte[").Append(size).AppendLine("];");
-                EmitFixedScalarStructWriteFields(code, plan, "value", writeBuffer);
-                code.Append("writer.WriteRawBytes(").Append(writeBuffer).AppendLine(");");
-                code.AppendLine("}");
-
-                code.Append("private static ").Append(typeName).Append(" ReadFixedScalarStruct_")
-                    .Append(plan.Id).AppendLine("(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader)");
-                code.AppendLine("{");
-                var readBuffer = NewInlineVariable("fixedStructBytes");
-                code.Append("global::System.Span<byte> ").Append(readBuffer)
-                    .Append(" = stackalloc byte[").Append(size).AppendLine("];");
-                code.Append("reader.ReadRawBytes(").Append(readBuffer).AppendLine(");");
-                code.Append("var value = default(").Append(typeName).AppendLine(");");
-                EmitFixedScalarStructReadFields(code, plan, "value", readBuffer);
-                code.AppendLine("return value;");
-                code.AppendLine("}");
-            }
-
-            private void EmitFixedScalarStructArrayMethods(StringBuilder code, TypePlan plan)
-            {
-                var typeName = GetTypeName(plan.Type);
-                var size = plan.Fields.Sum(field => GetFixedScalarWireSize(field.Field.FieldType));
-
                 code.AppendLine("public static byte[] SerializeToArray(T value, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
-                code.Append("var data = new byte[").Append(size).AppendLine("];");
-                code.AppendLine("global::System.Span<byte> __fixedBytes = data;");
-                code.Append("ref ").Append(typeName)
-                    .Append(" __fixedValue = ref global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.Reinterpret<T, ")
-                    .Append(typeName).AppendLine(">(ref value);");
-                EmitFixedScalarStructWriteFields(code, plan, "__fixedValue", "__fixedBytes");
-                code.AppendLine("return data;");
+                code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.ToArray<T>(value);");
                 code.AppendLine("}");
 
                 code.AppendLine("public static T DeserializeFromArray(byte[] data, int offset, global::System.Action<global::System.Type> trustToType, out int position)");
                 code.AppendLine("{");
-                code.AppendLine("if (data == null) throw new global::System.ArgumentNullException(nameof(data));");
-                code.Append("if ((uint)offset > (uint)data.Length || data.Length - offset < ")
-                    .Append(size).AppendLine(")");
-                code.AppendLine("    throw new global::System.IO.InvalidDataException(\"Serialized input ended unexpectedly.\");");
-                code.Append("global::System.Span<byte> __fixedBytes = data.AsSpan(offset, ")
-                    .Append(size).AppendLine(");");
-                code.Append("var __fixedValue = default(").Append(typeName).AppendLine(");");
-                EmitFixedScalarStructReadFields(code, plan, "__fixedValue", "__fixedBytes");
-                code.Append("position = offset + ").Append(size).AppendLine(";");
-                code.Append("return global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.ReinterpretValue<")
-                    .Append(typeName).AppendLine(", T>(__fixedValue);");
+                code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<T>(data, offset, out position);");
                 code.AppendLine("}");
-            }
-
-            private void EmitFixedScalarStructWriteFields(
-                StringBuilder code,
-                TypePlan plan,
-                string instance,
-                string buffer)
-            {
-                var offset = 0;
-                var bufferStart = NewInlineVariable("fixedStructStart");
-                code.Append("ref byte ").Append(bufferStart)
-                    .Append(" = ref global::System.Runtime.InteropServices.MemoryMarshal.GetReference(")
-                    .Append(buffer).AppendLine(");");
-
-                foreach (var field in plan.Fields)
-                {
-                    var value = NewInlineVariable("fixedField");
-                    var fieldType = field.Field.FieldType;
-                    var size = GetFixedScalarWireSize(fieldType);
-                    code.Append("var ").Append(value).Append(" = ")
-                        .Append(GetFieldReadExpression(plan, field, instance)).AppendLine(";");
-                    EmitFixedScalarWrite(code, fieldType, value, buffer, bufferStart, offset);
-                    offset += size;
-                }
-            }
-
-            private void EmitFixedScalarWrite(
-                StringBuilder code,
-                Type type,
-                string value,
-                string buffer,
-                string bufferStart,
-                int offset)
-            {
-                if (type.IsEnum)
-                {
-                    var underlying = Enum.GetUnderlyingType(type);
-                    EmitFixedScalarWrite(
-                        code,
-                        underlying,
-                        "(" + GetTypeName(underlying) + ")(" + value + ")",
-                        buffer,
-                        bufferStart,
-                        offset);
-                    return;
-                }
-
-                var size = GetFixedScalarWireSize(type);
-                var slice = buffer + ".Slice(" + offset + ", " + size + ")";
-                var binary = "global::System.Buffers.Binary.BinaryPrimitives.";
-
-                if (type == typeof(bool))
-                    code.Append("global::System.Runtime.CompilerServices.Unsafe.Add(ref ")
-                        .Append(bufferStart).Append(", ").Append(offset).Append(") = (byte)(")
-                        .Append(value).AppendLine(" ? 1 : 0);");
-                else if (type == typeof(byte))
-                    code.Append("global::System.Runtime.CompilerServices.Unsafe.Add(ref ")
-                        .Append(bufferStart).Append(", ").Append(offset).Append(") = ")
-                        .Append(value).AppendLine(";");
-                else if (type == typeof(sbyte))
-                    code.Append("global::System.Runtime.CompilerServices.Unsafe.Add(ref ")
-                        .Append(bufferStart).Append(", ").Append(offset).Append(") = unchecked((byte)")
-                        .Append(value).AppendLine(");");
-                else if (type == typeof(short))
-                    EmitWriteLittleEndianValue(code, "short", "WriteInt16LittleEndian", buffer, bufferStart, offset, size, value);
-                else if (type == typeof(ushort))
-                    EmitWriteLittleEndianValue(code, "ushort", "WriteUInt16LittleEndian", buffer, bufferStart, offset, size, value);
-                else if (type == typeof(char))
-                    EmitWriteLittleEndianValue(code, "ushort", "WriteUInt16LittleEndian", buffer, bufferStart, offset, size, "(ushort)" + value);
-                else if (type == typeof(int))
-                    EmitWriteLittleEndianValue(code, "int", "WriteInt32LittleEndian", buffer, bufferStart, offset, size, value);
-                else if (type == typeof(uint))
-                    EmitWriteLittleEndianValue(code, "uint", "WriteUInt32LittleEndian", buffer, bufferStart, offset, size, value);
-                else if (type == typeof(long))
-                    EmitWriteLittleEndianValue(code, "long", "WriteInt64LittleEndian", buffer, bufferStart, offset, size, value);
-                else if (type == typeof(ulong))
-                    EmitWriteLittleEndianValue(code, "ulong", "WriteUInt64LittleEndian", buffer, bufferStart, offset, size, value);
-                else if (type == typeof(float))
-                    EmitWriteLittleEndianValue(code, "int", "WriteInt32LittleEndian", buffer, bufferStart, offset, size,
-                        "global::System.BitConverter.SingleToInt32Bits(" + value + ")");
-                else if (type == typeof(double))
-                    EmitWriteLittleEndianValue(code, "long", "WriteInt64LittleEndian", buffer, bufferStart, offset, size,
-                        "global::System.BitConverter.DoubleToInt64Bits(" + value + ")");
-                else if (type == typeof(decimal))
-                {
-                    var bits = NewInlineVariable("decimalBits");
-                    code.Append("global::System.Span<int> ").Append(bits).AppendLine(" = stackalloc int[4];");
-                    code.Append("global::System.Decimal.GetBits(").Append(value).Append(", ").Append(bits).AppendLine(");");
-                    code.AppendLine("if (global::System.BitConverter.IsLittleEndian)");
-                    code.AppendLine("{");
-                    for (var index = 0; index < 4; index++)
-                    {
-                        code.Append("global::System.Runtime.CompilerServices.Unsafe.WriteUnaligned<int>(ref global::System.Runtime.CompilerServices.Unsafe.Add(ref ")
-                            .Append(bufferStart).Append(", ").Append(offset + index * 4).Append("), ")
-                            .Append(bits).Append("[").Append(index).AppendLine("]);");
-                    }
-                    code.AppendLine("}");
-                    code.AppendLine("else");
-                    code.AppendLine("{");
-                    for (var index = 0; index < 4; index++)
-                    {
-                        code.Append(binary).Append("WriteInt32LittleEndian(")
-                            .Append(buffer).Append(".Slice(").Append(offset + index * 4).Append(", 4), ")
-                            .Append(bits).Append("[").Append(index).AppendLine("]);");
-                    }
-                    code.AppendLine("}");
-                }
-                else if (type == typeof(Guid))
-                    code.Append(value).Append(".TryWriteBytes(").Append(slice).AppendLine(");");
-                else if (type == typeof(DateTime))
-                    EmitWriteLittleEndianValue(code, "long", "WriteInt64LittleEndian", buffer, bufferStart, offset, size,
-                        value + ".ToBinary()");
-                else if (type == typeof(TimeSpan))
-                    EmitWriteLittleEndianValue(code, "long", "WriteInt64LittleEndian", buffer, bufferStart, offset, size,
-                        value + ".Ticks");
-                else if (type == typeof(DateTimeOffset))
-                {
-                    EmitWriteLittleEndianValue(code, "long", "WriteInt64LittleEndian", buffer, bufferStart, offset, 8,
-                        value + ".Ticks");
-                    EmitWriteLittleEndianValue(code, "long", "WriteInt64LittleEndian", buffer, bufferStart, offset + 8, 8,
-                        value + ".Offset.Ticks");
-                }
-                else
-                    throw new NotSupportedException("Unsupported fixed scalar: " + type);
-            }
-
-            private static void EmitWriteLittleEndianValue(
-                StringBuilder code,
-                string storageType,
-                string binaryMethod,
-                string buffer,
-                string bufferStart,
-                int offset,
-                int size,
-                string value)
-            {
-                code.AppendLine("if (global::System.BitConverter.IsLittleEndian)");
-                code.AppendLine("{");
-                code.Append("global::System.Runtime.CompilerServices.Unsafe.WriteUnaligned<")
-                    .Append(storageType)
-                    .Append(">(ref global::System.Runtime.CompilerServices.Unsafe.Add(ref ")
-                    .Append(bufferStart).Append(", ").Append(offset).Append("), ")
-                    .Append(value).AppendLine(");");
-                code.AppendLine("}");
-                code.AppendLine("else");
-                code.AppendLine("{");
-                code.Append("global::System.Buffers.Binary.BinaryPrimitives.")
-                    .Append(binaryMethod).Append("(").Append(buffer).Append(".Slice(")
-                    .Append(offset).Append(", ").Append(size).Append("), ")
-                    .Append(value).AppendLine(");");
-                code.AppendLine("}");
-            }
-
-            private void EmitFixedScalarStructReadFields(
-                StringBuilder code,
-                TypePlan plan,
-                string instance,
-                string buffer)
-            {
-                var offset = 0;
-                var bufferStart = NewInlineVariable("fixedStructStart");
-                code.Append("ref byte ").Append(bufferStart)
-                    .Append(" = ref global::System.Runtime.InteropServices.MemoryMarshal.GetReference(")
-                    .Append(buffer).AppendLine(");");
-
-                foreach (var field in plan.Fields)
-                {
-                    var value = NewInlineVariable("fixedField");
-                    code.Append("var ").Append(value).Append(" = default(")
-                        .Append(GetTypeName(field.Field.FieldType)).AppendLine(");");
-                    EmitFixedScalarRead(code, field.Field.FieldType, value, buffer, bufferStart, offset);
-                    EmitReadFieldAssignment(code, plan, field, instance, value);
-                    offset += GetFixedScalarWireSize(field.Field.FieldType);
-                }
-            }
-
-            private void EmitFixedScalarRead(
-                StringBuilder code,
-                Type type,
-                string target,
-                string buffer,
-                string bufferStart,
-                int offset)
-            {
-                if (type.IsEnum)
-                {
-                    var underlying = Enum.GetUnderlyingType(type);
-                    var raw = NewInlineVariable("enumValue");
-                    code.Append("var ").Append(raw).Append(" = default(")
-                        .Append(GetTypeName(underlying)).AppendLine(");");
-                    EmitFixedScalarRead(code, underlying, raw, buffer, bufferStart, offset);
-                    code.Append(target).Append(" = (").Append(GetTypeName(type)).Append(")")
-                        .Append(raw).AppendLine(";");
-                    return;
-                }
-
-                var size = GetFixedScalarWireSize(type);
-                var slice = buffer + ".Slice(" + offset + ", " + size + ")";
-                var binary = "global::System.Buffers.Binary.BinaryPrimitives.";
-
-                if (type == typeof(bool))
-                {
-                    var raw = NewInlineVariable("booleanByte");
-                    code.Append("var ").Append(raw).Append(" = global::System.Runtime.CompilerServices.Unsafe.Add(ref ")
-                        .Append(bufferStart).Append(", ").Append(offset).AppendLine(");");
-                    code.Append("if (").Append(raw).AppendLine(" > 1) throw new global::System.IO.InvalidDataException(\"Invalid Boolean value.\");");
-                    code.Append(target).Append(" = ").Append(raw).AppendLine(" != 0;");
-                }
-                else if (type == typeof(byte))
-                    code.Append(target).Append(" = global::System.Runtime.CompilerServices.Unsafe.Add(ref ")
-                        .Append(bufferStart).Append(", ").Append(offset).AppendLine(");");
-                else if (type == typeof(sbyte))
-                    code.Append(target).Append(" = unchecked((sbyte)global::System.Runtime.CompilerServices.Unsafe.Add(ref ")
-                        .Append(bufferStart).Append(", ").Append(offset).AppendLine("));");
-                else if (type == typeof(short))
-                    EmitReadLittleEndianValue(code, target, "short", "ReadInt16LittleEndian", buffer, bufferStart, offset, size);
-                else if (type == typeof(ushort))
-                    EmitReadLittleEndianValue(code, target, "ushort", "ReadUInt16LittleEndian", buffer, bufferStart, offset, size);
-                else if (type == typeof(char))
-                    code.Append(target).Append(" = (char)(")
-                        .Append(GetReadLittleEndianExpression("ushort", "ReadUInt16LittleEndian", buffer, bufferStart, offset, size))
-                        .AppendLine(");");
-                else if (type == typeof(int))
-                    EmitReadLittleEndianValue(code, target, "int", "ReadInt32LittleEndian", buffer, bufferStart, offset, size);
-                else if (type == typeof(uint))
-                    EmitReadLittleEndianValue(code, target, "uint", "ReadUInt32LittleEndian", buffer, bufferStart, offset, size);
-                else if (type == typeof(long))
-                    EmitReadLittleEndianValue(code, target, "long", "ReadInt64LittleEndian", buffer, bufferStart, offset, size);
-                else if (type == typeof(ulong))
-                    EmitReadLittleEndianValue(code, target, "ulong", "ReadUInt64LittleEndian", buffer, bufferStart, offset, size);
-                else if (type == typeof(float))
-                    code.Append(target).Append(" = global::System.BitConverter.Int32BitsToSingle(")
-                        .Append(GetReadLittleEndianExpression("int", "ReadInt32LittleEndian", buffer, bufferStart, offset, size))
-                        .AppendLine(");");
-                else if (type == typeof(double))
-                    code.Append(target).Append(" = global::System.BitConverter.Int64BitsToDouble(")
-                        .Append(GetReadLittleEndianExpression("long", "ReadInt64LittleEndian", buffer, bufferStart, offset, size))
-                        .AppendLine(");");
-                else if (type == typeof(decimal))
-                {
-                    var lo = NewInlineVariable("decimalLo");
-                    var mid = NewInlineVariable("decimalMid");
-                    var hi = NewInlineVariable("decimalHi");
-                    var flags = NewInlineVariable("decimalFlags");
-                    code.Append("var ").Append(lo).Append(" = ")
-                        .Append(GetReadLittleEndianExpression("int", "ReadInt32LittleEndian", buffer, bufferStart, offset, 4))
-                        .AppendLine(";");
-                    code.Append("var ").Append(mid).Append(" = ")
-                        .Append(GetReadLittleEndianExpression("int", "ReadInt32LittleEndian", buffer, bufferStart, offset + 4, 4))
-                        .AppendLine(";");
-                    code.Append("var ").Append(hi).Append(" = ")
-                        .Append(GetReadLittleEndianExpression("int", "ReadInt32LittleEndian", buffer, bufferStart, offset + 8, 4))
-                        .AppendLine(";");
-                    code.Append("var ").Append(flags).Append(" = ")
-                        .Append(GetReadLittleEndianExpression("int", "ReadInt32LittleEndian", buffer, bufferStart, offset + 12, 4))
-                        .AppendLine(";");
-                    code.Append("if ((").Append(flags).AppendLine(" & 0x7F00FFFF) != 0) throw new global::System.IO.InvalidDataException(\"Invalid Decimal flags.\");");
-                    var scale = NewInlineVariable("decimalScale");
-                    code.Append("var ").Append(scale).Append(" = (byte)((")
-                        .Append(flags).AppendLine(" >> 16) & 0xFF);");
-                    code.Append("if (").Append(scale).AppendLine(" > 28) throw new global::System.IO.InvalidDataException(\"Invalid Decimal scale.\");");
-                    code.Append(target).Append(" = new decimal(").Append(lo).Append(", ").Append(mid).Append(", ")
-                        .Append(hi).Append(", (").Append(flags).Append(" & int.MinValue) != 0, ")
-                        .Append(scale).AppendLine(");");
-                }
-                else if (type == typeof(Guid))
-                    code.Append(target).Append(" = new global::System.Guid(").Append(slice).AppendLine(");");
-                else if (type == typeof(DateTime))
-                    code.Append(target).Append(" = global::System.DateTime.FromBinary(")
-                        .Append(GetReadLittleEndianExpression("long", "ReadInt64LittleEndian", buffer, bufferStart, offset, size))
-                        .AppendLine(");");
-                else if (type == typeof(TimeSpan))
-                    code.Append(target).Append(" = global::System.TimeSpan.FromTicks(")
-                        .Append(GetReadLittleEndianExpression("long", "ReadInt64LittleEndian", buffer, bufferStart, offset, size))
-                        .AppendLine(");");
-                else if (type == typeof(DateTimeOffset))
-                {
-                    var ticks = NewInlineVariable("dateTimeOffsetTicks");
-                    var offsetTicks = NewInlineVariable("dateTimeOffsetOffsetTicks");
-                    code.Append("var ").Append(ticks).Append(" = ")
-                        .Append(GetReadLittleEndianExpression("long", "ReadInt64LittleEndian", buffer, bufferStart, offset, 8))
-                        .AppendLine(";");
-                    code.Append("var ").Append(offsetTicks).Append(" = ")
-                        .Append(GetReadLittleEndianExpression("long", "ReadInt64LittleEndian", buffer, bufferStart, offset + 8, 8))
-                        .AppendLine(";");
-                    code.Append(target).Append(" = new global::System.DateTimeOffset(").Append(ticks)
-                        .Append(", global::System.TimeSpan.FromTicks(").Append(offsetTicks).AppendLine("));");
-                }
-                else
-                    throw new NotSupportedException("Unsupported fixed scalar: " + type);
-            }
-
-            private static void EmitReadLittleEndianValue(
-                StringBuilder code,
-                string target,
-                string storageType,
-                string binaryMethod,
-                string buffer,
-                string bufferStart,
-                int offset,
-                int size)
-            {
-                code.Append(target).Append(" = ")
-                    .Append(GetReadLittleEndianExpression(storageType, binaryMethod, buffer, bufferStart, offset, size))
-                    .AppendLine(";");
-            }
-
-            private static string GetReadLittleEndianExpression(
-                string storageType,
-                string binaryMethod,
-                string buffer,
-                string bufferStart,
-                int offset,
-                int size)
-            {
-                return "global::System.BitConverter.IsLittleEndian ? " +
-                    "global::System.Runtime.CompilerServices.Unsafe.ReadUnaligned<" + storageType +
-                    ">(ref global::System.Runtime.CompilerServices.Unsafe.Add(ref " + bufferStart +
-                    ", " + offset + ")) : global::System.Buffers.Binary.BinaryPrimitives." +
-                    binaryMethod + "(" + buffer + ".Slice(" + offset + ", " + size + "))";
             }
 
             private void EmitEntryPoints(StringBuilder code)
@@ -1348,9 +972,6 @@ namespace Monsajem_Incs.Serialization.Runtime
 
             private void EmitPlanMethods(StringBuilder code, TypePlan plan)
             {
-                if (CanUseFixedScalarStruct(plan))
-                    EmitFixedScalarStructMethods(code, plan);
-
                 EmitWriteMethod(code, plan);
                 EmitReadMethod(code, plan);
                 EmitWriteBodyMethod(code, plan);
@@ -1379,7 +1000,11 @@ namespace Monsajem_Incs.Serialization.Runtime
                         .Append(typeName).AppendLine(">(ref __source);");
                 }
 
-                if (type == typeof(string))
+                if (CanUseRawStructMemory(type))
+                {
+                    EmitRawStructWriteToWriter(code, plan, "value");
+                }
+                else                 if (type == typeof(string))
                 {
                     code.AppendLine("if (value == null) { writer.WriteNullReference(); return; }");
                     code.AppendLine("if (!writer.BeginReference(value)) return;");
@@ -1511,7 +1136,15 @@ namespace Monsajem_Incs.Serialization.Runtime
                     .AppendLine("(global::Monsajem_Incs.Serialization.Runtime.RuntimeReader reader, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
 
-                if (type == typeof(string))
+                if (CanUseRawStructMemory(type))
+                {
+                    if (isRoot)
+                        code.AppendLine("return global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<T>(reader);");
+                    else
+                        code.Append("return global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<")
+                            .Append(typeName).AppendLine(">(reader);");
+                }
+                else                 if (type == typeof(string))
                 {
                     code.AppendLine("var token = reader.ReadReferenceToken();");
                     code.AppendLine("switch (token.Kind)");
@@ -1683,7 +1316,11 @@ namespace Monsajem_Incs.Serialization.Runtime
                     .AppendLine(" value, global::System.Action<global::System.Type> trustToType)");
                 code.AppendLine("{");
 
-                if (type == typeof(string))
+                if (CanUseRawStructMemory(type))
+                {
+                    EmitRawStructWriteToWriter(code, plan, "value");
+                }
+                else if (type == typeof(string))
                 {
                     code.AppendLine("writer.WriteString(value);");
                 }
@@ -1919,6 +1556,12 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string instance,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(plan.Type))
+                {
+                    EmitRawStructWriteToWriter(code, plan, instance);
+                    return;
+                }
+
                 var serializable = FindSerializableInterface(plan.Type);
                 if (serializable != null)
                 {
@@ -1941,9 +1584,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                     return;
                 }
 
-                if (plan.Type.IsValueType && CanUseFixedScalarStruct(plan))
+                if (plan.Type.IsValueType && CanUseRawStructMemory(plan))
                 {
-                    EmitFixedScalarStructWriteToWriter(code, plan, instance);
+                    EmitRawStructWriteToWriter(code, plan, instance);
                     return;
                 }
 
@@ -1991,6 +1634,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string value,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(type))
+                {
+                    code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Write<")
+                        .Append(GetTypeName(type)).Append(">(writer, ").Append(value).AppendLine(");");
+                    return;
+                }
+
                 if (IsScalar(type))
                 {
                     EmitWriteScalar(code, type, value);
@@ -2057,6 +1707,13 @@ namespace Monsajem_Incs.Serialization.Runtime
                 string target,
                 HashSet<Type> inlineStack)
             {
+                if (CanUseRawStructMemory(type))
+                {
+                    code.Append(target).Append(" = global::Monsajem_Incs.Serialization.Runtime.RuntimeStructMemory.Read<")
+                        .Append(GetTypeName(type)).AppendLine(">(reader);");
+                    return;
+                }
+
                 if (IsScalar(type))
                 {
                     code.Append(target).Append(" = ").Append(GetReadScalarExpression(type)).AppendLine(";");
@@ -2115,9 +1772,9 @@ namespace Monsajem_Incs.Serialization.Runtime
                             code.Append("global::Monsajem_Incs.Serialization.Runtime.RuntimeSerializationRuntime.SetData(ref ")
                                 .Append(target).Append(", ").Append(data).AppendLine(");");
                         }
-                        else if (CanUseFixedScalarStruct(_plansByType[type]))
+                        else if (CanUseRawStructMemory(type))
                         {
-                            EmitFixedScalarStructReadFromReader(code, _plansByType[type], target);
+                            EmitRawStructReadFromReader(code, _plansByType[type], target);
                         }
                         else if (typeof(IWhenCanSerialize).IsAssignableFrom(type))
                         {

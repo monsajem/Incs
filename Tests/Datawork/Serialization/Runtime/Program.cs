@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Monsajem_Incs.Serialization;
 using Monsajem_Incs.Serialization.Runtime;
 
 public class RuntimeNode
@@ -11,6 +14,7 @@ public class RuntimeNode
     public object Payload;
     public List<int> Values;
     public byte[] Raw;
+    public RuntimeFixedScalarProbe Fixed;
 }
 
 public class RuntimePayload
@@ -40,6 +44,7 @@ public enum RuntimeProbeEnum : short
     Negative = -1234
 }
 
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
 public struct RuntimeFixedScalarProbe
 {
     public bool BooleanValue;
@@ -58,8 +63,13 @@ public struct RuntimeFixedScalarProbe
     public Guid GuidValue;
     public DateTime DateTimeValue;
     public TimeSpan TimeSpanValue;
-    public DateTimeOffset DateTimeOffsetValue;
     public RuntimeProbeEnum EnumValue;
+}
+
+public struct RuntimeManagedReferenceProbe
+{
+    public string Text;
+    public int Number;
 }
 
 public struct RuntimeMutableFieldProbe
@@ -85,6 +95,7 @@ internal static class Program
         TestRootShapes();
         TestStructFieldAccess();
         TestFixedScalarStruct();
+        TestManagedReferenceStructFallback();
         TestCyclicGraph();
         TestDynamicType();
 
@@ -134,6 +145,12 @@ internal static class Program
         Assert(polymorphicCopy is RuntimePayload, "Polymorphic object root type was not restored.");
         var payloadCopy = (RuntimePayload)polymorphicCopy;
         Assert(payloadCopy.Text == "dynamic root" && payloadCopy.Amount == 42.75m, "Polymorphic object root data was not restored.");
+
+        object boxedRawStruct = new RuntimeFixedScalarProbe { Int32Value = 991, DecimalValue = 6.25m };
+        var boxedRawCopy = RuntimeSerializer.Deserialize<object>(RuntimeSerializer.Serialize(boxedRawStruct));
+        Assert(boxedRawCopy is RuntimeFixedScalarProbe rawStructCopy &&
+               rawStructCopy.Int32Value == 991 && rawStructCopy.DecimalValue == 6.25m,
+            "Dynamic value-type raw serialization failed.");
     }
 
     private static void TestFixedScalarStruct()
@@ -156,12 +173,21 @@ internal static class Program
             GuidValue = Guid.Parse("e5f63c42-3a82-4b91-a26f-7aee30c5ab71"),
             DateTimeValue = new DateTime(2026, 12, 31, 12, 30, 0, DateTimeKind.Utc),
             TimeSpanValue = TimeSpan.FromTicks(9876543210123L),
-            DateTimeOffsetValue = new DateTimeOffset(2026, 12, 31, 18, 45, 12, TimeSpan.FromMinutes(330)),
             EnumValue = RuntimeProbeEnum.Negative
         };
 
         var bytes = RuntimeSerializer.Serialize(original);
-        Assert(bytes.Length == 111, "Fixed scalar struct wire size changed unexpectedly.");
+        Assert(bytes.Length == Unsafe.SizeOf<RuntimeFixedScalarProbe>(),
+            "Struct payload length does not match Unsafe.SizeOf<T>().");
+        Assert(bytes.SequenceEqual(original.Serialize()),
+            "Struct payload is not byte-for-byte compatible with Legacy raw serialization.");
+        Assert(RuntimeSerializer.SizeOf<RuntimeFixedScalarProbe>() == bytes.Length,
+            "RuntimeSerializer.SizeOf<T>() did not return the raw CLR size.");
+
+        var writer = new RuntimeWriter();
+        RuntimeSerializer.Serialize(writer, original);
+        Assert(writer.ToArray().SequenceEqual(original.Serialize()),
+            "RuntimeWriter struct serialization differs from Legacy raw serialization.");
 
         var copy = RuntimeSerializer.Deserialize<RuntimeFixedScalarProbe>(bytes);
         Assert(copy.BooleanValue == original.BooleanValue, "Boolean fixed field failed.");
@@ -180,10 +206,41 @@ internal static class Program
         Assert(copy.GuidValue == original.GuidValue, "Guid fixed field failed.");
         Assert(copy.DateTimeValue == original.DateTimeValue, "DateTime fixed field failed.");
         Assert(copy.TimeSpanValue == original.TimeSpanValue, "TimeSpan fixed field failed.");
-        Assert(copy.DateTimeOffsetValue.Equals(original.DateTimeOffsetValue) &&
-               copy.DateTimeOffsetValue.Offset == original.DateTimeOffsetValue.Offset,
-            "DateTimeOffset fixed field failed.");
         Assert(copy.EnumValue == original.EnumValue, "Enum fixed field failed.");
+
+        var dateTimeOffset = new DateTimeOffset(2026, 12, 31, 18, 45, 12, TimeSpan.FromMinutes(330));
+        var dateTimeOffsetBytes = RuntimeSerializer.Serialize(dateTimeOffset);
+        var dateTimeOffsetCopy = RuntimeSerializer.Deserialize<DateTimeOffset>(dateTimeOffsetBytes);
+        Assert(dateTimeOffsetCopy.Equals(dateTimeOffset) &&
+               dateTimeOffsetCopy.Offset == dateTimeOffset.Offset,
+            "Raw DateTimeOffset serialization failed.");
+
+        var joined = bytes.Concat(bytes).ToArray();
+        var offset = 0;
+        var first = RuntimeSerializer.Deserialize<RuntimeFixedScalarProbe>(joined, ref offset);
+        var second = RuntimeSerializer.Deserialize<RuntimeFixedScalarProbe>(joined, ref offset);
+        Assert(first.Int32Value == original.Int32Value && second.DecimalValue == original.DecimalValue,
+            "Offset-based raw struct deserialization failed.");
+        Assert(offset == joined.Length, "Raw struct offset was not advanced correctly.");
+    }
+
+    private static void TestManagedReferenceStructFallback()
+    {
+        var original = new RuntimeManagedReferenceProbe
+        {
+            Text = "managed reference fallback",
+            Number = 781
+        };
+
+        var bytes = RuntimeSerializer.Serialize(original);
+        Assert(bytes.Length != Unsafe.SizeOf<RuntimeManagedReferenceProbe>(),
+            "A struct containing a managed reference must not use raw-memory serialization.");
+        Assert(RuntimeSerializer.SizeOf<RuntimeManagedReferenceProbe>() == -1,
+            "RuntimeSerializer.SizeOf<T>() must report managed-reference structs as variable.");
+
+        var copy = RuntimeSerializer.Deserialize<RuntimeManagedReferenceProbe>(bytes);
+        Assert(copy.Text == original.Text && copy.Number == original.Number,
+            "Field-wise serialization for a managed-reference struct failed.");
     }
 
     private static void TestStructFieldAccess()
@@ -211,7 +268,8 @@ internal static class Program
             Name = "گره اول",
             Values = new List<int> { 2, 3, 5, 7 },
             Raw = new byte[] { 10, 20, 30 },
-            Payload = new RuntimePayload { Text = "داده", Amount = 12.5m }
+            Payload = new RuntimePayload { Text = "داده", Amount = 12.5m },
+            Fixed = new RuntimeFixedScalarProbe { Int32Value = 314159, DecimalValue = 2.718281828m }
         };
 
         var second = new RuntimeNode
@@ -233,6 +291,8 @@ internal static class Program
         Assert(ReferenceEquals(copy, copy.Next.Next), "Cycle/reference identity was not preserved.");
         Assert(copy.Values.SequenceEqual(new[] { 2, 3, 5, 7 }), "List values were not restored.");
         Assert(copy.Raw.SequenceEqual(new byte[] { 10, 20, 30 }), "Byte array was not restored.");
+        Assert(copy.Fixed.Int32Value == 314159 && copy.Fixed.DecimalValue == 2.718281828m,
+            "Nested raw struct field was not restored.");
 
         var payload = (RuntimePayload)copy.Payload;
         Assert(payload.Text == "داده" && payload.Amount == 12.5m, "Runtime object field was not restored.");

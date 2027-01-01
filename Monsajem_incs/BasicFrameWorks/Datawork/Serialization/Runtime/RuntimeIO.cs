@@ -299,6 +299,17 @@ namespace Monsajem_Incs.Serialization.Runtime
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal T ReadRawStruct<T>() where T : struct
+        {
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+                throw new InvalidOperationException(
+                    "Raw struct deserialization cannot contain managed references.");
+
+            var bytes = Take(Unsafe.SizeOf<T>());
+            return Unsafe.ReadUnaligned<T>(ref Unsafe.AsRef(in bytes[0]));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public byte ReadByte() => Take(1)[0];
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
