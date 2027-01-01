@@ -356,24 +356,6 @@ namespace Monsajem_Incs.Serialization.Runtime
             return result;
         }
 
-        /// <summary>
-        /// Copies a type whose reference-free status has already been established
-        /// by the generated codec. This is an internal hot-path primitive.
-        /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static byte[] ToArrayReferenceFree<T>(T value)
-        {
-            var size = Unsafe.SizeOf<T>();
-            var result = new byte[size];
-
-            Unsafe.CopyBlockUnaligned(
-                ref result[0],
-                ref Unsafe.As<T, byte>(ref value),
-                (uint)size);
-
-            return result;
-        }
-
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static T Read<T>(byte[] data, int offset, out int position) where T : struct
         {
@@ -381,22 +363,6 @@ namespace Monsajem_Incs.Serialization.Runtime
                 throw new ArgumentNullException(nameof(data));
 
             EnsureReferenceFree<T>();
-            var size = Unsafe.SizeOf<T>();
-            if ((uint)offset > (uint)data.Length || data.Length - offset < size)
-                throw new InvalidDataException("Serialized input ended unexpectedly.");
-
-            var value = Unsafe.ReadUnaligned<T>(ref data[offset]);
-            position = offset + size;
-            return value;
-        }
-
-        /// <summary>
-        /// Reads a type whose reference-free status has already been established
-        /// by the generated codec. The caller must validate the array reference.
-        /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static T ReadReferenceFree<T>(byte[] data, int offset, out int position)
-        {
             var size = Unsafe.SizeOf<T>();
             if ((uint)offset > (uint)data.Length || data.Length - offset < size)
                 throw new InvalidDataException("Serialized input ended unexpectedly.");
