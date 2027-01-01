@@ -79,7 +79,7 @@ public sealed class NetworkServiceIntegrationTests
     }
 
     [Fact]
-    public async Task RunOnOtherSide_executes_a_remote_function_and_checks_permission_callback()
+    public async Task RunOnOtherSide_supports_all_delegate_shapes_and_instance_and_static_methods()
     {
         var (listener, clientSocket, serverSocket) = await CreateTcpPair();
 
@@ -89,37 +89,84 @@ public sealed class NetworkServiceIntegrationTests
             IAsyncOprations server = new AsyncOprations<EndPoint>(serverSocket, IsServer: true);
             var permissionChecks = 0;
             var arithmetic = new RemoteArithmetic();
+            const int input = 14;
 
+            // RunRecivedAction implements all twelve request codes. The instance
+            // and static Func<Data, Result> cases are both checked.
             var serverTask = Task.Run(async () =>
             {
-                await server.RunRecivedAction<int>(
-                    _ => Interlocked.Increment(ref permissionChecks),
-                    14);
-                await server.RunRecivedAction<int>(
-                    _ => Interlocked.Increment(ref permissionChecks),
-                    14);
+                for (var i = 0; i < 13; i++)
+                {
+                    await server.RunRecivedAction<int>(
+                        _ => Interlocked.Increment(ref permissionChecks),
+                        input);
+                }
             });
 
-            var instanceResult = await client
-                .RunOnOtherSide<int, int>(arithmetic.Triple)
-                .WaitAsync(NetworkTestSupport.Timeout);
+            // 0: Action<ISyncOprations>
+            await client.RunOnOtherSide(
+                (Action<ISyncOprations>)RemoteDelegateHandlers.AcceptOperations);
 
-            var staticResult = await client
-                .RunOnOtherSide<int, int>(StaticRemoteArithmetic.AddForty)
-                .WaitAsync(NetworkTestSupport.Timeout);
+            // 1: Action<ISyncOprations, Data>
+            await client.RunOnOtherSide<int>(
+                (Action<ISyncOprations, int>)RemoteDelegateHandlers.AcceptOperationsAndData);
+
+            // 2: Action
+            await client.RunOnOtherSide(
+                (Action)RemoteDelegateHandlers.Accept);
+
+            // 3: Action<Data>
+            await client.RunOnOtherSide<int>(
+                (Action<int>)RemoteDelegateHandlers.AcceptData);
+
+            // 4: Func<Result>
+            Assert.Equal(
+                42,
+                await client.RunOnOtherSide<int>(
+                    (Func<int>)RemoteDelegateHandlers.ReturnFortyTwo));
+
+            // 5: Func<Data, Result> (instance and static method targets)
+            Assert.Equal(42, await client.RunOnOtherSide<int, int>(arithmetic.Triple));
+            Assert.Equal(
+                54,
+                await client.RunOnOtherSide<int, int>(StaticRemoteArithmetic.AddForty));
+
+            // 6: Func<IAsyncOprations, Task>
+            await client.RunOnOtherSide(
+                (Func<IAsyncOprations, Task>)RemoteDelegateHandlers.AcceptAsyncOperations);
+
+            // 7: Func<IAsyncOprations, Data, Task>
+            await client.RunOnOtherSide<int>(
+                (Func<IAsyncOprations, int, Task>)RemoteDelegateHandlers.AcceptAsyncOperationsAndData);
+
+            // 8: Func<Task>
+            await client.RunOnOtherSide(
+                (Func<Task>)RemoteDelegateHandlers.AcceptAsync);
+
+            // 9: Func<Data, Task>
+            await client.RunOnOtherSide<int>(
+                (Func<int, Task>)RemoteDelegateHandlers.AcceptAsyncData);
+
+            // 10: Func<Task<Result>>
+            Assert.Equal(
+                7,
+                await client.RunOnOtherSide<int>(
+                    (Func<Task<int>>)RemoteDelegateHandlers.ReturnAsync));
+
+            // 11: Func<Data, Task<Result>>
+            Assert.Equal(
+                16,
+                await client.RunOnOtherSide<int, int>(
+                    (Func<int, Task<int>>)RemoteDelegateHandlers.ReturnAsyncWithData));
 
             await serverTask.WaitAsync(NetworkTestSupport.Timeout);
-
-            Assert.Equal(42, instanceResult);
-            Assert.Equal(54, staticResult);
-            Assert.Equal(2, permissionChecks);
+            Assert.Equal(13, permissionChecks);
         }
         finally
         {
             await CloseTcpPair(listener, clientSocket, serverSocket);
         }
     }
-
 
     private static async Task<(TcpServerSocket Listener, TcpClientSocket Client, TcpClientSocket Server)> CreateTcpPair()
     {
@@ -165,4 +212,19 @@ public sealed class RemoteArithmetic
 public static class StaticRemoteArithmetic
 {
     public static int AddForty(int value) => value + 40;
+}
+
+public static class RemoteDelegateHandlers
+{
+    public static void AcceptOperations(ISyncOprations operations) { }
+    public static void AcceptOperationsAndData(ISyncOprations operations, int data) { }
+    public static void Accept() { }
+    public static void AcceptData(int data) { }
+    public static int ReturnFortyTwo() => 42;
+    public static Task AcceptAsyncOperations(IAsyncOprations operations) => Task.CompletedTask;
+    public static Task AcceptAsyncOperationsAndData(IAsyncOprations operations, int data) => Task.CompletedTask;
+    public static Task AcceptAsync() => Task.CompletedTask;
+    public static Task AcceptAsyncData(int data) => Task.CompletedTask;
+    public static Task<int> ReturnAsync() => Task.FromResult(7);
+    public static Task<int> ReturnAsyncWithData(int data) => Task.FromResult(data + 2);
 }
